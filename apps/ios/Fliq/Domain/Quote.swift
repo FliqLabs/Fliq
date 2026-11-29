@@ -35,6 +35,13 @@ struct Quote: Codable, Sendable, Equatable {
     let expiresIn: Int
     var etaSeconds: Int?
     var savingVsNext: Int?
+    /// NEAR Intents routes only, in token base units: the most the vault pays, the provider's capped network fee included.
+    var totalDebit: String?
+    /// The most the payer can send, in token base units, once those fees are kept back. Missing when the vault was not read.
+    var maxAmount: String?
+
+    var debit: TokenAmount? { totalDebit.flatMap(Int64.init).map(TokenAmount.init(baseUnits:)) }
+    var mostSendable: TokenAmount? { maxAmount.flatMap(Int64.init).map(TokenAmount.init(baseUnits:)) }
 }
 
 struct QuoteRequest: Codable, Sendable, Equatable {

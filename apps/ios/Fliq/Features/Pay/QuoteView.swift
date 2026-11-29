@@ -135,6 +135,11 @@ struct QuoteView: View {
             if expired {
                 Button("Get a new quote") { Task { _ = await flow.fetchQuote() } }
                     .buttonStyle(PrimaryButtonStyle())
+            } else if flow.isOverBalanceWithFees, let most = flow.mostWithFees, most > .zero {
+                Button("Cash out $\(Money.dollars(most)) instead") { Task { await flow.useMostWithFees() } }
+                    .buttonStyle(PrimaryButtonStyle(filled: true))
+                    .disabled(flow.isQuoting)
+                    .accessibilityIdentifier("quote.useMost")
             } else {
                 Button { confirm() } label: {
                     IconLabel("Confirm with Face ID", icon: "faceid")
