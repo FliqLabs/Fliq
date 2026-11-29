@@ -74,17 +74,35 @@ final class PayFlow {
         return TokenAmount(baseUnits: Int64(max(cents, 0)) * Self.cent)
     }
 
-    /// The vault less the quote's fees, down to the cent.
+    /// The most the vault can send once fees are kept back, down to the cent. The API's own figure wins: it keeps back
+    /// up to $0.25 for Paycrest's network fee, which the quote's fees leave out, and refuses a payout without it.
     var mostWithFees: TokenAmount? {
-        guard let fees else { return nil }
-        let cents = max(0, (available.baseUnits - fees.baseUnits) / Self.cent)
-        return TokenAmount(baseUnits: cents * Self.cent)
+        let units: Int64
+        if let most = quote?.mostSendable {
+            units = most.baseUnits
+        } else if let fees {
+            units = available.baseUnits - fees.baseUnits
+        } else {
+            return nil
+        }
+        return TokenAmount(baseUnits: max(0, units / Self.cent) * Self.cent)
     }
 
     /// The quoted amount and its fees come to more than the vault holds. A flow without a vault never blocks.
     var isOverBalanceWithFees: Bool {
-        guard vault != nil, let quote, let fees else { return false }
+        guard vault != nil, let quote else { return false }
+        if let debit = quote.debit { return debit.baseUnits > available.baseUnits }
+        guard let fees else { return false }
         return quote.amount.baseUnits + fees.baseUnits > available.baseUnits
+    }
+
+    /// Cashes out the most the vault can cover instead, with a fresh quote.
+    func useMostWithFees() async {
+        guard let most = mostWithFees, most > .zero else { return }
+        let cents = most.baseUnits / Self.cent
+        unit = .dollars
+        amountText = cents % 100 == 0 ? "\(cents / 100)" : "\(cents / 100)." + String(format: "%02lld", cents % 100)
+        _ = await fetchQuote()
     }
 
     var overBalanceWithFeesMessage: String? {

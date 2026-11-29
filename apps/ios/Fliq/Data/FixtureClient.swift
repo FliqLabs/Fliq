@@ -50,9 +50,15 @@ struct FixtureClient: FliqAPI {
         try load("rate.usdc-ngn")
     }
 
+    /// What the API adds to a quote for one payer's vault, in token base units: its total debit and the most it can send.
+    var payerLimits: (totalDebit: String, maxAmount: String)?
+
     func quote(_ request: QuoteRequest) async throws -> Quote {
         await ledger.quoted(request.amount)
-        return try load("quote.usdc-ngn-50")
+        var quote: Quote = try load("quote.usdc-ngn-50")
+        quote.totalDebit = payerLimits?.totalDebit
+        quote.maxAmount = payerLimits?.maxAmount
+        return quote
     }
 
     func verify(_ account: Account) async throws -> VerifiedAccount {

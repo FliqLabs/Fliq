@@ -151,8 +151,10 @@ final class SendFailureTests: XCTestCase {
 
     // MARK: Cash-out
 
-    private func cashOut(balance: Int64, amount: String, transfers: any VaultTransfers = FixtureVaultTransfers()) async -> PayFlow {
-        let flow = PayFlow(api: FixtureClient(), vault: VaultStore(balance: TokenAmount(baseUnits: balance)), transfers: transfers)
+    private func cashOut(
+        balance: Int64, amount: String, transfers: any VaultTransfers = FixtureVaultTransfers(), api: FixtureClient = FixtureClient()
+    ) async -> PayFlow {
+        let flow = PayFlow(api: api, vault: VaultStore(balance: TokenAmount(baseUnits: balance)), transfers: transfers)
         flow.enterAmount(amount)
         flow.recipient.number = "0123456789"
         await flow.recipient.verify()
@@ -190,6 +192,46 @@ final class SendFailureTests: XCTestCase {
     func testACashOutWithRoomForItsFeesGoesAhead() async {
         let flow = await cashOut(balance: 50_250_000, amount: "50")
         let quoted = await flow.fetchQuote()
+        XCTAssertTrue(quoted)
+        XCTAssertNil(flow.errorMessage)
+    }
+
+    /// sammyb271's vault held $2.99: each $2.94 quote showed about $0.03 in fees, but the API keeps back up to $0.25 for
+    /// Paycrest's network fee and refused all ten tries. The API's own debit decides, and offers what does fit.
+    func testACashOutTheAPIWouldRefuseForItsNetworkFeeOffersTheMostThatFits() async {
+        var api = FixtureClient()
+        api.payerLimits = (totalDebit: "3190280", maxAmount: "2742910")
+        let flow = await cashOut(balance: 2_993_340, amount: "2.94", api: api)
+
+        let quoted = await flow.fetchQuote()
+
+        XCTAssertFalse(quoted)
+        XCTAssertTrue(flow.isOverBalanceWithFees)
+        XCTAssertEqual(flow.mostWithFees, TokenAmount(baseUnits: 2_740_000))
+        XCTAssertEqual(flow.errorMessage, "With fees, the most you can cash out is $2.74.")
+        let sent = await flow.send()
+        XCTAssertFalse(sent)
+    }
+
+    func testCashingOutTheMostThatFitsRequotesThatAmount() async {
+        var api = FixtureClient()
+        api.payerLimits = (totalDebit: "3190280", maxAmount: "2742910")
+        let flow = await cashOut(balance: 2_993_340, amount: "2.94", api: api)
+        _ = await flow.fetchQuote()
+
+        await flow.useMostWithFees()
+
+        XCTAssertEqual(flow.amountText, "2.74")
+        XCTAssertEqual(flow.unit, .dollars)
+    }
+
+    func testAQuoteWhoseDebitFitsTheVaultGoesAhead() async {
+        var api = FixtureClient()
+        api.payerLimits = (totalDebit: "2990000", maxAmount: "2742910")
+        let flow = await cashOut(balance: 2_993_340, amount: "2.70", api: api)
+
+        let quoted = await flow.fetchQuote()
+
         XCTAssertTrue(quoted)
         XCTAssertNil(flow.errorMessage)
     }
