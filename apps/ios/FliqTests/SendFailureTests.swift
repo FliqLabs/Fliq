@@ -236,16 +236,39 @@ final class SendFailureTests: XCTestCase {
         XCTAssertNil(flow.errorMessage)
     }
 
-    func testMaxFillsTheVaultLessTwoCentsInDollars() async {
+    func testMaxFillsTheVaultLessTheQuotesFeesInDollars() async {
+        // The fixture quote's fees are $0.25.
         let flow = await cashOut(balance: 50_000_000, amount: "")
         await flow.loadRate()
         flow.switchUnit()
 
-        flow.useMax()
+        await flow.useMax()
 
         XCTAssertEqual(flow.unit, .dollars)
+        XCTAssertEqual(flow.amountText, "49.75")
+        XCTAssertEqual(flow.amount, TokenAmount(baseUnits: 49_750_000))
+    }
+
+    func testMaxFillsWhatTheAPISaysFitsSoConfirmGoesThrough() async {
+        var api = FixtureClient()
+        api.payerLimits = (totalDebit: "2990000", maxAmount: "2742910")
+        let flow = await cashOut(balance: 2_993_340, amount: "", api: api)
+
+        await flow.useMax()
+
+        XCTAssertEqual(flow.amountText, "2.74")
+        let quoted = await flow.fetchQuote()
+        XCTAssertTrue(quoted)
+    }
+
+    func testMaxNeverFillsMoreThanTheVaultLessTwoCents() async {
+        var api = FixtureClient()
+        api.payerLimits = (totalDebit: "50000000", maxAmount: "60000000")
+        let flow = await cashOut(balance: 50_000_000, amount: "", api: api)
+
+        await flow.useMax()
+
         XCTAssertEqual(flow.amountText, "49.98")
-        XCTAssertEqual(flow.amount, TokenAmount(baseUnits: 49_980_000))
     }
 }
 

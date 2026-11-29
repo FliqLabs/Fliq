@@ -76,14 +76,14 @@ struct AmountView: View {
                     .font(.system(size: 14))
                     .foregroundStyle(flow.isOverBalance ? Theme.warning : Theme.textTertiary)
                 if flow.available.baseUnits > PayFlow.maxReserveCents * (TokenAmount.base / 100) {
-                    Button("Max", action: flow.useMax)
+                    Button("Max") { Task { await flow.useMax() } }
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 12)
                         .frame(height: 28)
                         .overlay(Capsule().strokeBorder(Theme.hairline))
                         .buttonStyle(.plain)
-                        .accessibilityHint("Cashes out everything in your vault, less a little for fees")
+                        .accessibilityHint("Fills in everything in your vault that can go out once fees are taken")
                 }
             }
             .padding(.top, 2)

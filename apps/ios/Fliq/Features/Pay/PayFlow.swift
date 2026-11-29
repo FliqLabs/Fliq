@@ -68,8 +68,10 @@ final class PayFlow {
     }
 
     /// The quote's fees in dollars, rounded up to the cent. The API gives them in the bank currency's minor units.
-    var fees: TokenAmount? {
-        guard let quote, quote.rateBeforeFees > 0 else { return nil }
+    var fees: TokenAmount? { quote.flatMap(Self.fees(of:)) }
+
+    private static func fees(of quote: Quote) -> TokenAmount? {
+        guard quote.rateBeforeFees > 0 else { return nil }
         let cents = (Double(quote.fees.total) / quote.rateBeforeFees - 1e-6).rounded(.up)
         return TokenAmount(baseUnits: Int64(max(cents, 0)) * Self.cent)
     }
@@ -77,10 +79,14 @@ final class PayFlow {
     /// The most the vault can send once fees are kept back, down to the cent. The API's own figure wins: it keeps back
     /// up to $0.25 for Paycrest's network fee, which the quote's fees leave out, and refuses a payout without it.
     var mostWithFees: TokenAmount? {
+        quote.flatMap(mostSendable(by:))
+    }
+
+    private func mostSendable(by quote: Quote) -> TokenAmount? {
         let units: Int64
-        if let most = quote?.mostSendable {
+        if let most = quote.mostSendable {
             units = most.baseUnits
-        } else if let fees {
+        } else if let fees = Self.fees(of: quote) {
             units = available.baseUnits - fees.baseUnits
         } else {
             return nil
@@ -99,10 +105,14 @@ final class PayFlow {
     /// Cashes out the most the vault can cover instead, with a fresh quote.
     func useMostWithFees() async {
         guard let most = mostWithFees, most > .zero else { return }
-        let cents = most.baseUnits / Self.cent
-        unit = .dollars
-        amountText = cents % 100 == 0 ? "\(cents / 100)" : "\(cents / 100)." + String(format: "%02lld", cents % 100)
+        fill(most)
         _ = await fetchQuote()
+    }
+
+    private func fill(_ amount: TokenAmount) {
+        unit = .dollars
+        amountText = Self.text(amount)
+        errorMessage = nil
     }
 
     var overBalanceWithFeesMessage: String? {
@@ -111,15 +121,22 @@ final class PayFlow {
     }
 
     private static let cent = TokenAmount.base / 100
-    /// Kept back by Max for fees: about $0.005 here plus up to $0.25 on Paycrest's network, which a quote then checks.
+    /// Kept back by Max until the API says what the fees really are.
     static let maxReserveCents: Int64 = 2
 
-    /// Fills in the vault balance less a little for fees, in dollars.
-    func useMax() {
-        let cents = max(0, available.baseUnits / Self.cent - Self.maxReserveCents)
-        unit = .dollars
-        amountText = cents % 100 == 0 ? "\(cents / 100)" : "\(cents / 100)." + String(format: "%02lld", cents % 100)
-        errorMessage = nil
+    /// Fills in the most that will actually go through, in dollars: the vault less every fee the API will take, so
+    /// Confirm never meets a refusal. The balance less two cents shows at once and is corrected when the quote answers.
+    func useMax() async {
+        let first = TokenAmount(baseUnits: max(0, available.baseUnits / Self.cent - Self.maxReserveCents) * Self.cent)
+        fill(first)
+        guard first > .zero, let quote = try? await api.quote(QuoteRequest(token: .usdc, currency: currency, amount: first)),
+              let most = mostSendable(by: quote), amountText == Self.text(first) else { return }
+        fill(min(most, first))
+    }
+
+    private static func text(_ amount: TokenAmount) -> String {
+        let cents = amount.baseUnits / cent
+        return cents % 100 == 0 ? "\(cents / 100)" : "\(cents / 100)." + String(format: "%02lld", cents % 100)
     }
 
     var estimatedReceive: Int? {
