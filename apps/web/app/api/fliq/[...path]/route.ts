@@ -144,7 +144,9 @@ async function upstream(
       headers: {
         ...(body ? { "Content-Type": "application/json" } : {}),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(method === "POST" && ["me/name", "workspaces", "payouts", "requests", "deposits"].includes(path)
+        // The browser's own key always goes through, so a retried send is never paid twice. These paths get one even
+        // when the browser sent none, because the API refuses them without it.
+        ...(idempotencyKey || (method === "POST" && ["me/name", "workspaces", "payouts", "requests", "deposits", "sends"].includes(path))
           ? { "Idempotency-Key": idempotencyKey ?? crypto.randomUUID() }
           : {}),
       },
