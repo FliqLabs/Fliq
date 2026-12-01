@@ -25,12 +25,37 @@ struct KeychainDeviceKeys: DeviceKeys {
     private var publicStore: Keychain { Keychain(service: service) }
 
     func publicKey() throws -> String {
-        if let saved = publicStore.load(String.self, for: "public") { return saved }
+        let saved = publicStore.read(String.self, for: "public")
+        if let key = saved.value { return key }
+        // This key is the one on the account. A Keychain that cannot be read right now, such as on a locked phone when
+        // iOS wakes the app in the background, must never lead to a new key: that would orphan the one on the account
+        // and leave the iPhone unable to send. Only a Keychain that holds neither half gets a new key.
+        let privateStatus = privateItemStatus()
+        guard Self.mayMakeKey(publicStatus: saved.status, privateStatus: privateStatus) else {
+            throw KeychainError(status: saved.status == errSecItemNotFound ? errSecDuplicateItem : saved.status)
+        }
         let key = Curve25519.Signing.PrivateKey()
         try savePrivate(key.rawRepresentation)
         let encoded = NEARKey.encode(key.publicKey.rawRepresentation)
         try publicStore.save(encoded, for: "public")
         return encoded
+    }
+
+    /// A new key is made only when the Keychain says outright that both halves are missing.
+    static func mayMakeKey(publicStatus: OSStatus, privateStatus: OSStatus) -> Bool {
+        publicStatus == errSecItemNotFound && privateStatus == errSecItemNotFound
+    }
+
+    /// Whether the private half is there, without Face ID: its attributes only, never its data.
+    private func privateItemStatus() -> OSStatus {
+        let context = LAContext()
+        context.interactionNotAllowed = true
+        var query = privateQuery
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        query[kSecUseAuthenticationContext as String] = context
+        var result: AnyObject?
+        return SecItemCopyMatching(query as CFDictionary, &result)
     }
 
     /// The Keychain releases the private key only after Face ID or the device passcode.
@@ -57,7 +82,7 @@ struct KeychainDeviceKeys: DeviceKeys {
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly, .userPresence, &error) else {
             throw KeychainError(status: errSecParam)
         }
-        SecItemDelete(privateQuery as CFDictionary)
+        // Never deletes: a private half already there is the account's key, and SecItemAdd refuses to replace it.
         var item = privateQuery
         item[kSecValueData as String] = raw
         item[kSecAttrAccessControl as String] = access

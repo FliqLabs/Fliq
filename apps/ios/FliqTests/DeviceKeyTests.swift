@@ -34,6 +34,33 @@ final class DeviceKeyTests: XCTestCase {
         XCTAssertEqual(try keys.publicKey(), first)
         XCTAssertTrue(first.hasPrefix("ed25519:"))
     }
+
+    func testALockedPhoneNeverGetsANewKey() {
+        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecInteractionNotAllowed, privateStatus: errSecInteractionNotAllowed))
+        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecInteractionNotAllowed, privateStatus: errSecItemNotFound))
+        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecNotAvailable, privateStatus: errSecItemNotFound))
+    }
+
+    func testAKeyWhosePrivateHalfIsStillThereIsNeverReplaced() {
+        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecItemNotFound, privateStatus: errSecSuccess))
+        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecItemNotFound, privateStatus: errSecInteractionNotAllowed))
+    }
+
+    func testOnlyAnEmptyKeychainGetsANewKey() {
+        XCTAssertTrue(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecItemNotFound, privateStatus: errSecItemNotFound))
+    }
+
+    func testLosingThePublicHalfThrowsInsteadOfReplacingTheKey() throws {
+        let service = "cash.fliq.near-key.tests.\(UUID().uuidString)"
+        let keys = KeychainDeviceKeys(service: service)
+        do {
+            _ = try keys.publicKey()
+        } catch let error as KeychainError where error.status == errSecMissingEntitlement {
+            throw XCTSkip("Unsigned test build has no Keychain entitlement (CODE_SIGNING_ALLOWED=NO)")
+        }
+        Keychain(service: service).delete("public")
+        XCTAssertThrowsError(try keys.publicKey())
+    }
 }
 
 @MainActor
