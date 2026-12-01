@@ -17,12 +17,19 @@ struct Keychain: Sendable {
     }
 
     func load<Value: Decodable>(_ type: Value.Type, for key: String) -> Value? {
+        read(type, for: key).value
+    }
+
+    /// The value and the Keychain's answer. Nil with errSecItemNotFound means there is none; nil with any other status,
+    /// such as errSecInteractionNotAllowed on a locked phone, means it could not be read right now.
+    func read<Value: Decodable>(_ type: Value.Type, for key: String) -> (value: Value?, status: OSStatus) {
         var query = base(key)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return try? JSONDecoder().decode(type, from: data)
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data else { return (nil, status) }
+        return (try? JSONDecoder().decode(type, from: data), status)
     }
 
     func delete(_ key: String) {
