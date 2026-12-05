@@ -213,6 +213,8 @@ export type VaultDeposit = {
   chain: DepositSource["chain"];
   address: string;
   memo: string | null;
+  // True once anything reached the address. It takes one transfer: a second one is lost. Missing before 5 Dec.
+  used?: boolean;
   amount: string;
   minimum: string;
   fee: string;
@@ -336,3 +338,4 @@ export const walletApi = {
   saveNotificationSettings: (settings: NotificationSettings) =>
     fliqApi<NotificationSettings>("me/notification-settings", json(settings, "PUT")),
 };
+

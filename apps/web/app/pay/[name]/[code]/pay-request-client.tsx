@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { addressRetired, USED_UP } from "../../../lib/deposit-address";
 import { ApiError, fliqApi } from "../../../lib/fliq-api";
 
 const TIMEOUT_MS = 8_000;
@@ -35,6 +36,9 @@ type Deposit = {
   chain: string;
   address: string;
   memo: string | null;
+  // True once anything reached the address. Missing from servers older than 5 Dec.
+  used?: boolean;
+  received?: string | null;
   minimum: string;
   lands: string;
   eta_seconds: number;
@@ -59,7 +63,7 @@ const CHAINS: Record<string, string> = {
 const DEPOSIT_STATUS: Record<Deposit["state"], string> = {
   waiting: "Waiting for your payment",
   seen: "Payment seen, confirming it",
-  underpaid: "Less than the minimum arrived. Send the rest before the address expires, or it is refunded.",
+  underpaid: "Less than the minimum arrived, so it is refunded. Don't send more to this address.",
   bridging: "Moving it into fliq",
   landed: "Paid. Thank you.",
   refunded: "This payment was refunded.",
@@ -136,7 +140,7 @@ function Message({ title, body }: { title: string; body: string }) {
   );
 }
 
-function DepositPanel({ name, code, deposit }: { name: string; code: string; deposit: Deposit }) {
+function DepositPanel({ name, code, deposit, onNew, renewing }: { name: string; code: string; deposit: Deposit; onNew: () => void; renewing: boolean }) {
   const { data } = useQuery({
     queryKey: ["request-deposit", name, code, deposit.deposit_id],
     queryFn: () => fliqApi<Deposit>(`${payPath(name, code)}/deposits/${encodeURIComponent(deposit.deposit_id)}`, timeout()),
@@ -146,18 +150,30 @@ function DepositPanel({ name, code, deposit }: { name: string; code: string; dep
   });
   const current = data ?? deposit;
   const reservedUntil = new Date(current.reserved_until);
+  const usedUp = addressRetired(current);
 
   return (
     <div className="mt-5 border-t border-[#262626] pt-5">
-      <p className="text-sm font-medium text-white">Send {sourceLabel(current)} to</p>
-      <AddressBox label="Address" value={current.address} />
-      {current.memo && <AddressBox label="Memo, required with the transfer" value={current.memo} />}
-      <p className="mt-4 text-xs leading-5 text-[#777]">
-        Send at least {current.minimum} {TOKENS[current.token] ?? current.token.toUpperCase()}. Only {sourceLabel(current)}{" "}
-        reaches this address.
-        {!Number.isNaN(reservedUntil.getTime()) &&
-          ` Watched until ${reservedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`}
-      </p>
+      {usedUp ? (
+        current.state !== "expired" && (
+          <p className="text-sm font-medium text-white">{USED_UP} Don&apos;t send to it again.</p>
+        )
+      ) : (
+        <>
+          <p className="text-sm font-medium text-white">Send {sourceLabel(current)} to</p>
+          <AddressBox label="Address" value={current.address} />
+          {current.memo && <AddressBox label="Memo, required with the transfer" value={current.memo} />}
+          <p className="mt-4 rounded-lg bg-[#e8a317]/10 px-4 py-3 text-sm text-[#e8a317]">
+            Send once to this address. For another payment, get a new address.
+          </p>
+          <p className="mt-4 text-xs leading-5 text-[#777]">
+            Send at least {current.minimum} {TOKENS[current.token] ?? current.token.toUpperCase()}. Only {sourceLabel(current)}{" "}
+            reaches this address.
+            {!Number.isNaN(reservedUntil.getTime()) &&
+              ` Watched until ${reservedUntil.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.`}
+          </p>
+        </>
+      )}
       <p
         role="status"
         className={`mt-4 rounded-lg px-4 py-3 text-sm ${current.state === "landed" ? "bg-[#32b35a]/10 text-[#5fd17f]" : FINAL_DEPOSIT_STATES.has(current.state) || current.state === "underpaid" ? "bg-[#e8a317]/10 text-[#e8a317]" : "bg-[#1a1a1a] text-[#ccc]"}`}
@@ -165,6 +181,16 @@ function DepositPanel({ name, code, deposit }: { name: string; code: string; dep
         {DEPOSIT_STATUS[current.state] ?? "Checking the payment"}
         {current.state === "landed" && current.landed && ` $${current.landed} landed.`}
       </p>
+      {usedUp && current.state !== "landed" && (
+        <button
+          type="button"
+          onClick={onNew}
+          disabled={renewing}
+          className="mt-4 inline-flex h-10 items-center justify-center rounded-full border border-[#303030] px-5 text-sm text-white transition hover:border-[#4a4a4a]"
+        >
+          {renewing ? "Getting a new address…" : "Get a new address"}
+        </button>
+      )}
     </div>
   );
 }
@@ -224,7 +250,9 @@ function WalletOption({ name, code, request }: { name: string; code: string; req
           {errorMessage(reserve.error)}
         </p>
       )}
-      {source && !source.direct && reserve.data && <DepositPanel key={reserve.data.deposit_id} name={name} code={code} deposit={reserve.data} />}
+      {source && !source.direct && reserve.data && (
+        <DepositPanel key={reserve.data.deposit_id} name={name} code={code} deposit={reserve.data} onNew={() => reserve.mutate(source)} renewing={reserve.isPending} />
+      )}
     </Card>
   );
 }

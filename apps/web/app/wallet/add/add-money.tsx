@@ -8,6 +8,7 @@ import { Chip, Drawer, Logo, Notice, Spinner, Toggle, useCopy, useToast } from "
 import { chain, isNativeCoin, isSwapped, tokenLogo } from "../../lib/assets";
 import { cleanAmount, formatUsd } from "../../lib/money";
 import { walletApi, type DepositSource, type PaymentRequest, type VaultDeposit } from "../../lib/wallet-api";
+import { addressRetired, SEND_ONCE, USED_UP } from "../../lib/deposit-address";
 import { keys, useDepositSources, useMe, useRequests } from "../../lib/wallet-queries";
 import { isBankSource } from "../../lib/paj";
 import { BankDepositDrawer } from "./bank-deposit-drawer";
@@ -110,15 +111,30 @@ function DepositDrawer({ source, onClose }: { source: DepositSource; onClose: ()
     toast(`${formatUsd(deposit.data?.landed ?? deposit.data?.lands ?? "0")} landed in your vault`);
   }, [landed, deposit.data?.landed, deposit.data?.lands, queryClient, toast]);
 
-  const address = source.direct ? (source.address ?? me.data?.near_account ?? null) : (deposit.data?.address ?? null);
+  // A used or expired address stays on screen only as a status: no QR, no copy, nothing to send to.
+  const retired = !source.direct && Boolean(deposit.data && addressRetired(deposit.data));
+  const address = source.direct ? (source.address ?? me.data?.near_account ?? null) : retired ? null : (deposit.data?.address ?? null);
   const belowMinimum = Number(amount) > 0 && Number(amount) < Number(source.minimum);
+  const freshAddress = () => {
+    setDepositId(null);
+    create.mutate();
+  };
 
   return (
     <Drawer
       title={`Add from ${chain(source.chain).name}`}
       onClose={onClose}
       footer={
-        address || source.direct ? (
+        retired ? (
+          <>
+            <button type="button" className="btn line lg" onClick={onClose}>
+              {landed ? "Done" : "Close"}
+            </button>
+            <button type="button" className="btn ink lg" disabled={create.isPending} onClick={freshAddress}>
+              {create.isPending ? "Getting address" : "Get a new address"}
+            </button>
+          </>
+        ) : address || source.direct ? (
           <button type="button" className="btn ink lg" onClick={onClose}>
             {landed ? "Done" : "Close"}
           </button>
@@ -144,7 +160,19 @@ function DepositDrawer({ source, onClose }: { source: DepositSource; onClose: ()
         </div>
       </div>
 
-      {!source.direct && !address && (
+      {retired && deposit.data && (
+        <>
+          {deposit.data.state !== "expired" && (
+            <Notice tone="warn" icon="check">
+              {USED_UP} Don&apos;t send to it again: for another deposit, get a new address.
+            </Notice>
+          )}
+          <DepositProgress deposit={deposit.data} />
+          {create.isError && <Notice tone="bad">{create.error.message}</Notice>}
+        </>
+      )}
+
+      {!source.direct && !address && !retired && (
         <>
           <div className="field">
             <label htmlFor="dep-amount">How much will you send? ({source.token.toUpperCase()})</label>
@@ -193,6 +221,11 @@ function DepositDrawer({ source, onClose }: { source: DepositSource; onClose: ()
                 <span>{deposit.data.memo}</span>
               </div>
             </div>
+          )}
+          {!source.direct && (
+            <Notice tone="warn">
+              <b>{SEND_ONCE}</b>
+            </Notice>
           )}
           <Notice tone="warn">
             Only send {source.token.toUpperCase()} on {chain(source.chain).name} to this address.
