@@ -11,7 +11,7 @@ import { Icon } from "../../components/app/icons";
 import { ThemeSwitch } from "../../components/app/theme";
 import { Avatar, Chip, Notice, PageState, Spinner, Toggle, useCopy, useToast } from "../../components/app/ui";
 import { fliqApi } from "../../lib/fliq-api";
-import { hasDeviceKey } from "../../lib/device-signer";
+import { hasDeviceKey, NoDeviceKeyError } from "../../lib/device-signer";
 import { signInWithPasskey } from "../../auth/passkey";
 import { CURRENCIES } from "../../lib/money";
 import { walletApi, type NotificationSettings } from "../../lib/wallet-api";
@@ -264,7 +264,7 @@ function DeviceKey() {
       const user = me.data!;
       await signInWithPasskey("login");
       if (!(await hasDeviceKey(user))) {
-        throw new Error("Your passkey can't approve payments here yet. Approve one payment in the browser you used before, then try again.");
+        throw new NoDeviceKeyError();
       }
     },
     onSuccess: () => {

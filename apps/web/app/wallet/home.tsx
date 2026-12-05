@@ -84,7 +84,7 @@ function NearInboxBanner() {
       await queryClient.invalidateQueries({ queryKey: keys.inbox });
     } catch (e) {
       if (e instanceof NoDeviceKeyError) {
-        setError("No signing key in this browser. Restore it in Account.");
+        setError(e.message);
       } else {
         setError(e instanceof Error ? e.message : "Failed. Try again.");
       }
