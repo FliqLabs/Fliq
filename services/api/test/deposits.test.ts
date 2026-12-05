@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bankProblem, bankWebhookUrl, formatUnits, formatUsd, nextDeposit, parseUnits, topUpMessage } from "../apps/api/src/deposits.js";
+import { addressUsed, bankProblem, bankWebhookUrl, formatUnits, formatUsd, nextDeposit, parseUnits, topUpMessage } from "../apps/api/src/deposits.js";
 import type { OneClickExecution } from "../packages/chains/oneclick/index.js";
 
 const reservedUntil = new Date("2026-10-29T08:12:00Z");
@@ -131,3 +131,30 @@ describe("bank deposits", () => {
   });
 });
 
+
+// A 1Click address takes one transfer. On 5 Dec a second transfer to an address that had already taken one was lost.
+describe("an address takes one transfer", () => {
+  const now = new Date("2026-10-29T08:05:00Z");
+  const used = addressUsed;
+
+  it("is open while nothing has reached it, and still open, though expired, when nothing ever did", () => {
+    expect(used(fresh)).toBe(false);
+    expect(used(nextDeposit(fresh, execution("PENDING_DEPOSIT", "2026-10-29T08:04:00Z"), now))).toBe(false);
+    expect(used(nextDeposit(fresh, undefined, new Date("2026-10-29T08:13:00Z")))).toBe(false);
+  });
+
+  it("is used up from the moment anything is seen, whatever happens to the money after", () => {
+    const seen = nextDeposit(fresh, execution("KNOWN_DEPOSIT_TX", "2026-10-29T08:04:40Z", { depositedAmount: 15_040_000n, originTxHashes: ["4hXq"] }), now);
+    expect(used(seen)).toBe(true);
+    expect(used(nextDeposit(seen, execution("SUCCESS", "2026-10-29T08:05:00Z", { amountOut: 15_030_000n }), now))).toBe(true);
+    expect(used(nextDeposit(fresh, execution("INCOMPLETE_DEPOSIT", "2026-10-29T08:04:40Z", { depositedAmount: 50_000n }), now))).toBe(true);
+    expect(used(nextDeposit(fresh, execution("REFUNDED", "2026-10-29T08:04:40Z", { depositedAmount: 50_000n, refundedAmount: 50_000n }), now))).toBe(true);
+    expect(used(nextDeposit(fresh, execution("FAILED", "2026-10-29T08:04:40Z"), now))).toBe(true);
+  });
+
+  it("is used up when only a sign of the transfer is known: an origin hash or an amount, before 1Click moves", () => {
+    expect(addressUsed({ ...fresh, originTx: "4hXq" })).toBe(true);
+    expect(addressUsed({ ...fresh, receivedUnits: 15_040_000n })).toBe(true);
+    expect(addressUsed({ ...fresh, seenAt: now })).toBe(true);
+  });
+});

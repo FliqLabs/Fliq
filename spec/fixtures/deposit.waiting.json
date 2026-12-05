@@ -5,6 +5,7 @@
   "chain": "solana",
   "address": "7xKqWmP3vRt8YhNcJ2uLdE5sBzA9fGkQe4oTiXwMk2r",
   "memo": null,
+  "used": false,
   "amount": "200.00",
   "minimum": "196.00",
   "fee": "0.02",

@@ -213,7 +213,7 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
     const created = await reserve(user.headers, `h-${suffix}`, { token: "usdc", chain: "solana", amount: "200.00" });
     expect(created.statusCode, created.body).toBe(201);
     const deposit = created.json();
-    expect(deposit).toMatchObject({ state: "waiting", token: "usdc", chain: "solana", amount: "200.00", minimum: "196.00", received: null, landed: null });
+    expect(deposit).toMatchObject({ state: "waiting", used: false, token: "usdc", chain: "solana", amount: "200.00", minimum: "196.00", received: null, landed: null });
     expect(new Date(deposit.reserved_until).getTime() - now().getTime()).toBeGreaterThan(9 * 60_000);
     const again = await reserve(user.headers, `h-${suffix}`, { token: "usdc", chain: "solana", amount: "200.00" });
     expect(again.json().address).toBe(deposit.address);
@@ -236,6 +236,24 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
 
     await read(user.headers, deposit.deposit_id);
     expect(await vault.getBalance(user.account)).toMatchObject({ available: 199_800_199n });
+    expect(landed.used).toBe(true);
+  }, 90_000);
+
+  // 5 Dec: a second transfer to an address that had taken one was lost. A retry of the key must not hand it back.
+  it("refuses to hand back an address that has taken its transfer, even to a retry with the same key", async () => {
+    const user = await holder("once");
+    const first = (await reserve(user.headers, `o-${suffix}`, { token: "usdc", chain: "solana", amount: "15.04" })).json();
+    expect(first.used).toBe(false);
+    await send(first.address, 15_040_000n);
+    const seen = await pollUntil(user.headers, first.deposit_id, "landed");
+    expect(seen.used).toBe(true);
+    const retried = await reserve(user.headers, `o-${suffix}`, { token: "usdc", chain: "solana", amount: "15.04" });
+    expect(retried.statusCode, retried.body).toBe(409);
+    expect(retried.json().error.message).toContain("Get a new address");
+    const fresh = await reserve(user.headers, `o2-${suffix}`, { token: "usdc", chain: "solana", amount: "15.04" });
+    expect(fresh.statusCode, fresh.body).toBe(201);
+    expect(fresh.json().address).not.toBe(first.address);
+    expect(fresh.json().used).toBe(false);
   }, 90_000);
 
   it("lands a delivery that is short of what the user typed, as a bank partner's fee makes it", async () => {

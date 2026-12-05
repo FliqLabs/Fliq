@@ -218,6 +218,16 @@ export function bankProblem(row: Pick<VaultDeposit, "id" | "account" | "bankOrde
   return `bank deposit ${row.id} for ${row.account}: the bank partner marked order ${row.bankOrderId ?? "(unknown)"} ${row.bankStatus}. If the user paid, the naira is with the partner: ask it to complete or refund the order.`;
 }
 
+// A 1Click deposit address takes one transfer. A second one sent to it is swept and lost: on 5 Dec Frank sent 13.62
+// USDC to an address that had taken 15.04 USDC eighteen seconds before, and it never arrived. So once anything has
+// reached an address, or 1Click has moved past waiting for it, the address is used up: no client may show it to
+// send to again, and the API never hands it back for a new deposit.
+export function addressUsed(row: Pick<VaultDeposit, "state" | "seenAt" | "originTx"> & { receivedUnits: Prisma.Decimal | bigint | null }): boolean {
+  return (row.state !== "waiting" && row.state !== "expired") || row.seenAt !== null || row.originTx !== null || row.receivedUnits !== null;
+}
+
+export const usedUp = () => new ApiError(409, "conflict", "This address already received a deposit and can't take another. Get a new address.");
+
 export function depositView(row: VaultDeposit, publicBaseUrl?: string) {
   const usdc = (units: bigint | null) => (units === null ? null : formatUnits(units, USD_DECIMALS));
   const source = (units: bigint | null) => (units === null ? null : formatUnits(units, row.decimals));
@@ -228,6 +238,8 @@ export function depositView(row: VaultDeposit, publicBaseUrl?: string) {
     chain: row.chain,
     address: row.depositAddress,
     memo: row.depositMemo,
+    // True once the address has taken its one transfer. Clients stop showing it and offer a new one.
+    used: addressUsed(row),
     amount: formatUnits(units(row.amountUnits), row.decimals),
     minimum: formatUnits(units(row.minimumUnits), row.decimals),
     fee: formatUsd(row.feeMicroUsd),
@@ -487,6 +499,15 @@ export function createDeposits(deps: DepositDeps) {
     return depositView(due(row, now(), POLL_EVERY_MS) ? await advance(unit, row) : row, deps.publicBaseUrl);
   }
 
+  // A retried POST /deposits replays the reply its key first got. If that address has taken money since, handing it
+  // back would invite a second transfer that is lost, so the retry is refused and the client asks for a new one.
+  async function refuseUsed(unit: Unit, userId: string, depositId: string): Promise<void> {
+    const row = await unit((tx) => tx.vaultDeposit.findFirst({ where: { id: depositId, userId } }));
+    if (!row) return;
+    const live = due(row, now(), POLL_EVERY_MS) ? await advance(unit, row) : row;
+    if (addressUsed(live)) throw usedUp();
+  }
+
   // One status for a bank deposit, from the app or from the partner's webhook. A deposit that has landed keeps its
   // story: a late or replayed status cannot make it look stuck. The row is locked so two reports cannot both alert.
   async function applyBank(unit: Unit, depositId: string, change: { orderId?: string; status?: string; sent?: boolean }, owner?: string) {
@@ -605,7 +626,7 @@ export function createDeposits(deps: DepositDeps) {
     return rows.length;
   }
 
-  return { sources, estimate, create, get, sweep, reportBank, bankWebhook, overdueBank };
+  return { sources, estimate, create, get, refuseUsed, sweep, reportBank, bankWebhook, overdueBank };
 }
 
 export type Deposits = ReturnType<typeof createDeposits>;
