@@ -15,6 +15,8 @@ struct DepositAddressView: View {
                 content(deposit, expired: !deposit.source.isDirect && flow.secondsLeft(at: context.date) == 0, now: context.date)
             }
             .task(id: deposit.address) { await flow.track() }
+            // A new address starts uncopied, so "Copied" never vouches for one the user has not copied.
+            .onChange(of: deposit.address) { _, _ in copied = false }
             .onChange(of: flow.status?.stage) { _, stage in
                 if let stage, stage >= .seen { onSeen() }
             }
@@ -22,7 +24,8 @@ struct DepositAddressView: View {
     }
 
     private func content(_ deposit: DepositAddress, expired: Bool, now: Date) -> some View {
-        VStack(spacing: 0) {
+        let retired = flow.addressRetired
+        return VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     title(deposit)
@@ -32,10 +35,21 @@ struct DepositAddressView: View {
                             .foregroundStyle(Theme.warning)
                             .padding(.top, 14)
                     }
-                    card(deposit, expired: expired)
-                        .padding(.top, 22)
-                    details(deposit, now: now)
-                        .padding(.top, 8)
+                    if retired {
+                        usedUpCard
+                            .padding(.top, 22)
+                    } else {
+                        card(deposit, expired: expired)
+                            .padding(.top, 22)
+                        if !deposit.source.isDirect && !expired {
+                            IconLabel(ReceiveFlow.sendOnce, icon: "exclamationmark.triangle.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.warning)
+                                .padding(.top, 14)
+                        }
+                        details(deposit, now: now)
+                            .padding(.top, 8)
+                    }
                     TestNetworkNote(network: flow.network)
                         .padding(.top, 16)
                 }
@@ -44,7 +58,7 @@ struct DepositAddressView: View {
             .scrollIndicators(.hidden)
 
             Group {
-                if expired {
+                if expired || retired {
                     Button("Get a new address") { Task { _ = await flow.reserve(deposit.source) } }
                         .buttonStyle(PrimaryButtonStyle(filled: true))
                         .disabled(flow.isReserving)
@@ -58,10 +72,13 @@ struct DepositAddressView: View {
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: deposit.address, subject: Text("My \(deposit.source.token) address on \(deposit.source.chain)")) {
-                    Icon("square.and.arrow.up")
+                // A used or expired address is never handed on.
+                if !expired && !retired {
+                    ShareLink(item: deposit.address, subject: Text("My \(deposit.source.token) address on \(deposit.source.chain)")) {
+                        Icon("square.and.arrow.up")
+                    }
+                    .accessibilityLabel("Share address")
                 }
-                .accessibilityLabel("Share address")
             }
         }
         .sheet(isPresented: $showingInfo) {
@@ -108,6 +125,21 @@ struct DepositAddressView: View {
         }
     }
 
+    /// In place of the address once it has taken its transfer: no QR, no address, nothing to copy.
+    private var usedUpCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            IconLabel(ReceiveFlow.usedUp, icon: "checkmark.circle.fill")
+                .font(.system(size: 17, weight: .semibold))
+            Text("Don't send to it again. For another deposit, get a new address.")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, minHeight: 170, alignment: .leading)
+        .fliqGlass(RoundedRectangle(cornerRadius: 28))
+        .accessibilityElement(children: .combine)
+    }
+
     private func card(_ deposit: DepositAddress, expired: Bool) -> some View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
@@ -119,13 +151,14 @@ struct DepositAddressView: View {
                 }
                 Spacer(minLength: 24)
                 Text("Address").font(.system(size: 15, weight: .medium))
-                Button { copy(deposit.address) } label: {
+                Button { if !expired { copy(deposit.address) } } label: {
                     HStack(spacing: 8) {
                         Text(Self.short(deposit.address)).font(.system(size: 15, design: .monospaced)).foregroundStyle(Theme.textSecondary)
                         Icon(copied ? "checkmark" : "doc.on.doc", size: 17).foregroundStyle(Theme.textSecondary)
                     }
                 }
                 .padding(.top, 4)
+                .disabled(expired)
                 .accessibilityLabel(copied ? "Address copied" : "Copy address")
                 if let memo = deposit.memo {
                     Text("Memo \(memo)")
@@ -205,6 +238,9 @@ private struct DepositInfoSheet: View {
                      : "NEAR Intents moves it to NEAR and your vault receives it as USDC.")
                 item("tag", "Fees", deposit.fee == .zero ? "fliq charges nothing to receive." : "About $\(deposit.fee.decimalString) in network and NEAR Intents fees. fliq adds nothing.")
                 item("exclamationmark.shield", "Only this network", "Send \(deposit.source.token) on \(deposit.source.chain) only. Other coins or networks sent here can be lost.")
+                if !deposit.source.isDirect {
+                    item("1.circle", "One transfer per address", "\(ReceiveFlow.sendOnce) A second transfer to a used address can be lost.")
+                }
                 item("arrow.uturn.backward", "If something goes wrong", "Less than the minimum, or a transfer that can't finish, is refunded to your NEAR account.", isLast: true)
             }
             .padding(.top, 20)

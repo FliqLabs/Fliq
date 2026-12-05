@@ -150,6 +150,18 @@ final class ReceiveFlow {
         }
     }
 
+    /// Send once to a deposit address: what the screen says while it is open.
+    static let sendOnce = "Send once to this address. For another deposit, get a new address."
+    /// What the screen says once the address has taken its transfer.
+    static let usedUp = "Received. This address is used up."
+
+    /// True once the address on screen has taken its one transfer. From then on it is not shown, copied or shared,
+    /// and the only way on is a new address. Never true for the user's own NEAR account, which takes any number.
+    var addressRetired: Bool {
+        guard let deposit, !deposit.source.isDirect else { return false }
+        return status?.addressUsedUp ?? false
+    }
+
     func secondsLeft(at date: Date) -> Int {
         guard let deposit else { return 0 }
         return max(0, Int(deposit.reservedUntil.timeIntervalSince(date)))
@@ -161,6 +173,8 @@ final class ReceiveFlow {
         while !(status?.stage.isFinal ?? false), !Task.isCancelled {
             try? await Task.sleep(for: pollInterval)
             guard let next = try? await api.status(of: deposit) else { continue }
+            // A new address may have been reserved while this answer was on its way: it must not take the old status.
+            guard self.deposit == deposit else { return }
             status = next
             if next.stage == .landed, let landing { vault.credit(landing) }
             showLive(next, deposit: deposit)

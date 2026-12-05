@@ -91,6 +91,14 @@ struct DepositStatus: Equatable, Sendable {
     let bridgingAt: Date?
     let landedAt: Date?
     var landed: TokenAmount?
+    /// The API's own word that the address took its transfer. Servers older than 5 Dec do not send it.
+    var reportedUsed = false
+
+    /// A NEAR Intents deposit address takes one transfer: a second one sent to it is swept and lost (5 Dec, 13.62
+    /// USDC). So once anything reached it, it is used up and is never shown to send to again.
+    var addressUsedUp: Bool {
+        reportedUsed || (stage != .waiting && stage != .expired) || received != nil || seenAt != nil
+    }
 }
 
 protocol DepositAPI: Sendable {
