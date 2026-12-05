@@ -62,71 +62,96 @@ final class SendFailureTests: XCTestCase {
         func release(_ payout: Payout) async throws -> RelayResult? { throw error }
     }
 
-    private func personFlow(_ error: Error, recovery: (any AccountRecovering)? = nil) async -> PersonPayFlow {
+    /// Fails the first send the way an iPhone not on the account does, then sends.
+    private actor FailsOnce: VaultTransfers {
+        let error: Error
+        private(set) var tries = 0
+        init(_ error: Error) { self.error = error }
+        func send(_ amount: TokenAmount, to recipient: String) async throws -> RelayResult? {
+            tries += 1
+            if tries == 1 { throw error }
+            return nil
+        }
+        func release(_ payout: Payout) async throws -> RelayResult? { nil }
+    }
+
+    private func personFlow(_ transfers: any VaultTransfers, recovery: (any AccountRecovering)? = nil, passkey: PasskeySource = .none) async -> PersonPayFlow {
         let flow = PersonPayFlow(
-            api: FixtureClient(), transfers: Failing(error: error), vault: VaultStore(balance: TokenAmount(baseUnits: 100_000_000)),
-            account: "tobi" + FliqName.suffix, recovery: recovery
+            api: FixtureClient(), transfers: transfers, vault: VaultStore(balance: TokenAmount(baseUnits: 100_000_000)),
+            account: "tobi" + FliqName.suffix, recovery: recovery, passkey: passkey
         )
+        flow.signing.settleDelay = .zero
         await flow.lookUp()
         flow.enterAmount("5")
         return flow
     }
 
-    func testAnUnknownKeyOffersTheRestoreSheet() async {
+    private func personFlow(_ error: Error, recovery: (any AccountRecovering)? = nil) async -> PersonPayFlow {
+        await personFlow(Failing(error: error), recovery: recovery)
+    }
+
+    func testAnUnknownKeyWithNoWayToAddThisIPhoneSaysSoOnceAndBlocksNothing() async {
         let flow = await personFlow(NEARRPCError(message: "gone", cause: NEARRPCError.unknownAccessKey), recovery: FixtureAccountRecovery(.notBackedUp))
 
         let paid = await flow.pay()
 
         XCTAssertFalse(paid)
         XCTAssertEqual(flow.errorMessage, SignFailure.notAddedMessage)
-        XCTAssertEqual(flow.signing.restoreState, .cannotSign)
-        XCTAssertFalse(flow.canPay)
+        XCTAssertFalse(flow.errorMessage?.contains("browser you used before") ?? true)
+        XCTAssertTrue(flow.canPay, "Nothing is disabled: the next tap tries again")
     }
 
-    func testAMissingPrivateKeyOpensTheBackupRestoreWhenThereIsOne() async {
-        let flow = await personFlow(KeychainError(status: errSecItemNotFound), recovery: FixtureAccountRecovery(.canRestore))
+    func testAMissingPrivateKeyIsAddedWithTheBackupAndTheSendGoesOnInTheSameTap() async {
+        let transfers = FailsOnce(KeychainError(status: errSecItemNotFound))
+        let recovery = FixtureAccountRecovery(.canRestore)
+        let flow = await personFlow(transfers, recovery: recovery)
 
-        _ = await flow.pay()
+        let paid = await flow.pay()
 
-        XCTAssertEqual(flow.errorMessage, SignFailure.notAddedMessage)
-        XCTAssertEqual(flow.signing.restoreState, .canRestore)
+        XCTAssertTrue(paid)
+        XCTAssertNil(flow.errorMessage)
+        let tries = await transfers.tries
+        XCTAssertEqual(tries, 2)
+        let state = await recovery.state()
+        XCTAssertEqual(state, .backedUp)
     }
 
-    func testOpeningAMoneyScreenChecksTheChainAgain() async {
+    func testOpeningAMoneyScreenChecksTheChainAndSendAddsThisIPhoneWithThePasskey() async {
         let recovery = FixtureAccountRecovery(.cannotSign)
-        let flow = await personFlow(TransferError.stillPending, recovery: recovery)
+        let flow = await personFlow(FixtureVaultTransfers(), recovery: recovery, passkey: PasskeySource { _ in PasskeyKeyStub() })
 
         await flow.signing.check()
-        XCTAssertEqual(flow.signing.restoreState, .cannotSign)
-        XCTAssertFalse(flow.canPay)
+        XCTAssertTrue(flow.signing.needsThisIPhone)
+        XCTAssertTrue(flow.canPay, "A send is never blocked: it adds this iPhone first")
 
-        try? await recovery.restore(with: PasskeyKeyStub())
-        await flow.signing.check()
-        XCTAssertNil(flow.signing.restoreState)
-        XCTAssertTrue(flow.canPay)
+        let paid = await flow.pay()
+        XCTAssertTrue(paid)
+        XCTAssertFalse(flow.signing.needsThisIPhone)
+        let state = await recovery.state()
+        XCTAssertEqual(state, .notBackedUp)
     }
 
     func testAnUnreadableChainIsAskedOnceMore() async {
         let recovery = FlakyRecovery(answers: [nil, .canRestore])
-        let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), vault: VaultStore(balance: TokenAmount(baseUnits: 10_000_000)), recovery: recovery)
+        let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), vault: VaultStore(balance: TokenAmount(baseUnits: 10_000_000)), recovery: recovery, passkey: .none)
         flow.enterAmount("5")
 
         await flow.signing.check()
 
         let asked = await recovery.asked
         XCTAssertEqual(asked, 2)
-        XCTAssertEqual(flow.signing.restoreState, .canRestore)
-        XCTAssertFalse(flow.hasAmount)
+        XCTAssertTrue(flow.signing.needsThisIPhone)
+        XCTAssertTrue(flow.hasAmount)
     }
 
     func testAnUnreadableChainTwiceGuessesNothing() async {
-        let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), recovery: FlakyRecovery(answers: [nil, nil]))
+        let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), recovery: FlakyRecovery(answers: [nil, nil]), passkey: .none)
         await flow.signing.check()
-        XCTAssertNil(flow.signing.restoreState)
+        XCTAssertFalse(flow.signing.needsThisIPhone)
     }
 
-    func testAWithdrawFromAnIPhoneNotAddedOffersTheRestoreSheet() async {
-        let flow = WithdrawFlow(withdrawals: SignFails(), vault: VaultStore(balance: TokenAmount(baseUnits: 10_000_000)), recovery: FixtureAccountRecovery(.notBackedUp))
+    func testAWithdrawFromAnIPhoneNotAddedSaysWhyWhenNothingCanAddIt() async {
+        let flow = WithdrawFlow(withdrawals: SignFails(), vault: VaultStore(balance: TokenAmount(baseUnits: 10_000_000)), recovery: FixtureAccountRecovery(.notBackedUp), passkey: .none)
         flow.enterAmount("5")
         flow.pick("bob.near")
         await flow.checkAddress()
@@ -135,7 +160,6 @@ final class SendFailureTests: XCTestCase {
 
         XCTAssertFalse(sent)
         XCTAssertEqual(flow.errorMessage, SignFailure.notAddedMessage)
-        XCTAssertEqual(flow.signing.restoreState, .cannotSign)
     }
 
     // MARK: Keychain

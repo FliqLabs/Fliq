@@ -12,11 +12,23 @@ protocol DeviceKeys: Sendable {
     func sign(_ message: Data, reason: String) throws -> Data
     /// Signs several messages behind one Face ID prompt.
     func sign(_ messages: [Data], reason: String) throws -> [Data]
+    /// Signs a step the user started with a Face ID a moment ago, such as putting their passkey's key on the account
+    /// right after a send. Reuses that Face ID when it is recent, so the user is not asked twice. Otherwise asks again.
+    func signFollowUp(_ message: Data, reason: String) throws -> Data
 }
 
 extension DeviceKeys {
     func sign(_ message: Data, reason: String) throws -> Data { throw KeychainError(status: errSecUnimplemented) }
     func sign(_ messages: [Data], reason: String) throws -> [Data] { try messages.map { try sign($0, reason: reason) } }
+    func signFollowUp(_ message: Data, reason: String) throws -> Data { try sign(message, reason: reason) }
+}
+
+/// Signs every message as a follow-up. Used only to put the passkey's key on the account just after a send.
+struct FollowUpKeys: DeviceKeys {
+    let base: any DeviceKeys
+
+    func publicKey() throws -> String { try base.publicKey() }
+    func sign(_ message: Data, reason: String) throws -> Data { try base.signFollowUp(message, reason: reason) }
 }
 
 struct KeychainDeviceKeys: DeviceKeys {
@@ -65,6 +77,19 @@ struct KeychainDeviceKeys: DeviceKeys {
 
     func sign(_ messages: [Data], reason: String) throws -> [Data] {
         let context = LAContext()
+        let signatures = try sign(messages, reason: reason, context: context)
+        LastApproval.shared.keep(context)
+        return signatures
+    }
+
+    /// The Face ID of the last signature, if it was less than a minute ago. A follow-up never refreshes it, so one
+    /// Face ID covers at most one follow-up window.
+    func signFollowUp(_ message: Data, reason: String) throws -> Data {
+        let context = LastApproval.shared.take() ?? LAContext()
+        return try sign([message], reason: reason, context: context)[0]
+    }
+
+    private func sign(_ messages: [Data], reason: String, context: LAContext) throws -> [Data] {
         context.localizedReason = reason
         var query = privateQuery
         query[kSecReturnData as String] = true
@@ -92,6 +117,27 @@ struct KeychainDeviceKeys: DeviceKeys {
 
     private var privateQuery: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "private"]
+    }
+}
+
+/// The Keychain context of the last Face ID that released this iPhone's key. Taken once, within a minute.
+final class LastApproval: @unchecked Sendable {
+    static let shared = LastApproval()
+    static let window: TimeInterval = 60
+
+    private let lock = NSLock()
+    private var context: LAContext?
+    private var at = Date.distantPast
+
+    func keep(_ context: LAContext, now: Date = .now) {
+        lock.withLock { self.context = context; at = now }
+    }
+
+    func take(now: Date = .now) -> LAContext? {
+        lock.withLock {
+            defer { context = nil }
+            return now.timeIntervalSince(at) < Self.window ? context : nil
+        }
     }
 }
 

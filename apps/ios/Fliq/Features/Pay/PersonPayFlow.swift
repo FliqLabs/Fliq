@@ -30,9 +30,9 @@ final class PersonPayFlow {
     /// The request being paid, when Pay was opened from a request link. The API marks it paid as the transfer lands.
     var requestCode: String?
 
-    init(api: any FliqAPI, transfers: any VaultTransfers, vault: VaultStore? = nil, account: String? = nil, recovery: (any AccountRecovering)? = nil) {
+    init(api: any FliqAPI, transfers: any VaultTransfers, vault: VaultStore? = nil, account: String? = nil, recovery: (any AccountRecovering)? = nil, passkey: PasskeySource = .system) {
         self.api = api
-        signing = SigningAccess(recovery: recovery)
+        signing = SigningAccess(recovery: recovery, passkey: passkey)
         self.transfers = transfers
         self.vault = vault
         nameText = account.map { $0.hasSuffix(FliqName.suffix) ? String($0.dropLast(FliqName.suffix.count)) : $0 } ?? ""
@@ -43,7 +43,7 @@ final class PersonPayFlow {
     var available: TokenAmount { vault?.balance ?? .zero }
 
     var canPay: Bool {
-        guard person != nil, let amount, amount > .zero, !isSending, !signing.isBlocked else { return false }
+        guard person != nil, let amount, amount > .zero, !isSending else { return false }
         return vault == nil || amount <= available
     }
 
@@ -77,13 +77,17 @@ final class PersonPayFlow {
         defer { isSending = false }
         do {
             isConfirmed = false
-            _ = try await transfers.send(amount, to: person.nearAccount, paying: requestCode) { [weak self] in
-                await MainActor.run { self?.paid = amount }
+            let transfers = transfers, requestCode = requestCode
+            _ = try await signing.signing {
+                try await transfers.send(amount, to: person.nearAccount, paying: requestCode) { [weak self] in
+                    await MainActor.run { self?.paid = amount }
+                }
             }
             vault?.debit(amount)
             paid = amount
             isConfirmed = true
             errorMessage = nil
+            signing.linkPasskeyLater()
             return true
         } catch TransferError.refused(let reason) where reason.contains("INSUFFICIENT_BALANCE") || reason.contains("Insufficient") {
             paid = nil
@@ -95,7 +99,6 @@ final class PersonPayFlow {
             paid = nil
             if let failure = SignFailure(error) {
                 errorMessage = failure.message
-                if failure == .notAdded { await signing.notAdded() }
             } else {
                 errorMessage = SignFailure.isCancel(error) ? nil : "The payment didn't go through. Nothing moved."
             }

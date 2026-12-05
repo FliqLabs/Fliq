@@ -246,7 +246,7 @@ struct RestoreSheet: View {
         }
     }
 
-    static let noPasskeyKey = "Your passkey can't add this iPhone yet. Sign in once at fliq.cash in the browser you used before, or turn on Account backup on your first iPhone. Then try again."
+    static let noPasskeyKey = SignFailure.notAddedMessage
 
     private func restore() async {
         working = true

@@ -77,9 +77,10 @@ final class WithdrawFlow {
         recents: SentAddresses = SentAddresses(),
         wallets: WalletBook? = nil,
         recovery: (any AccountRecovering)? = nil,
+        passkey: PasskeySource = .system,
         onLeftVault: @escaping () async -> Void = {}
     ) {
-        signing = SigningAccess(recovery: recovery)
+        signing = SigningAccess(recovery: recovery, passkey: passkey)
         self.withdrawals = withdrawals
         self.sends = sends
         self.vault = vault
@@ -105,7 +106,7 @@ final class WithdrawFlow {
 
     var hasAmount: Bool {
         guard let amount, amount > .zero else { return false }
-        return !isOverBalance && !signing.isBlocked
+        return !isOverBalance
     }
 
     /// Another network takes a small fee, so a send below its minimum would mostly be eaten by it.
@@ -276,13 +277,21 @@ final class WithdrawFlow {
         guard let target = await target(for: amount) else { return false }
         let crossing = network.isNEAR ? nil : quote
         do {
-            let ready = if let prepared, prepared.isFresh(for: amount, to: target) { prepared } else { try await withdrawals.prepare(amount, to: target) }
+            let withdrawals = withdrawals
+            var cached = if let prepared, prepared.isFresh(for: amount, to: target) { prepared } else { PreparedWithdraw?.none }
             prepared = nil
-            let signed = try withdrawals.sign(ready)
+            // Prepared inside, so a send that first adds this iPhone prepares again with its key.
+            let signed = try await signing.signing {
+                let ready: PreparedWithdraw
+                if let cached { ready = cached } else { ready = try await withdrawals.prepare(amount, to: target) }
+                cached = nil
+                return try withdrawals.sign(ready)
+            }
             sent = Sent(amount: amount, address: address, network: network, receives: crossing?.receivesAmount, fee: crossing?.feeAmount)
             let receipt = try await withdrawals.deliver(signed)
             vault?.debit(amount)
             errorMessage = nil
+            signing.linkPasskeyLater()
             if let crossing {
                 // The money has left NEAR. The screen says so and lets the user go; it is followed in the background.
                 sent?.crossing = true
@@ -307,7 +316,6 @@ final class WithdrawFlow {
             sent = nil
             if let failure = SignFailure(error) {
                 errorMessage = failure.message
-                if failure == .notAdded { await signing.notAdded() }
             } else {
                 errorMessage = SignFailure.isCancel(error) ? nil : "Couldn't reach NEAR. Nothing moved."
             }

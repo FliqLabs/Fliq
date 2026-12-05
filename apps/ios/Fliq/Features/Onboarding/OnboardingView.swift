@@ -138,6 +138,8 @@ struct OnboardingView: View {
     /// A returning user already has a name and goes straight to Home.
     private func signedIn(_ user: User) {
         guard let account = user.nearAccount else { return path.append(.claimName) }
+        // The passkey just made its NEAR key: the first send on this iPhone uses it instead of asking again.
+        SessionPasskey.keep(passkeys.lastPasskeyKey, for: account)
         profile.completeOnboarding(account: account, displayName: user.displayName)
     }
 
