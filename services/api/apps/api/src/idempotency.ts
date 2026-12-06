@@ -7,6 +7,8 @@ export interface Reply {
   status: number;
   body: unknown;
   headers?: Record<string, string>;
+  // True when the reply is the stored one for a key seen before, not fresh work.
+  replayed?: boolean;
 }
 
 export const hashOf = (value: unknown) => createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
@@ -30,7 +32,7 @@ export async function withIdempotency(
       if (stored.requestHash !== requestHash) {
         throw new ApiError(422, "idempotency_mismatch", "This Idempotency-Key was used with a different request.");
       }
-      return { status: stored.responseStatus, body: stored.responseBody };
+      return { status: stored.responseStatus, body: stored.responseBody, replayed: true };
     }
     const reply = await work(tx);
     await tx.idempotencyRecord.create({

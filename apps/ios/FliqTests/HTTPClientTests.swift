@@ -593,6 +593,24 @@ final class HTTPClientTests: XCTestCase {
         XCTAssertEqual(Set(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Idempotency-Key") }).count, 1)
     }
 
+    // 5 Dec: a second transfer to an address that had taken one was lost. The API refuses to replay a used address
+    // with 409, and the app asks for a new one with a new key instead of showing the old one.
+    func testAUsedAddressIsNeverHandedBackAndANewOneIsReserved() async throws {
+        let api = HTTPDepositAPI(client: makeClient())
+        StubProtocol.respond { _ in
+            if StubProtocol.requests.count < 2 {
+                return (409, Data(#"{"error":{"code":"conflict","message":"This address already received a deposit and can't take another. Get a new address."}}"#.utf8))
+            }
+            return (201, try fixtures.data("deposit.waiting"))
+        }
+
+        let address = try await api.reserve(DepositSource(tokenId: "usdc", chainId: "solana", group: .dollars), vault: "ada.fliq.near")
+
+        XCTAssertNotNil(address.depositId)
+        XCTAssertEqual(StubProtocol.requests.map(\.url?.path), ["/v1/deposits", "/v1/deposits"])
+        XCTAssertEqual(Set(StubProtocol.requests.map { $0.value(forHTTPHeaderField: "Idempotency-Key") }).count, 2, "A new address needs a new key")
+    }
+
     func testAnAddressTheAPIRefusesOutrightIsNotReservedAgain() async {
         let api = HTTPDepositAPI(client: makeClient())
         StubProtocol.respond { _ in

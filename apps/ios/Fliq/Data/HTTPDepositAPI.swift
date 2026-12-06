@@ -26,6 +26,8 @@ struct HTTPDepositAPI: DepositAPI {
         let chain: String
         let address: String
         let memo: String?
+        /// True once anything reached the address. Missing from servers older than 5 Dec.
+        var used: Bool?
         let minimum: String
         let fee: String
         let etaSeconds: Int
@@ -68,15 +70,27 @@ struct HTTPDepositAPI: DepositAPI {
         // The address takes any amount from its minimum up, so the smallest top-up is what gets quoted.
         let amount = (source.minimum ?? TokenAmount(baseUnits: TokenAmount.base)).decimalString
         let request = DepositRequest(token: source.tokenId, chain: source.chainId, amount: amount, via: source.fromBank ? "bank" : nil)
-        // One key for every try: if an earlier try got through unseen, the API hands back that same address.
-        let headers = ["Idempotency-Key": UUID().uuidString]
-        do {
-            let deposit: VaultDeposit = try await Retry.run(delays: client.retryDelays, shouldRetry: Self.isWorthAskingAgain) {
-                try await client.send("POST", "deposits", body: request, headers: headers)
+        var attempt = 0
+        while true {
+            attempt += 1
+            do {
+                return Self.address(try await reserveOnce(request), source: source)
+            } catch APIError.server(let status, _) where status == 409 && attempt == 1 {
+                // The key's address took a transfer before this reply came back, so the API will not hand it out
+                // again. A new key reserves a new address.
+                continue
+            } catch APIError.server(let status, let error) where status == 503 || status == 400 {
+                throw DepositUnavailable(message: error.message)
             }
-            return Self.address(deposit, source: source)
-        } catch APIError.server(let status, let error) where status == 503 || status == 400 {
-            throw DepositUnavailable(message: error.message)
+        }
+    }
+
+    /// One key for every try: if an earlier try got through unseen, the API hands back that same address, as long as
+    /// nothing has reached it yet.
+    private func reserveOnce(_ request: DepositRequest) async throws -> VaultDeposit {
+        let headers = ["Idempotency-Key": UUID().uuidString]
+        return try await Retry.run(delays: client.retryDelays, shouldRetry: Self.isWorthAskingAgain) {
+            try await client.send("POST", "deposits", body: request, headers: headers)
         }
     }
 
@@ -131,7 +145,8 @@ struct HTTPDepositAPI: DepositAPI {
         return DepositStatus(
             stage: stage, received: deposit.received.flatMap { TokenAmount(decimalString: $0) ?? TokenAmount(roundingDown: $0) },
             seenAt: deposit.seenAt, bridgingAt: deposit.bridgingAt, landedAt: deposit.landedAt,
-            landed: deposit.landed.flatMap(TokenAmount.init(decimalString:))
+            landed: deposit.landed.flatMap(TokenAmount.init(decimalString:)),
+            reportedUsed: deposit.used ?? false
         )
     }
 }

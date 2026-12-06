@@ -3,6 +3,8 @@ import SwiftUI
 struct ArrivingView: View {
     let flow: ReceiveFlow
     let onDone: () -> Void
+    /// Reserves a fresh address and goes back to it. The one that just took a transfer is used up.
+    var onNewAddress: (() -> Void)?
     @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
@@ -43,6 +45,20 @@ struct ArrivingView: View {
             .padding(.top, 36)
 
             Spacer()
+
+            if !deposit.source.isDirect, let onNewAddress {
+                if flow.addressRetired {
+                    Text("This address is used up. For another deposit, get a new address.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.bottom, 10)
+                }
+                Button("Get a new address", action: onNewAddress)
+                    .buttonStyle(PrimaryButtonStyle(filled: false))
+                    .disabled(flow.isReserving)
+                    .padding(.bottom, 8)
+            }
 
             Button("Back to vault", action: onDone)
                 .buttonStyle(PrimaryButtonStyle())

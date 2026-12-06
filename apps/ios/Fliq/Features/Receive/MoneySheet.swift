@@ -111,7 +111,7 @@ struct MoveMoneySheet: View {
         case .address:
             DepositAddressView(flow: receive) { if path.last != .arriving { go(.arriving) } }
         case .arriving:
-            ArrivingView(flow: receive) { dismiss() }
+            ArrivingView(flow: receive, onDone: { dismiss() }, onNewAddress: newAddress)
         }
     }
 
@@ -144,6 +144,16 @@ struct MoveMoneySheet: View {
         Task {
             try? await Task.sleep(for: .milliseconds(280))
             path.append(step)
+        }
+    }
+
+    /// From Arriving: the address there took its transfer, so a fresh one is reserved and shown in its place.
+    private func newAddress() {
+        guard let source = receive.deposit?.source else { return }
+        Task {
+            guard await receive.reserve(source) else { return }
+            if path.last == .arriving { path.removeLast() }
+            if path.last != .address { path.append(.address) }
         }
     }
 

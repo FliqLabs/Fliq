@@ -843,10 +843,13 @@ export function createHandlers({
     createDeposit: async (request) => {
       ops.assertRunning("deposits");
       await ops.assertRoomInVault();
-      return withIdempotency(unit, auth(request).userId, request, async (tx) => ({
+      const reply = await withIdempotency(unit, auth(request).userId, request, async (tx) => ({
         status: 201,
         body: await deposits.create(tx, auth(request).userId, body<DepositInput>(request)),
       }));
+      const depositId = (reply.body as { deposit_id?: unknown } | null)?.deposit_id;
+      if (reply.replayed && typeof depositId === "string") await deposits.refuseUsed(unit, auth(request).userId, depositId);
+      return reply;
     },
     getDeposit: async (request) => ({
       status: 200,

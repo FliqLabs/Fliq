@@ -286,6 +286,17 @@ describe.skipIf(!enabled)("the app's activity, agents, requests and settings", (
     expect((await reserve()).json().deposit_id).toBe(deposit.deposit_id);
     expect((await app.inject({ method: "POST", url: `/v1/pay/${frank.name}/${request.code}/deposits`, payload: { token: "btc", chain: "bitcoin" } })).statusCode).toBe(400);
 
+    // An open address that has taken a transfer, even one 1Click has not reported yet, is never handed back (5 Dec).
+    const solana = () => app.inject({ method: "POST", url: `/v1/pay/${frank.name}/${request.code}/deposits`, payload: { token: "usdc", chain: "solana" } });
+    const touched = (await solana()).json();
+    await unit((tx) => tx.vaultDeposit.update({ where: { id: touched.deposit_id }, data: { originTx: "seen-on-chain" } }));
+    const after = (await solana()).json();
+    expect(after.deposit_id).not.toBe(touched.deposit_id);
+    expect(after.address).not.toBe(touched.address);
+    // And one about to close is not handed back either.
+    await unit((tx) => tx.vaultDeposit.update({ where: { id: after.deposit_id }, data: { reservedUntil: new Date(Date.now() + 60_000) } }));
+    expect((await solana()).json().deposit_id).not.toBe(after.deposit_id);
+
     await landDeposit({}, deposit, 12_000_000n, `/v1/pay/${frank.name}/${request.code}/deposits/${deposit.deposit_id}`);
     const paid = (await get(`/v1/requests/${request.request_id}`, frank.headers)).json();
     expect(paid).toMatchObject({ state: "paid", paid: { token: "USDC", chain: "base", amount: "12.00", deposit_id: deposit.deposit_id } });

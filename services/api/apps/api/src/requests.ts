@@ -114,17 +114,37 @@ export async function publicRequest(unit: Unit, config: Config, deposits: Deposi
   };
 }
 
-// A payer who asks again for the same chain gets the address already watching for them, not a new one each time.
+// An address handed back must have this long left, so a payer does not send just as it closes.
+const REUSE_MARGIN_MS = 3 * 60_000;
+
+// Only an address nothing has reached, with time left, is handed back: a 1Click address takes one transfer, and a
+// second one sent to it is lost (5 Dec).
+const reusable = (requestId: string, input: { token: DepositToken; chain: DepositChain }, at: Date) => ({
+  requestId,
+  token: input.token,
+  chain: input.chain,
+  state: "waiting" as const,
+  seenAt: null,
+  originTx: null,
+  receivedUnits: null,
+  reservedUntil: { gt: new Date(at.getTime() + REUSE_MARGIN_MS) },
+});
+
+// A payer who asks again for the same chain gets the address already watching for them, not a new one each time,
+// but only while nothing has been sent to it. Anything past that gets a fresh address.
 export async function payRequestDeposit(unit: Unit, config: Config, deposits: Deposits, label: string, code: string, input: { token: DepositToken; chain: DepositChain }) {
   if (!DOLLAR_TOKENS.has(input.token)) throw invalidRequest("This request is in dollars; pay it with USDC or USDT.");
+  // The candidate is checked with 1Click first, so a transfer it already knows about rules the address out.
+  const candidate = await unit(async (tx) => {
+    const { request } = await findPublic(tx, config, label, code);
+    return tx.vaultDeposit.findFirst({ where: reusable(request.id, input, new Date()), orderBy: { createdAt: "desc" } });
+  });
+  if (candidate) await deposits.get(unit, candidate.userId, candidate.id).catch(() => undefined);
   return unit(async (tx) => {
     const { user, request } = await findPublic(tx, config, label, code);
     if (request.state !== "open") throw conflict(`This request is ${request.state}.`);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`request:${request.id}`}, 0))`;
-    const open = await tx.vaultDeposit.findFirst({
-      where: { requestId: request.id, token: input.token, chain: input.chain, state: "waiting", reservedUntil: { gt: new Date() } },
-      orderBy: { createdAt: "desc" },
-    });
+    const open = await tx.vaultDeposit.findFirst({ where: reusable(request.id, input, new Date()), orderBy: { createdAt: "desc" } });
     if (open) return depositView(open);
     const created = await deposits.create(tx, user.id, { ...input, amount: formatUnits(request.amountUnits, USDC_DECIMALS) });
     return depositView(await tx.vaultDeposit.update({ where: { id: created.deposit_id }, data: { requestId: request.id } }));

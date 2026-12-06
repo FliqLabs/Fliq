@@ -425,7 +425,7 @@ export interface paths {
         put?: never;
         /**
          * Reserve a deposit address for one top-up
-         * @description The address takes any amount from minimum up and lands it in the vault as USDC. It is watched until reserved_until. A deposit below minimum, or one that cannot be completed, is refunded to the user's NEAR account, so nothing sent is lost.
+         * @description The address takes one transfer, of any amount from minimum up, and lands it in the vault as USDC. It is watched until reserved_until. A deposit below minimum, or one that cannot be completed, is refunded to the user's NEAR account. A second transfer to the same address is lost, so once anything has reached it the deposit reads used: true and clients show it no more. A retry with the key of a deposit that is used gets 409: reserve a new address with a new key.
          */
         post: operations["createDeposit"];
         delete?: never;
@@ -855,7 +855,7 @@ export interface paths {
         put?: never;
         /**
          * Get an address to pay a request from another chain
-         * @description No session needed. The address lands the payment in the payee's vault as USDC; follow it with GET /pay/{name}/{code}/deposits/{depositId}.
+         * @description No session needed. The address lands the payment in the payee's vault as USDC; follow it with GET /pay/{name}/{code}/deposits/{depositId}. Asking again for the same chain hands back the open address only while nothing has reached it and it has a few minutes left; otherwise it is a new address.
          */
         post: operations["payRequestDeposit"];
         delete?: never;
@@ -2840,6 +2840,8 @@ export interface components {
             address: string;
             /** @description Must go with the transfer when the chain needs one */
             memo: string | null;
+            /** @description True once anything has reached the address, or NEAR Intents has moved past waiting for it. The address takes one transfer and a second one is lost, so a client stops showing it and offers a new address. */
+            used: boolean;
             /** @description What the user said they would send, in the source token */
             amount: string;
             /** @description Smallest amount the address takes, in the source token */
@@ -3808,6 +3810,7 @@ export interface operations {
             };
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

@@ -135,6 +135,113 @@ final class ReceiveTests: XCTestCase {
         XCTAssertNotNil(HTTPDepositAPI.status(landed).landed)
     }
 
+    // 5 Dec: Frank sent 15.04 USDC, then 13.62 USDC to the same address 18 seconds later. The second was lost.
+    func testTheAPISaysWhenAnAddressIsUsedUp() throws {
+        let decoder = FliqJSON.decoder()
+        let waiting = try decoder.decode(HTTPDepositAPI.VaultDeposit.self, from: try fixture("deposit.waiting"))
+        let landed = try decoder.decode(HTTPDepositAPI.VaultDeposit.self, from: try fixture("deposit.landed"))
+
+        XCTAssertFalse(HTTPDepositAPI.status(waiting).addressUsedUp)
+        XCTAssertTrue(HTTPDepositAPI.status(landed).addressUsedUp)
+        var told = waiting
+        told.used = true
+        XCTAssertTrue(HTTPDepositAPI.status(told).addressUsedUp, "The API's word counts even before the stage moves")
+    }
+
+    func testAnAddressIsUsedUpOnceAnythingReachesIt() {
+        let open = DepositStatus(stage: .waiting, received: nil, seenAt: nil, bridgingAt: nil, landedAt: nil)
+        XCTAssertFalse(open.addressUsedUp)
+        XCTAssertFalse(DepositStatus(stage: .expired, received: nil, seenAt: nil, bridgingAt: nil, landedAt: nil).addressUsedUp)
+        for stage in [DepositStatus.Stage.seen, .underpaid, .bridging, .landed, .refunded, .failed] {
+            XCTAssertTrue(DepositStatus(stage: stage, received: nil, seenAt: nil, bridgingAt: nil, landedAt: nil).addressUsedUp, "\(stage)")
+        }
+        XCTAssertTrue(DepositStatus(stage: .waiting, received: TokenAmount(baseUnits: 15_040_000), seenAt: nil, bridgingAt: nil, landedAt: nil).addressUsedUp)
+        XCTAssertTrue(DepositStatus(stage: .waiting, received: nil, seenAt: .now, bridgingAt: nil, landedAt: nil).addressUsedUp)
+    }
+
+    func testAnAddressThatTookATransferIsRetiredAndANewOneIsFresh() async throws {
+        let flow = await makeFlow()
+        let solana = try XCTUnwrap(flow.sources.first { $0.chain == "Solana" })
+        _ = await flow.reserve(solana)
+        XCTAssertFalse(flow.addressRetired, "A new address is open")
+
+        await flow.track()
+        XCTAssertEqual(flow.status?.stage, .landed)
+        XCTAssertTrue(flow.addressRetired, "Once money reached it, it is not shown to send to again")
+
+        _ = await flow.reserve(solana)
+        XCTAssertNil(flow.status)
+        XCTAssertFalse(flow.addressRetired, "Get a new address starts clean")
+    }
+
+    func testTheUsersOwnNEARAccountIsNeverRetired() async throws {
+        let flow = await makeFlow()
+        _ = await flow.reserve(try XCTUnwrap(flow.sources.first { $0.isDirect }))
+        await flow.track()
+        XCTAssertFalse(flow.addressRetired)
+    }
+
+    func testTheCopyIsPlain() {
+        XCTAssertEqual(ReceiveFlow.sendOnce, "Send once to this address. For another deposit, get a new address.")
+        XCTAssertEqual(ReceiveFlow.usedUp, "Received. This address is used up.")
+        XCTAssertFalse((ReceiveFlow.sendOnce + ReceiveFlow.usedUp).contains("\u{2014}"))
+    }
+
+    func testAnOldAddressesStatusNeverLandsOnANewOne() async throws {
+        let api = Gated()
+        let flow = ReceiveFlow(api: api, vault: VaultStore(), vaultAccount: "frank.fliq.near")
+        flow.pollInterval = .zero
+        await flow.loadSources()
+        let solana = try XCTUnwrap(flow.sources.first { $0.chainId == "solana" })
+        _ = await flow.reserve(solana)
+
+        let tracking = Task { await flow.track() }
+        await api.gate.waitForAsk()
+        _ = await flow.reserve(solana)
+        await api.gate.answer(DepositStatus(stage: .landed, received: TokenAmount(baseUnits: 15_040_000), seenAt: .now, bridgingAt: .now, landedAt: .now))
+        await tracking.value
+
+        XCTAssertNil(flow.status, "The landed status belongs to the first address")
+        XCTAssertFalse(flow.addressRetired)
+    }
+
+    private actor Gate {
+        private var asked: CheckedContinuation<Void, Never>?
+        private var hasAsked = false
+        private var reply: CheckedContinuation<DepositStatus, Never>?
+
+        func ask() async -> DepositStatus {
+            hasAsked = true
+            asked?.resume()
+            asked = nil
+            return await withCheckedContinuation { reply = $0 }
+        }
+
+        func waitForAsk() async {
+            if hasAsked { return }
+            await withCheckedContinuation { asked = $0 }
+        }
+
+        func answer(_ status: DepositStatus) {
+            reply?.resume(returning: status)
+            reply = nil
+        }
+    }
+
+    private final class Gated: DepositAPI, @unchecked Sendable {
+        let gate = Gate()
+        private var count = 0
+        func sources() async throws -> [DepositSource] { try await FixtureDepositAPI().sources() }
+        func reserve(_ source: DepositSource, vault: String) async throws -> DepositAddress {
+            count += 1
+            return DepositAddress(
+                source: source, depositId: "dep_\(count)", address: "addr\(count)", minimum: .zero, fee: .zero,
+                reservedUntil: .now.addingTimeInterval(600), estimatedSeconds: 35, isDemo: false
+            )
+        }
+        func status(of deposit: DepositAddress) async throws -> DepositStatus { await gate.ask() }
+    }
+
     private func fixture(_ name: String) throws -> Data {
         let url = try XCTUnwrap(Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "fixtures"))
         return try Data(contentsOf: url)
