@@ -2,6 +2,7 @@
 
 import { derivePasskeyKey, loadNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
 import { addFullAccessKey, rawPublicKey, submitDelegate, type DelegateAction } from "./near-delegate";
+import { findSigningKey } from "./signing-key";
 import { walletApi, type User } from "./wallet-api";
 
 const RPC_URL = process.env.NEXT_PUBLIC_NEAR_RPC_URL ?? "https://rpc.mainnet.fastnear.com";
@@ -9,7 +10,7 @@ const RPC_URL = process.env.NEXT_PUBLIC_NEAR_RPC_URL ?? "https://rpc.mainnet.fas
 export class NoDeviceKeyError extends Error {
   constructor() {
     super(
-      "This browser can't approve payments yet. Approve one payment in the browser you used before and your passkey works here too, or restore with your recovery code in Account.",
+      "Your passkey isn't set up to send for this account yet. Send once from the fliq app or a browser that already can, and it works here after that. You can also use your recovery code in Account.",
     );
   }
 }
@@ -100,12 +101,43 @@ export async function hasDeviceKey(user: User) {
   return Boolean(await loadNearKey(user.user_id).catch(() => null));
 }
 
-/** Signs one vault call with this browser's device key and relays it, fliq paying the gas. */
+/**
+ * Shows the passkey prompt when this browser has no key, and returns the key the passkey makes. It is a passkey
+ * sign-in, the same one the send screen uses, so its PRF secret never leaves the browser. Null for an account with no
+ * passkey, a browser without passkeys, a passkey without PRF, or a passkey for another account.
+ */
+async function askPasskey(user: User): Promise<Key | null> {
+  if (typeof window === "undefined" || !window.PublicKeyCredential) return null;
+  const { items } = await walletApi.passkeys().catch(() => ({ items: [] }));
+  if (!items.length) return null;
+  const { signInWithPasskey } = await import("../auth/passkey");
+  const signedIn = await signInWithPasskey("login");
+  if (signedIn.user_id !== user.user_id) return null;
+  return passkeyKey?.userId === user.user_id ? passkeyKey.key : null;
+}
+
+/**
+ * Signs one vault call and relays it, fliq paying the gas. Signs with this browser's key, or, in a browser without
+ * one, with the passkey's key when it is on the account (asking the passkey if this session has not). Throws
+ * NoDeviceKeyError only when neither can sign.
+ */
 export async function signAndRelay(user: User, build: Parameters<typeof submitDelegate>[1], onSubmitted?: (result: Awaited<ReturnType<typeof submitDelegate>>) => void) {
-  const key = user.near_account ? await loadNearKey(user.user_id).catch(() => null) : null;
-  if (!key || !user.near_account) throw new NoDeviceKeyError();
+  if (!user.near_account) throw new NoDeviceKeyError();
   const account = user.near_account;
-  return serial(() => relayWith(account, key, build, onSubmitted));
+  const stored = await loadNearKey(user.user_id).catch(() => null);
+  const key = await findSigningKey({
+    stored: async () => stored,
+    remembered: () => (passkeyKey?.userId === user.user_id ? passkeyKey.key : null),
+    askPasskey: () => askPasskey(user),
+    onAccount: (publicKey) => isFullAccessKey(account, publicKey),
+    keep: (found) => saveNearKey({ ...found, userId: user.user_id }),
+  });
+  if (!key) throw new NoDeviceKeyError();
+  const result = await serial(() => relayWith(account, key, build, onSubmitted));
+  // Signed with this browser's own key: put the passkey's key on the account too, once, so the passkey alone can send
+  // from any browser or iPhone. Queued after this payment, best effort, never shown.
+  if (stored) void linkPasskeyKey(user);
+  return result;
 }
 
 export type { DelegateAction };
