@@ -26,25 +26,37 @@ struct KeychainDeviceKeys: DeviceKeys {
 
     func publicKey() throws -> String {
         let saved = publicStore.read(String.self, for: "public")
-        if let key = saved.value { return key }
-        // This key is the one on the account. A Keychain that cannot be read right now, such as on a locked phone when
-        // iOS wakes the app in the background, must never lead to a new key: that would orphan the one on the account
-        // and leave the iPhone unable to send. Only a Keychain that holds neither half gets a new key.
         let privateStatus = privateItemStatus()
-        guard Self.mayMakeKey(publicStatus: saved.status, privateStatus: privateStatus) else {
-            throw KeychainError(status: saved.status == errSecItemNotFound ? errSecDuplicateItem : saved.status)
+        switch Self.next(publicStatus: saved.value == nil ? saved.status : errSecSuccess, privateStatus: privateStatus) {
+        case .use:
+            if let key = saved.value { return key }
+            throw KeychainError(status: saved.status)
+        case .refuse:
+            throw KeychainError(status: saved.status == errSecItemNotFound || saved.value != nil ? privateStatus : saved.status)
+        case .make:
+            let key = Curve25519.Signing.PrivateKey()
+            try savePrivate(key.rawRepresentation)
+            let encoded = NEARKey.encode(key.publicKey.rawRepresentation)
+            try publicStore.save(encoded, for: "public")
+            return encoded
         }
-        let key = Curve25519.Signing.PrivateKey()
-        try savePrivate(key.rawRepresentation)
-        let encoded = NEARKey.encode(key.publicKey.rawRepresentation)
-        try publicStore.save(encoded, for: "public")
-        return encoded
     }
 
-    /// A new key is made only when the Keychain says outright that both halves are missing.
-    static func mayMakeKey(publicStatus: OSStatus, privateStatus: OSStatus) -> Bool {
-        publicStatus == errSecItemNotFound && privateStatus == errSecItemNotFound
+    enum Next: Equatable { case use, make, refuse }
+
+    /// What to do with the Keychain as it answers right now. The saved key is the one on the account, so a Keychain
+    /// that cannot be read, such as on a locked phone when iOS wakes the app in the background, never leads to a new
+    /// key. A new pair is made only when the Keychain says outright that the private half is gone: with no private
+    /// half nothing can be signed, so a public half left behind is useless, and a new key that the backup or passkey
+    /// adds is the only way back.
+    static func next(publicStatus: OSStatus, privateStatus: OSStatus) -> Next {
+        if privateStatus == errSecItemNotFound, publicStatus == errSecSuccess || publicStatus == errSecItemNotFound { return .make }
+        if publicStatus == errSecSuccess { return .use }
+        return .refuse
     }
+
+    /// True when the private half is in this iPhone's Keychain. For tests.
+    var hasPrivateHalf: Bool { privateItemStatus() == errSecSuccess }
 
     /// Whether the private half is there, without Face ID: its attributes only, never its data.
     private func privateItemStatus() -> OSStatus {

@@ -36,18 +36,31 @@ final class DeviceKeyTests: XCTestCase {
     }
 
     func testALockedPhoneNeverGetsANewKey() {
-        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecInteractionNotAllowed, privateStatus: errSecInteractionNotAllowed))
-        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecInteractionNotAllowed, privateStatus: errSecItemNotFound))
-        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecNotAvailable, privateStatus: errSecItemNotFound))
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecInteractionNotAllowed, privateStatus: errSecInteractionNotAllowed), .refuse)
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecInteractionNotAllowed, privateStatus: errSecItemNotFound), .refuse)
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecNotAvailable, privateStatus: errSecItemNotFound), .refuse)
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecItemNotFound, privateStatus: errSecInteractionNotAllowed), .refuse)
     }
 
-    func testAKeyWhosePrivateHalfIsStillThereIsNeverReplaced() {
-        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecItemNotFound, privateStatus: errSecSuccess))
-        XCTAssertFalse(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecItemNotFound, privateStatus: errSecInteractionNotAllowed))
+    func testAWorkingKeyIsKeptWhateverThePrivateCheckSays() {
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecSuccess, privateStatus: errSecSuccess), .use)
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecSuccess, privateStatus: errSecInteractionNotAllowed), .use)
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecItemNotFound, privateStatus: errSecSuccess), .refuse)
     }
 
-    func testOnlyAnEmptyKeychainGetsANewKey() {
-        XCTAssertTrue(KeychainDeviceKeys.mayMakeKey(publicStatus: errSecItemNotFound, privateStatus: errSecItemNotFound))
+    func testAKeyWhosePrivateHalfIsGoneIsReplacedSoTheBackupCanAddTheNewOne() {
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecSuccess, privateStatus: errSecItemNotFound), .make)
+        XCTAssertEqual(KeychainDeviceKeys.next(publicStatus: errSecItemNotFound, privateStatus: errSecItemNotFound), .make)
+    }
+
+    func testTheCheckFindsThePrivateHalfOfAFreshKey() throws {
+        let keys = KeychainDeviceKeys(service: "cash.fliq.near-key.tests.\(UUID().uuidString)")
+        do {
+            _ = try keys.publicKey()
+        } catch let error as KeychainError where error.status == errSecMissingEntitlement {
+            throw XCTSkip("Unsigned test build has no Keychain entitlement (CODE_SIGNING_ALLOWED=NO)")
+        }
+        XCTAssertTrue(keys.hasPrivateHalf)
     }
 
     func testLosingThePublicHalfThrowsInsteadOfReplacingTheKey() throws {
