@@ -38,9 +38,9 @@ final class PayFlow {
     let signing: SigningAccess
 
     /// `startsInLocal` opens the keypad in the bank's currency: set when the owner shows their balance in a local currency.
-    init(api: any FliqAPI, activity: ActivityStore? = nil, vault: VaultStore? = nil, accounts: AccountBook? = nil, transfers: (any VaultTransfers)? = nil, startsInLocal: Bool = false, recovery: (any AccountRecovering)? = nil) {
+    init(api: any FliqAPI, activity: ActivityStore? = nil, vault: VaultStore? = nil, accounts: AccountBook? = nil, transfers: (any VaultTransfers)? = nil, startsInLocal: Bool = false, recovery: (any AccountRecovering)? = nil, passkey: PasskeySource = .system) {
         unit = startsInLocal ? .local : .dollars
-        signing = SigningAccess(recovery: recovery)
+        signing = SigningAccess(recovery: recovery, passkey: passkey)
         self.transfers = transfers
         self.accounts = accounts
         self.api = api
@@ -226,7 +226,8 @@ final class PayFlow {
                 unsigned = (quote.quoteId, account, created, .now)
             }
             // A cash-out from the vault moves only once the payer signs the vault's payout for this order.
-            _ = try await transfers?.release(created)
+            let transfers = transfers
+            _ = try await signing.signing { try await transfers?.release(created) }
             unsigned = nil
             payout = created
             sentAt = .now
@@ -237,6 +238,7 @@ final class PayFlow {
                 if saveAccount { accounts?.save(verified) }
             }
             errorMessage = nil
+            signing.linkPasskeyLater()
             return true
         } catch APIError.refused(let refusal) {
             errorMessage = refusal.error.message
@@ -255,7 +257,6 @@ final class PayFlow {
         } catch {
             if let failure = SignFailure(error) {
                 errorMessage = failure.message
-                if failure == .notAdded { await signing.notAdded() }
             } else {
                 // A cancelled Face ID moved nothing; Send asks again for the same cash-out.
                 errorMessage = SignFailure.isCancel(error) ? nil : "The payout didn't start. Nothing moved."

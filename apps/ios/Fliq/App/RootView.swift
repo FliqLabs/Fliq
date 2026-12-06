@@ -22,7 +22,6 @@ struct RootView: View {
     @State private var sheet: HomeSheet?
     @State private var activityPath: [AppRoute] = []
     /// Set when this iPhone is signed in but its key is not on the account yet.
-    @State private var restoring: RecoveryState?
     /// Why a payment request link could not be paid: already paid, cancelled, your own, or not found.
     @State private var payLinkProblem: String?
     @State private var showsRecipients = false
@@ -75,17 +74,8 @@ struct RootView: View {
         }
         .animation(.spring(response: 0.45, dampingFraction: 0.8), value: environment.arrival)
         .sensoryFeedback(.success, trigger: environment.arrival) { _, now in now != nil }
-        .sheet(item: $restoring) { state in
-            RestoreSheet(state: state) { restoring = nil }
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
-        }
-        .task {
-            let state = await environment.recovery.state()
-            if state == .canRestore || state == .cannotSign { restoring = state }
-        }
+        // Nothing to set up before a send: a passkey sign-in just now adds this iPhone quietly, and Send does it otherwise.
+        .task { await SigningAccess(recovery: environment.recovery, passkey: .signedIn).addThisIPhoneAfterSignIn() }
         .sheet(item: $sheet) { sheet in
             content(of: sheet)
                 .presentationDragIndicator(.visible)

@@ -54,6 +54,16 @@ protocol AccountRecovering: Sendable {
     func keys() async -> [AccountKey]?
     /// Takes a key off the account, signed by this iPhone's key. Removing the backup also forgets it.
     func remove(_ key: AccountKey) async throws
+    /// The account these keys are for. Nil when signed out.
+    func accountName() async -> String?
+    /// Puts the passkey's key on the account, signed by this iPhone's key, so the passkey can send from any iPhone or
+    /// browser. True when it added it, false when it was there already.
+    func linkPasskey(_ passkey: any DeviceKeys) async throws -> Bool
+}
+
+extension AccountRecovering {
+    func accountName() async -> String? { nil }
+    func linkPasskey(_ passkey: any DeviceKeys) async throws -> Bool { false }
 }
 
 struct AccountRecovery: AccountRecovering {
@@ -111,6 +121,18 @@ struct AccountRecovery: AccountRecovering {
             throw RecoveryError.passkeyNotOnAccount
         }
         try await add(added, to: account, signedBy: passkey, reason: "Add this iPhone to your fliq account")
+    }
+
+    func accountName() async -> String? { await account() }
+
+    func linkPasskey(_ passkey: any DeviceKeys) async throws -> Bool {
+        guard let account = await account() else { throw RecoveryError.noAccount }
+        let passkeyKey = try passkey.publicKey()
+        guard let added = NEARKey.decode(passkeyKey) else { throw RecoveryError.noBackup }
+        if try await rpc.hasAccessKey(account: account, publicKey: passkeyKey) { return false }
+        // Signed right after the send's Face ID, and only after the user approved the passkey sheet.
+        try await add(added, to: account, signedBy: FollowUpKeys(base: device), reason: "Let your passkey send from any device")
+        return true
     }
 
     func keys() async -> [AccountKey]? {

@@ -32,9 +32,7 @@ struct PersonPayView: View {
                 AmountKeypad(text: flow.amountText, onType: flow.enterAmount)
                     .padding(.bottom, 8)
             }
-            if flow.signing.isBlocked {
-                NotAddedPrompt(signing: flow.signing)
-            } else if let message = flow.errorMessage {
+            if let message = flow.errorMessage {
                 Text(message)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.warning)

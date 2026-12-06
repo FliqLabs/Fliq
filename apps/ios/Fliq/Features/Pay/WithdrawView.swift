@@ -34,7 +34,6 @@ struct WithdrawAmountView: View {
             .padding(.bottom, 8)
             AmountKeypad(text: flow.amountText, onType: flow.enterAmount)
                 .padding(.bottom, 12)
-            if flow.signing.isBlocked { NotAddedPrompt(signing: flow.signing) }
             Button("Next") { environment.router.push(flow.startedFromWallet && flow.hasAddress ? .withdrawReview : .withdrawTo) }
                 .buttonStyle(PrimaryButtonStyle())
                 .disabled(!flow.hasAmount)
@@ -327,8 +326,6 @@ struct WithdrawReviewView: View {
                     .foregroundStyle(Theme.warning)
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 8)
-            } else if flow.signing.isBlocked {
-                NotAddedPrompt(signing: flow.signing)
             } else if let message = flow.errorMessage {
                 Text(message)
                     .font(.system(size: 13))

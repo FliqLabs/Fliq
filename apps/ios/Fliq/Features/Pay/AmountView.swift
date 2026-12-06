@@ -12,9 +12,7 @@ struct AmountView: View {
             AmountKeypad(text: flow.amountText, onType: flow.enterAmount)
                 .padding(.bottom, 12)
 
-            if flow.signing.isBlocked {
-                NotAddedPrompt(signing: flow.signing)
-            } else if let message = flow.errorMessage {
+            if let message = flow.errorMessage {
                 Text(message)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.warning)
@@ -30,7 +28,7 @@ struct AmountView: View {
                 if flow.isQuoting { ProgressView() } else { Text("Get quote") }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled((flow.amount ?? .zero) <= .zero || flow.isOverBalance || flow.isQuoting || flow.signing.isBlocked)
+            .disabled((flow.amount ?? .zero) <= .zero || flow.isOverBalance || flow.isQuoting)
             .padding(.bottom, 12)
         }
         .fliqScreen()
