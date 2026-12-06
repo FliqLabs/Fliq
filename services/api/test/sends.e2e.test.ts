@@ -90,6 +90,7 @@ describe.skipIf(!enabled)("sending USDC to a wallet on another network", () => {
   const statuses = new Map<string, OneClickExecution>();
   const ensured: string[] = [];
   let refuseNextQuotes = 0;
+  let rejectWith: string | null = null;
   let counter = 0;
 
   const sends = createSends({
@@ -100,6 +101,7 @@ describe.skipIf(!enabled)("sending USDC to a wallet on another network", () => {
           refuseNextQuotes -= 1;
           throw new OneClickError("quote", "unavailable", "simulated outage");
         }
+        if (rejectWith) throw new OneClickError("quote", "rejected", rejectWith, 400);
         quotes.push(input);
         counter += 1;
         const scale = input.destinationAsset.startsWith("mock:bsc") ? 10n ** 12n : 1n;
@@ -286,6 +288,19 @@ describe.skipIf(!enabled)("sending USDC to a wallet on another network", () => {
     expect(failed.statusCode).toBe(503);
     expect(failed.json().error.message).toContain("Solana");
     refuseNextQuotes = 0;
+  }, 60_000);
+
+  it("only asks for a larger amount when 1Click says the amount is the problem", async () => {
+    const user = await signIn("pair-off");
+    rejectWith = "Quoting for this pair is not available";
+    const off = await start(user.headers, { chain: "solana", address: SOLANA_WALLET, amount: "15" });
+    expect(off.statusCode).toBe(503);
+    expect(off.json().error.message).not.toContain("larger");
+    rejectWith = "Amount is too low for bridge, try at least 1.5";
+    const small = await start(user.headers, { chain: "solana", address: SOLANA_WALLET, amount: "1" });
+    expect(small.statusCode).toBe(400);
+    expect(small.json().error.message).toContain("larger");
+    rejectWith = null;
   }, 60_000);
 
   it("moves from awaiting to moving when the user's transfer is relayed, then to delivered, and only its owner can read it", async () => {
