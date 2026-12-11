@@ -26,6 +26,8 @@ tags:
     description: Public health of services and providers
   - name: vault
     description: The user's vault balance
+  - name: money
+    description: The user's dollar wallet (USDC on Solana), behind FLIQ_SOLANA_WALLETS
   - name: deposits
     description: Topping up the vault from other chains through NEAR Intents
   - name: sends
@@ -449,6 +451,151 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusReport"
+  /balance:
+    get:
+      operationId: getDollarBalance
+      summary: The user's balance in dollars
+      description: Exists only when FLIQ_SOLANA_WALLETS is on.
+      tags: [money]
+      responses:
+        "200":
+          description: Dollars free to spend
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarBalance"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /money/wallet:
+    get:
+      operationId: getMoneyWallet
+      summary: The user's dollar wallet
+      description: >-
+        Exists only when FLIQ_SOLANA_WALLETS is on. The wallet is made at passkey signup and only the user's
+        passkey can move money out of it. can_receive is false until fliq has opened the wallet's USDC account.
+      tags: [money]
+      responses:
+        "200":
+          description: The wallet and its balance in dollars
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneyWallet"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /sends/dollars:
+    post:
+      operationId: draftDollarSend
+      summary: Draft a dollar send to a fliq person or a saved bank account
+      description: >-
+        To a person it moves dollars to their wallet. To a recipient_id it opens a Paycrest cash-out and drafts the
+        transfer that funds it; fee_usd is Paycrest's fee on top. approval.body is the exact request the device
+        stamps with the passkey. Nothing moves until it is approved. A draft that is never approved moves nothing.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DollarSendRequest"
+      responses:
+        "201":
+          description: Drafted, waiting for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarSendDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /sends/{sendId}/approve:
+    post:
+      operationId: approveDollarSend
+      summary: Approve a drafted dollar send with the passkey's stamp
+      description: >-
+        Only the stamp is sent: the API relays the body it drafted, so the device cannot change what is sent. The
+        daily limit is checked here. Approving again returns the send as it stands.
+      tags: [money]
+      parameters:
+        - name: sendId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoneySendStamp"
+      responses:
+        "200":
+          description: Sending, done, or failed with nothing moved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarSendApproval"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /money/sends/{sendId}:
+    get:
+      operationId: getMoneySend
+      summary: Where a dollar send is, with its Solana signature once known
+      tags: [money]
+      parameters:
+        - name: sendId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The send
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneySend"
+        "404":
+          $ref: "#/components/responses/Error"
+  /money/cash-outs/{cashOutId}:
+    get:
+      operationId: getMoneyCashOut
+      summary: Where a cash-out is
+      tags: [money]
+      parameters:
+        - name: cashOutId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The cash-out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneyCashOut"
+        "404":
+          $ref: "#/components/responses/Error"
   /vault:
     get:
       operationId: getVaultBalance
@@ -2527,6 +2674,175 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    DollarBalance:
+      type: object
+      required: [usd, on_the_way_usd, home]
+      properties:
+        usd:
+          type: string
+          description: Dollars free to spend, as a decimal string
+        on_the_way_usd:
+          type: string
+          description: Dollars on their way in. Always "0.00" until bank top-ups exist.
+        home:
+          description: The user's home currency and its rate. Always null for now.
+          oneOf:
+            - type: object
+              required: [currency, rate]
+              properties:
+                currency:
+                  type: string
+                  enum: [NGN, KES]
+                rate:
+                  type: string
+            - type: "null"
+    DollarSendRequest:
+      type: object
+      required: [to, usd]
+      properties:
+        to:
+          oneOf:
+            - type: object
+              required: [person]
+              properties:
+                person:
+                  type: string
+                  description: A fliq name
+            - type: object
+              required: [recipient_id]
+              properties:
+                recipient_id:
+                  type: string
+                  description: A saved Nigerian bank account
+        usd:
+          type: string
+          description: Dollars as a decimal string, such as "10.00"
+    DollarSendApprovalRequest:
+      type: object
+      required: [body, rp_id, credential_ids]
+      properties:
+        body:
+          type: string
+          description: The exact Turnkey request to stamp. One changed byte invalidates the stamp.
+        rp_id:
+          type: string
+        credential_ids:
+          type: array
+          items:
+            type: string
+    DollarSendDraft:
+      type: object
+      required: [send_id, to_name, usd, fee_usd, receive, approval]
+      properties:
+        send_id:
+          type: string
+        to_name:
+          type: string
+        usd:
+          type: string
+        fee_usd:
+          type: string
+        receive:
+          type: object
+          required: [amount, currency]
+          properties:
+            amount:
+              type: string
+            currency:
+              type: string
+              enum: [USD, NGN, KES]
+        approval:
+          $ref: "#/components/schemas/DollarSendApprovalRequest"
+    DollarSendApproval:
+      type: object
+      required: [send_id, state]
+      properties:
+        send_id:
+          type: string
+        state:
+          type: string
+          enum: [sending, done, failed]
+    MoneyWallet:
+      type: object
+      required: [address, balance, can_receive]
+      properties:
+        address:
+          type: string
+          description: The wallet's Solana address. Clients do not show it as a chain address.
+        balance:
+          type: string
+          description: Dollars (USDC) as a decimal string
+        can_receive:
+          type: boolean
+    MoneySendStamp:
+      type: object
+      required: [stamp]
+      properties:
+        stamp:
+          type: string
+          description: The X-Stamp-WebAuthn value the passkey produced over sign.body
+    MoneySendSign:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          description: The exact Turnkey request to stamp. One changed byte invalidates the stamp.
+    MoneySend:
+      type: object
+      required: [send_id, kind, to, amount, state, signature, sign, created_at]
+      properties:
+        send_id:
+          type: string
+        kind:
+          type: string
+          enum: [send, cash_out]
+        to:
+          type: string
+        amount:
+          type: string
+        state:
+          type: string
+          enum: [prepared, submitted, confirmed, failed]
+        signature:
+          type: [string, "null"]
+          description: The Solana transaction signature, once it is known
+        sign:
+          oneOf:
+            - $ref: "#/components/schemas/MoneySendSign"
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+    MoneyCashOut:
+      type: object
+      required: [cash_out_id, state, amount, total, currency, amount_out_minor, rate, fiat_reference, valid_until, created_at]
+      properties:
+        cash_out_id:
+          type: string
+        state:
+          type: string
+          enum: [created, authorized, funding, with_provider, paying_out, settled, refunding, refunded, failed, expired]
+        amount:
+          type: string
+        total:
+          type: string
+          description: Dollars that leave the wallet, the amount plus Paycrest's fee
+        currency:
+          type: string
+        amount_out_minor:
+          type: string
+          description: What the bank account receives, in kobo
+        rate:
+          type: string
+        fiat_reference:
+          type: [string, "null"]
+        valid_until:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status, version]

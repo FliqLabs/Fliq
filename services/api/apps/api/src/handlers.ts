@@ -77,6 +77,7 @@ import {
   type DepositToken,
 } from "./deposits.js";
 import { withIdempotency } from "./idempotency.js";
+import type { DraftInput, SolanaWallets } from "./solana-wallet.js";
 import { createRefunds, type Refunds } from "./refunds.js";
 import { exportPayoutsCsv, parsePayoutFilter, type PayoutQuery } from "./payout-history.js";
 import { parseDays, usageReport } from "./usage.js";
@@ -145,6 +146,8 @@ export interface HandlerDeps {
   now?: () => Date;
   // Resolves webhook hostnames when an endpoint is saved. Tests replace it; production uses the system resolver.
   webhookResolve?: Resolve;
+  // Set only when FLIQ_SOLANA_WALLETS is on: signup makes a passkey wallet and the money endpoints exist.
+  solana?: SolanaWallets;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -179,6 +182,7 @@ export function createHandlers({
   nearRpc,
   now = () => new Date(),
   webhookResolve,
+  solana,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
@@ -214,6 +218,7 @@ export function createHandlers({
   const deliveryId = (request: FastifyRequest) => (request.params as { deliveryId: string }).deliveryId;
 
   return {
+    ...(solana ? moneyHandlers(solana, unit) : {}),
     getPaidNairaRate: paidNairaRate,
     getRate: async (request) => {
       const { token, currency } = request.params as { token: string; currency: string };
@@ -252,7 +257,13 @@ export function createHandlers({
         status: 201,
         body: await signedIn(
           request,
-          settle(await unit((tx) => finishRegistration(tx, config, challenge_id, credential))),
+          settle(
+            await unit(async (tx) => {
+              const outcome = await finishRegistration(tx, config, challenge_id, credential);
+              if (solana && "value" in outcome) await solana.provision(tx, outcome.value.user.user_id, credential);
+              return outcome;
+            }),
+          ),
         ),
       };
     },
@@ -901,5 +912,30 @@ export function createHandlers({
         status: 201,
         body: await createWorkspace(tx, auth(request).userId, body<any>(request)),
       })),
+  };
+}
+
+function moneyHandlers(solana: SolanaWallets, unit: Unit): Record<string, Handler> {
+  const userId = (request: FastifyRequest) => auth(request).userId;
+  const param = (request: FastifyRequest, name: string) => (request.params as Record<string, string>)[name] as string;
+  return {
+    getDollarBalance: async (request) => ({ status: 200, body: await solana.balance(unit, userId(request)) }),
+    getMoneyWallet: async (request) => ({ status: 200, body: await solana.getWallet(unit, userId(request)) }),
+    draftDollarSend: async (request) => ({
+      status: 201,
+      body: await solana.draft(unit, userId(request), body<DraftInput>(request)),
+    }),
+    approveDollarSend: async (request) => ({
+      status: 200,
+      body: await solana.approve(unit, userId(request), param(request, "sendId"), body<{ stamp: string }>(request).stamp),
+    }),
+    getMoneySend: async (request) => ({
+      status: 200,
+      body: await solana.getSend(unit, userId(request), param(request, "sendId")),
+    }),
+    getMoneyCashOut: async (request) => ({
+      status: 200,
+      body: await solana.getCashOut(unit, userId(request), param(request, "cashOutId")),
+    }),
   };
 }

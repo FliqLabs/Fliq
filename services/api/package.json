@@ -20,7 +20,8 @@
     "mcp:keygen": "tsx apps/mcp/src/keygen.ts",
     "dev:oneclick-mock": "tsx packages/chains/oneclick/server.ts",
     "vault:testnet": "tsx --env-file=.env scripts/vault-testnet.ts",
-    "ledger:drift": "tsx --env-file=.env scripts/ledger-drift.ts"
+    "ledger:drift": "tsx --env-file=.env scripts/ledger-drift.ts",
+    "vault:migration-plan": "tsx --env-file=.env scripts/vault-migration-plan.ts"
   },
   "dependencies": {
     "@fliq/spec": "workspace:*",

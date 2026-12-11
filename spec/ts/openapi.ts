@@ -274,6 +274,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The user's balance in dollars
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on.
+         */
+        get: operations["getDollarBalance"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/money/wallet": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The user's dollar wallet
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on. The wallet is made at passkey signup and only the user's passkey can move money out of it. can_receive is false until fliq has opened the wallet's USDC account.
+         */
+        get: operations["getMoneyWallet"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sends/dollars": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft a dollar send to a fliq person or a saved bank account
+         * @description To a person it moves dollars to their wallet. To a recipient_id it opens a Paycrest cash-out and drafts the transfer that funds it; fee_usd is Paycrest's fee on top. approval.body is the exact request the device stamps with the passkey. Nothing moves until it is approved. A draft that is never approved moves nothing.
+         */
+        post: operations["draftDollarSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sends/{sendId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a drafted dollar send with the passkey's stamp
+         * @description Only the stamp is sent: the API relays the body it drafted, so the device cannot change what is sent. The daily limit is checked here. Approving again returns the send as it stands.
+         */
+        post: operations["approveDollarSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/money/sends/{sendId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a dollar send is, with its Solana signature once known */
+        get: operations["getMoneySend"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/money/cash-outs/{cashOutId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a cash-out is */
+        get: operations["getMoneyCashOut"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/vault": {
         parameters: {
             query?: never;
@@ -1716,6 +1830,98 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DollarBalance: {
+            /** @description Dollars free to spend, as a decimal string */
+            usd: string;
+            /** @description Dollars on their way in. Always "0.00" until bank top-ups exist. */
+            on_the_way_usd: string;
+            /** @description The user's home currency and its rate. Always null for now. */
+            home: {
+                /** @enum {string} */
+                currency: "NGN" | "KES";
+                rate: string;
+            } | null;
+        };
+        DollarSendRequest: {
+            to: {
+                /** @description A fliq name */
+                person: string;
+            } | {
+                /** @description A saved Nigerian bank account */
+                recipient_id: string;
+            };
+            /** @description Dollars as a decimal string, such as "10.00" */
+            usd: string;
+        };
+        DollarSendApprovalRequest: {
+            /** @description The exact Turnkey request to stamp. One changed byte invalidates the stamp. */
+            body: string;
+            rp_id: string;
+            credential_ids: string[];
+        };
+        DollarSendDraft: {
+            send_id: string;
+            to_name: string;
+            usd: string;
+            fee_usd: string;
+            receive: {
+                amount: string;
+                /** @enum {string} */
+                currency: "USD" | "NGN" | "KES";
+            };
+            approval: components["schemas"]["DollarSendApprovalRequest"];
+        };
+        DollarSendApproval: {
+            send_id: string;
+            /** @enum {string} */
+            state: "sending" | "done" | "failed";
+        };
+        MoneyWallet: {
+            /** @description The wallet's Solana address. Clients do not show it as a chain address. */
+            address: string;
+            /** @description Dollars (USDC) as a decimal string */
+            balance: string;
+            can_receive: boolean;
+        };
+        MoneySendStamp: {
+            /** @description The X-Stamp-WebAuthn value the passkey produced over sign.body */
+            stamp: string;
+        };
+        MoneySendSign: {
+            /** @description The exact Turnkey request to stamp. One changed byte invalidates the stamp. */
+            body: string;
+        };
+        MoneySend: {
+            send_id: string;
+            /** @enum {string} */
+            kind: "send" | "cash_out";
+            to: string;
+            amount: string;
+            /** @enum {string} */
+            state: "prepared" | "submitted" | "confirmed" | "failed";
+            /** @description The Solana transaction signature, once it is known */
+            signature: string | null;
+            sign: components["schemas"]["MoneySendSign"] | null;
+            /** Format: date-time */
+            created_at: string;
+        };
+        MoneyCashOut: {
+            cash_out_id: string;
+            /** @enum {string} */
+            state: "created" | "authorized" | "funding" | "with_provider" | "paying_out" | "settled" | "refunding" | "refunded" | "failed" | "expired";
+            amount: string;
+            /** @description Dollars that leave the wallet, the amount plus Paycrest's fee */
+            total: string;
+            currency: string;
+            /** @description What the bank account receives, in kobo */
+            amount_out_minor: string;
+            rate: string;
+            fiat_reference: string | null;
+            /** Format: date-time */
+            valid_until: string;
+            /** Format: date-time */
+            created_at: string;
+        };
         Health: {
             /** @enum {string} */
             status: "ok";
@@ -3617,6 +3823,156 @@ export interface operations {
                     "application/json": components["schemas"]["StatusReport"];
                 };
             };
+        };
+    };
+    getDollarBalance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dollars free to spend */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DollarBalance"];
+                };
+            };
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getMoneyWallet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The wallet and its balance in dollars */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyWallet"];
+                };
+            };
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    draftDollarSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DollarSendRequest"];
+            };
+        };
+        responses: {
+            /** @description Drafted, waiting for the passkey */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DollarSendDraft"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    approveDollarSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sendId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoneySendStamp"];
+            };
+        };
+        responses: {
+            /** @description Sending, done, or failed with nothing moved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DollarSendApproval"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getMoneySend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sendId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The send */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneySend"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    getMoneyCashOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                cashOutId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cash-out */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyCashOut"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     getVaultBalance: {

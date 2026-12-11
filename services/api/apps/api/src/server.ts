@@ -29,6 +29,8 @@ import { startVaultReconcile } from "./vault-reconcile.js";
 import { alertConfigFromEnv, createAlerts } from "./alerts.js";
 import { createOps, opsConfigFromEnv } from "./ops.js";
 import { createSends, startSendWatch } from "./sends.js";
+import { createSolanaWallets } from "./solana-wallet.js";
+import { createWalletService, walletConfigFrom } from "../../../packages/wallet/index.js";
 import { payoutRefresher, startPayoutWatch } from "./payout-watch.js";
 import { apnsFromEnv, createApnsSender, startPushDispatch } from "./push.js";
 import { startNotificationJobs } from "./notification-jobs.js";
@@ -190,7 +192,13 @@ const ops = createOps({
   log: alert,
 });
 const payoutWatch = { unit, adapters, ...(oneClick ? { oneClick } : {}), now: () => new Date(), log: alert };
+const walletConfig = walletConfigFrom(process.env, config.features.solanaWallets);
+const cashOutAdapter = adapters.find((adapter) => adapter.id === "paycrest");
+const solana = walletConfig
+  ? createSolanaWallets({ config, wallets: createWalletService(walletConfig), ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}) })
+  : undefined;
 const handlers = createHandlers({
+  ...(solana ? { solana } : {}),
   refreshPayout: payoutRefresher(payoutWatch),
   config,
   unit,

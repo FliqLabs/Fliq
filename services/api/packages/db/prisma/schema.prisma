@@ -1066,3 +1066,72 @@ model WalletSend {
   @@map("wallet_sends")
   @@schema("core")
 }
+
+// A user's Solana wallet: a Turnkey sub-organisation whose only root user is their passkey (docs/adr/0002).
+model SolanaWallet {
+  id                String   @id @db.Text
+  userId            String   @unique @map("user_id") @db.Text
+  subOrganizationId String   @unique @map("sub_organization_id") @db.Text
+  walletId          String   @map("wallet_id") @db.Text
+  address           String   @unique @db.Text
+  // False until fliq's fee payer has created the wallet's USDC account; nothing can be received before that.
+  usdcAccountReady  Boolean  @default(false) @map("usdc_account_ready")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("solana_wallets")
+  @@schema("core")
+}
+
+// A USDC transfer out of a user's Solana wallet, prepared by the API and stamped by the user's passkey.
+model SolanaSend {
+  id                   String    @id @db.Text
+  userId               String    @map("user_id") @db.Text
+  // send or cash_out.
+  kind                 String    @db.Text
+  toAddress            String    @map("to_address") @db.Text
+  units                BigInt
+  memo                 String?   @db.Text
+  // The exact Turnkey request the passkey stamps; one changed byte invalidates the stamp.
+  activityBody         String    @map("activity_body") @db.Text
+  lastValidBlockHeight BigInt    @map("last_valid_block_height")
+  // prepared, submitted, confirmed or failed.
+  state                String    @default("prepared") @db.Text
+  turnkeyStatusId      String?   @map("turnkey_status_id") @db.Text
+  signature            String?   @db.Text
+  error                String?   @db.Text
+  cashOutId            String?   @unique @map("cash_out_id") @db.Text
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  submittedAt          DateTime? @map("submitted_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@index([state, createdAt])
+  @@map("solana_sends")
+  @@schema("core")
+}
+
+// A cash-out paid straight from a user's Solana wallet to a Paycrest order. States follow docs/adr/0002:
+// created, authorized, funding, with_provider, paying_out, settled; refunding, refunded; failed, expired.
+model SolanaCashOut {
+  id              String    @id @db.Text
+  userId          String    @map("user_id") @db.Text
+  recipientId     String    @map("recipient_id") @db.Text
+  provider        String    @db.Text
+  providerOrderId String    @unique @map("provider_order_id") @db.Text
+  currency        String    @db.Text
+  amountUnits     BigInt    @map("amount_units")
+  amountOutMinor  BigInt    @map("amount_out_minor")
+  rate            String    @db.Text
+  receiveAddress  String    @map("receive_address") @db.Text
+  transferUnits   BigInt    @map("transfer_units")
+  memo            String?   @db.Text
+  validUntil      DateTime  @map("valid_until") @db.Timestamptz(6)
+  state           String    @default("created") @db.Text
+  fiatReference   String?   @map("fiat_reference") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@map("solana_cash_outs")
+  @@schema("core")
+}
