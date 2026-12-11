@@ -1,0 +1,242 @@
+import type { SolanaTopUp } from "@prisma/client";
+import { decrypt, encrypt } from "../../../packages/db/src/crypto.js";
+import { newId } from "../../../packages/db/src/ids.js";
+import { ProviderError } from "../../../packages/providers/errors.js";
+import type { OnrampKyc, PaycrestOnramp } from "../../../packages/providers/paycrest/onramp.js";
+import type { OrderStatus } from "../../../packages/providers/types.js";
+import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
+import type { Config } from "./config.js";
+import type { Db, Unit } from "./db.js";
+import { formatUnits, parseUnits } from "./deposits.js";
+import { ApiError, invalidRequest, notFound } from "./errors.js";
+
+export type TopUpInput = {
+  naira: string;
+  refund_recipient_id?: string;
+  kyc?: { full_name: string; birth_date: string; bvn?: string; nin?: string };
+};
+
+// The same cap as bank top-ups through Paj (#311).
+export const MAX_TOPUP_NAIRA_MINOR = 5_000_000n;
+const ELEVEN_DIGITS = /^[0-9]{11}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const ORDER = ["created", "paid_in", "delivered"];
+const FINAL = ["delivered", "refunded", "expired", "failed"];
+
+export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnramp; now?: () => Date }) {
+  const { config, onramp } = deps;
+  const now = deps.now ?? (() => new Date());
+
+  async function kycFor(tx: Db, userId: string, given: TopUpInput["kyc"]): Promise<OnrampKyc> {
+    if (given) {
+      const kyc = checkedKyc(given);
+      const sealed = {
+        fullNameCipher: encrypt(kyc.fullName, config.dataKey),
+        birthDateCipher: encrypt(kyc.birthDate, config.dataKey),
+        idTypeCipher: encrypt(kyc.idDocument.type, config.dataKey),
+        idNumberCipher: encrypt(kyc.idDocument.number, config.dataKey),
+      };
+      await tx.kycProfile.upsert({ where: { userId }, create: { userId, ...sealed }, update: sealed });
+      return kyc;
+    }
+    const profile = await tx.kycProfile.findUnique({ where: { userId } });
+    if (!profile)
+      throw new ApiError(
+        422,
+        "kyc_required",
+        "Add your full name, date of birth and BVN or NIN once to pay in naira.",
+      );
+    return {
+      fullName: decrypt(profile.fullNameCipher, config.dataKey),
+      birthDate: decrypt(profile.birthDateCipher, config.dataKey),
+      idDocument: {
+        type: decrypt(profile.idTypeCipher, config.dataKey) as OnrampKyc["idDocument"]["type"],
+        number: decrypt(profile.idNumberCipher, config.dataKey),
+      },
+    };
+  }
+
+  // Paycrest refunds failed naira to a bank account in the payer's own name; the user's own saved account first.
+  async function refundAccountFor(tx: Db, userId: string, recipientId: string | undefined) {
+    const row = await tx.recipient.findFirst({
+      where: { userId, savedAt: { not: null }, deletedAt: null, ...(recipientId ? { id: recipientId } : {}) },
+      orderBy: [{ own: "desc" }, { isDefault: "desc" }, { savedAt: "desc" }],
+    });
+    if (!row) {
+      if (recipientId) throw notFound("No such saved recipient.");
+      throw new ApiError(422, "refund_account_required", "Save your own bank account first, for refunds.");
+    }
+    return {
+      institutionCode: row.institutionCode,
+      accountNumber: decrypt(row.accountCipher, config.dataKey),
+      accountName: decrypt(row.nameCipher, config.dataKey),
+    };
+  }
+
+  return {
+    async create(unit: Unit, userId: string, input: TopUpInput) {
+      if (!onramp)
+        throw new ApiError(503, "route_unavailable", "Adding money from a bank is not available right now.");
+      const nairaMinor = nairaOf(input.naira);
+      // KYC is kept in its own transaction, so a later refusal does not make the user type it again.
+      const kyc = await unit((tx) => kycFor(tx, userId, input.kyc));
+      const { wallet, refundAccount } = await unit(async (tx) => ({
+        wallet: await tx.solanaWallet.findUnique({ where: { userId } }),
+        refundAccount: await refundAccountFor(tx, userId, input.refund_recipient_id),
+      }));
+      if (!wallet) throw notFound("This account has no wallet yet.");
+      if (!wallet.usdcAccountReady)
+        throw new ApiError(
+          422,
+          "cannot_receive_yet",
+          "Your account cannot receive money yet. Try again in a minute.",
+        );
+
+      const id = newId("stu");
+      const order = await onramp
+        .createOrder({ reference: id, nairaMinor, solanaAddress: wallet.address, refundAccount, kyc })
+        .catch((error: unknown) => {
+          throw topUpError(error);
+        });
+      const row = await unit((tx) =>
+        tx.solanaTopUp.create({
+          data: {
+            id,
+            userId,
+            provider: "paycrest",
+            providerOrderId: order.providerOrderId,
+            nairaMinor: order.pay.nairaMinor,
+            usdUnits: order.usdUnits,
+            rate: order.rate,
+            bankName: order.pay.bankName,
+            accountNumber: order.pay.accountNumber,
+            accountName: order.pay.accountName,
+            payBy: order.pay.validUntil,
+          },
+        }),
+      );
+      return topUpView(row);
+    },
+
+    async get(unit: Unit, userId: string, topUpId: string) {
+      const row = await unit((tx) => tx.solanaTopUp.findFirst({ where: { id: topUpId, userId } }));
+      if (!row) throw notFound("No such top-up.");
+      return { ...topUpView(row), state: row.state };
+    },
+
+    // A top-up still open after its pay-by time with no naira seen expires; nothing was paid in.
+    async expireUnpaid(unit: Unit): Promise<number> {
+      const { count } = await unit((tx) =>
+        tx.solanaTopUp.updateMany({
+          where: { state: "created", payBy: { lt: now() } },
+          data: { state: "expired" },
+        }),
+      );
+      return count;
+    },
+  };
+}
+
+export type SolanaTopUps = ReturnType<typeof createSolanaTopUps>;
+
+export async function applyTopUpStatus(
+  tx: Db,
+  signal: {
+    provider: string;
+    eventId: string;
+    providerOrderId?: string;
+    reference?: string;
+    order: OrderStatus;
+  },
+): Promise<string | null> {
+  const row = await tx.solanaTopUp.findFirst({
+    where: {
+      provider: signal.provider,
+      OR: [
+        ...(signal.providerOrderId ? [{ providerOrderId: signal.providerOrderId }] : []),
+        ...(signal.reference ? [{ id: signal.reference }] : []),
+      ],
+    },
+  });
+  if (!row) return null;
+  const target = topUpTarget(signal.order);
+  if (!target) return "ignored";
+  const fresh = await tx.inbox.createMany({
+    data: [{ consumer: signal.provider, messageId: signal.eventId }],
+    skipDuplicates: true,
+  });
+  if (fresh.count === 0) return "duplicate";
+  if (FINAL.includes(row.state)) return "ignored";
+  if (ORDER.includes(target) && ORDER.indexOf(target) <= ORDER.indexOf(row.state)) return "ignored";
+  await tx.solanaTopUp.update({ where: { id: row.id }, data: { state: target } });
+  return "advanced";
+}
+
+// On an on-ramp, "deposited" is the naira arriving and "validated" or "settled" is the USDC delivered.
+function topUpTarget(order: OrderStatus): string | null {
+  switch (order.status) {
+    case "awaiting_deposit":
+      return null;
+    case "deposit_received":
+    case "processing":
+      return "paid_in";
+    case "paid":
+      return "delivered";
+    case "refunding":
+      return "refunding";
+    case "refunded":
+      return "refunded";
+    case "failed":
+      return order.code === "deposit_expired" ? "expired" : "failed";
+  }
+}
+
+function topUpView(row: SolanaTopUp) {
+  return {
+    topup_id: row.id,
+    naira: formatUnits(row.nairaMinor, 2),
+    usd: formatUnits(row.usdUnits, USDC_DECIMALS),
+    bank_name: row.bankName,
+    account_number: row.accountNumber,
+    account_name: row.accountName,
+    pay_by: row.payBy.toISOString(),
+  };
+}
+
+function nairaOf(value: string): bigint {
+  const minor = typeof value === "string" ? parseUnits(value, 2) : null;
+  if (minor === null || minor <= 0n) throw invalidRequest('naira must be an amount such as "20000".');
+  if (minor > MAX_TOPUP_NAIRA_MINOR) throw invalidRequest("The most you can add at once is ₦50,000.");
+  return minor;
+}
+
+function checkedKyc(given: NonNullable<TopUpInput["kyc"]>): OnrampKyc {
+  const fullName = typeof given.full_name === "string" ? given.full_name.trim() : "";
+  if (fullName.split(/\s+/).length < 2) throw invalidRequest("Enter your full name as your bank has it.");
+  if (typeof given.birth_date !== "string" || !DATE.test(given.birth_date) || !adult(given.birth_date))
+    throw invalidRequest("Enter a date of birth for someone 18 or over, as YYYY-MM-DD.");
+  if (typeof given.bvn === "string" && ELEVEN_DIGITS.test(given.bvn))
+    return { fullName, birthDate: given.birth_date, idDocument: { type: "BVN", number: given.bvn } };
+  if (typeof given.nin === "string" && ELEVEN_DIGITS.test(given.nin))
+    return { fullName, birthDate: given.birth_date, idDocument: { type: "nationalID", number: given.nin } };
+  throw invalidRequest("Enter your 11-digit BVN or NIN.");
+}
+
+function adult(birthDate: string): boolean {
+  const born = new Date(`${birthDate}T00:00:00Z`);
+  if (Number.isNaN(born.getTime())) return false;
+  const eighteen = new Date(born);
+  eighteen.setUTCFullYear(born.getUTCFullYear() + 18);
+  return eighteen.getTime() <= Date.now();
+}
+
+function topUpError(error: unknown): unknown {
+  if (!(error instanceof ProviderError)) return error;
+  if (error.kind === "rejected")
+    return new ApiError(
+      422,
+      "provider_rejected",
+      "The bank partner refused this. Check your name matches your bank account.",
+    );
+  return new ApiError(503, "route_unavailable", "Adding money from a bank is not available right now.");
+}

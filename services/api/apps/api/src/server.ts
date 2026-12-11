@@ -30,6 +30,9 @@ import { alertConfigFromEnv, createAlerts } from "./alerts.js";
 import { createOps, opsConfigFromEnv } from "./ops.js";
 import { createSends, startSendWatch } from "./sends.js";
 import { createSolanaWallets } from "./solana-wallet.js";
+import { createSolanaTopUps } from "./solana-topups.js";
+import { createAgentSigners } from "./solana-agents.js";
+import { createPaycrestOnramp } from "../../../packages/providers/paycrest/onramp.js";
 import { createWalletService, walletConfigFrom } from "../../../packages/wallet/index.js";
 import { payoutRefresher, startPayoutWatch } from "./payout-watch.js";
 import { apnsFromEnv, createApnsSender, startPushDispatch } from "./push.js";
@@ -194,11 +197,27 @@ const ops = createOps({
 const payoutWatch = { unit, adapters, ...(oneClick ? { oneClick } : {}), now: () => new Date(), log: alert };
 const walletConfig = walletConfigFrom(process.env, config.features.solanaWallets);
 const cashOutAdapter = adapters.find((adapter) => adapter.id === "paycrest");
-const solana = walletConfig
-  ? createSolanaWallets({ config, wallets: createWalletService(walletConfig), ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}) })
+const walletService = walletConfig ? createWalletService(walletConfig) : null;
+const paycrestKey = process.env.PAYCREST_API_KEY?.trim();
+const solana = walletService
+  ? createSolanaWallets({ config, wallets: walletService, unit, ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}) })
   : undefined;
+const solanaTopUps = walletService
+  ? createSolanaTopUps({ config, ...(paycrestKey ? { onramp: createPaycrestOnramp({ apiKey: paycrestKey }) } : {}) })
+  : undefined;
+const agentSigners = walletService ? createAgentSigners({ config, wallets: walletService }) : undefined;
+if (solana && solanaTopUps) {
+  const sweep = async () => {
+    const wallets = await solana.sweep(unit);
+    await solanaTopUps.expireUnpaid(unit);
+    if (wallets.orphans > 0) alert(`[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`);
+  };
+  setInterval(() => void sweep().catch(() => undefined), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
+}
 const handlers = createHandlers({
   ...(solana ? { solana } : {}),
+  ...(solanaTopUps ? { solanaTopUps } : {}),
+  ...(agentSigners ? { agentSigners } : {}),
   refreshPayout: payoutRefresher(payoutWatch),
   config,
   unit,

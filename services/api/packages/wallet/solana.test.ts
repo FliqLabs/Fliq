@@ -1,6 +1,8 @@
 import {
   decompileTransactionMessage,
   generateKeyPairSigner,
+  getBase58Decoder,
+  verifySignature,
   getCompiledTransactionMessageDecoder,
   getTransactionDecoder,
   type Address,
@@ -10,6 +12,8 @@ import { describe, expect, it } from "vitest";
 import {
   SolanaError,
   USDC_MINT,
+  feePayerFromKey,
+  openUsdcAccount,
   prepareUsdcAccount,
   prepareUsdcTransfer,
   usdcAccountOf,
@@ -131,5 +135,50 @@ describe("USDC on Solana", () => {
     const { from } = await wallets();
     expect(await usdcBalance(fakeRpc(new Set(), ["1500000", "250000"]), from)).toBe(1_750_000n);
     expect(await usdcBalance(fakeRpc(new Set(), []), from)).toBe(0n);
+  });
+});
+
+describe("fliq's fee payer", () => {
+  async function secret() {
+    const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey));
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
+    return Uint8Array.from([...pkcs8.slice(-32), ...raw]);
+  }
+
+  it("reads the key as solana-keygen writes it, or in base58, to the same address", async () => {
+    const bytes = await secret();
+    const fromJson = await feePayerFromKey(JSON.stringify([...bytes]));
+    const fromBase58 = await feePayerFromKey(getBase58Decoder().decode(bytes));
+    expect(fromJson.address).toBe(fromBase58.address);
+  });
+
+  it("refuses anything that is not a 64-byte secret key", async () => {
+    await expect(feePayerFromKey("[1,2,3]")).rejects.toThrow(/64 bytes/);
+    await expect(feePayerFromKey("not base58 0OIl")).rejects.toThrow(SolanaError);
+  });
+
+  it("opens a user's USDC account signed by the fee payer alone, and sends it", async () => {
+    const payer = await feePayerFromKey(JSON.stringify([...(await secret())]));
+    const { to: owner } = await wallets();
+    let sent: string | null = null;
+    const rpc: SolanaRpc = {
+      async call(method, params) {
+        if (method === "getLatestBlockhash")
+          return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } };
+        if (method === "sendTransaction") {
+          sent = params[0] as string;
+          expect(params[1]).toEqual({ encoding: "base64", preflightCommitment: "confirmed" });
+          return "sig-open";
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    expect(await openUsdcAccount(rpc, payer, owner)).toBe("sig-open");
+    const transaction = getTransactionDecoder().decode(Buffer.from(sent as unknown as string, "base64"));
+    expect(Object.keys(transaction.signatures)).toEqual([payer.address]);
+    const signature = transaction.signatures[payer.address as Address];
+    expect(signature).toBeTruthy();
+    expect(await verifySignature(payer.keyPair.publicKey, signature!, transaction.messageBytes)).toBe(true);
   });
 });

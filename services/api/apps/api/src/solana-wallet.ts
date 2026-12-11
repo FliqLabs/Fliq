@@ -21,10 +21,19 @@ import { fullName } from "./people.js";
 export interface SolanaWalletDeps {
   config: Config;
   wallets: WalletService;
+  // Writes each new Turnkey wallet in its own transaction, so a signup that rolls back leaves a visible claim.
+  unit: Unit;
   // The off-ramp for cash-outs. Absent means cash-outs answer route_unavailable.
   cashOut?: ProviderAdapter;
   now?: () => Date;
 }
+
+// A claim with no wallet attached this long after Turnkey made it belongs to a signup that did not finish.
+export const ORPHAN_AFTER_MS = 10 * 60_000;
+// How long fliq waits for an account-opening transaction to land before sending another.
+const OPEN_RETRY_MS = 2 * 60_000;
+const HOME_CURRENCIES = ["NGN", "KES"] as const;
+export type HomeRate = (currency: (typeof HOME_CURRENCIES)[number]) => Promise<string>;
 
 export type SolanaWallets = ReturnType<typeof createSolanaWallets>;
 
@@ -47,7 +56,57 @@ const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
 
-export function createSolanaWallets({ config, wallets, cashOut, now = () => new Date() }: SolanaWalletDeps) {
+export function createSolanaWallets({
+  config,
+  wallets,
+  unit: record,
+  cashOut,
+  now = () => new Date(),
+}: SolanaWalletDeps) {
+  async function claimNew(userId: string, credential: unknown) {
+    const attestation = attestationFrom(credential);
+    const created = await call(() => wallets.createWallet({ userId, attestation }));
+    return record((tx) =>
+      tx.solanaWalletClaim.create({
+        data: {
+          id: newId("swc"),
+          userId,
+          subOrganizationId: created.subOrganizationId,
+          walletId: created.walletId,
+          address: created.address,
+        },
+      }),
+    );
+  }
+
+  async function openOne(unit: Unit, wallet: SolanaWallet): Promise<"ready" | "sent" | "skipped"> {
+    if (await wallets.usdcAccountReady(toWallet(wallet))) {
+      await unit((tx) =>
+        tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountReady: true } }),
+      );
+      return "ready";
+    }
+    if (!(await wallets.feePayerAddress())) return "skipped";
+    const tried = wallet.usdcAccountTried?.getTime() ?? 0;
+    if (now().getTime() - tried < OPEN_RETRY_MS) return "skipped";
+    // The try is stored first, so a send that fails is not retried before OPEN_RETRY_MS.
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountTried: now() } }),
+    );
+    const signature = await wallets.openUsdcAccount(toWallet(wallet));
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountTx: signature } }),
+    );
+    return "sent";
+  }
+
+  async function home(currency: string, homeRate: HomeRate | undefined) {
+    const code = HOME_CURRENCIES.find((item) => item === currency.toUpperCase());
+    if (!code || !homeRate) return null;
+    const rate = await homeRate(code).catch(() => null);
+    return rate ? { currency: code, rate } : null;
+  }
+
   async function walletOf(tx: Db, userId: string): Promise<SolanaWallet> {
     const row = await tx.solanaWallet.findUnique({ where: { userId } });
     if (!row) throw notFound("This account has no wallet yet.");
@@ -227,18 +286,52 @@ export function createSolanaWallets({ config, wallets, cashOut, now = () => new 
     async provision(tx: Db, userId: string, credential: unknown): Promise<SolanaWallet> {
       const existing = await tx.solanaWallet.findUnique({ where: { userId } });
       if (existing) return existing;
-      const attestation = attestationFrom(credential);
-      const created = await call(() => wallets.createWallet({ userId, attestation }));
-      // usdcAccountReady stays false: fliq's fee payer, which creates the USDC account, is not configured yet.
+      const claim =
+        (await tx.solanaWalletClaim.findFirst({
+          where: { userId, attachedAt: null },
+          orderBy: { createdAt: "desc" },
+        })) ?? (await claimNew(userId, credential));
+      await tx.solanaWalletClaim.update({ where: { id: claim.id }, data: { attachedAt: now() } });
       return tx.solanaWallet.create({
         data: {
           id: newId("sow"),
           userId,
-          subOrganizationId: created.subOrganizationId,
-          walletId: created.walletId,
-          address: created.address,
+          subOrganizationId: claim.subOrganizationId,
+          walletId: claim.walletId,
+          address: claim.address,
         },
       });
+    },
+
+    // Best effort right after signup; the sweep below keeps trying until the account exists.
+    async openAccount(unit: Unit, userId: string): Promise<void> {
+      const wallet = await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }));
+      if (wallet && !wallet.usdcAccountReady) await openOne(unit, wallet).catch(() => undefined);
+    },
+
+    // Marks wallets whose USDC account now exists, opens the rest through fliq's fee payer, and counts the claims
+    // of signups that never finished.
+    async sweep(unit: Unit): Promise<{ ready: number; opened: number; orphans: number }> {
+      const waiting = await unit((tx) =>
+        tx.solanaWallet.findMany({
+          where: { usdcAccountReady: false },
+          orderBy: { createdAt: "asc" },
+          take: 50,
+        }),
+      );
+      let ready = 0;
+      let opened = 0;
+      for (const wallet of waiting) {
+        const outcome = await openOne(unit, wallet).catch(() => "skipped" as const);
+        if (outcome === "ready") ready += 1;
+        if (outcome === "sent") opened += 1;
+      }
+      const orphans = await unit((tx) =>
+        tx.solanaWalletClaim.count({
+          where: { attachedAt: null, createdAt: { lt: new Date(now().getTime() - ORPHAN_AFTER_MS) } },
+        }),
+      );
+      return { ready, opened, orphans };
     },
 
     async getWallet(unit: Unit, userId: string) {
@@ -251,10 +344,22 @@ export function createSolanaWallets({ config, wallets, cashOut, now = () => new 
       };
     },
 
-    async balance(unit: Unit, userId: string) {
-      const wallet = await unit((tx) => walletOf(tx, userId));
+    // homeRate gives the rate shown next to the dollars; absent or failing means home is null.
+    async balance(unit: Unit, userId: string, homeRate?: HomeRate) {
+      const { wallet, user, arriving } = await unit(async (tx) => ({
+        wallet: await walletOf(tx, userId),
+        user: await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { homeCurrency: true } }),
+        arriving: await tx.solanaTopUp.aggregate({
+          where: { userId, state: "paid_in" },
+          _sum: { usdUnits: true },
+        }),
+      }));
       const units = await call(() => wallets.getBalance(toWallet(wallet)));
-      return { usd: dollars(units), on_the_way_usd: "0.00", home: null };
+      return {
+        usd: dollars(units),
+        on_the_way_usd: dollars(arriving._sum.usdUnits ?? 0n),
+        home: await home(user.homeCurrency, homeRate),
+      };
     },
 
     async draft(unit: Unit, userId: string, input: DraftInput) {
@@ -409,7 +514,7 @@ function amountOf(amount: string): bigint {
   return units;
 }
 
-const toWallet = (row: SolanaWallet): Wallet => ({
+export const toWallet = (row: Pick<SolanaWallet, "subOrganizationId" | "walletId" | "address">): Wallet => ({
   subOrganizationId: row.subOrganizationId,
   walletId: row.walletId,
   address: row.address,
@@ -483,7 +588,7 @@ export function attestationFrom(credential: unknown): PasskeyAttestation {
   };
 }
 
-async function call<T>(work: () => Promise<T>): Promise<T> {
+export async function call<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {

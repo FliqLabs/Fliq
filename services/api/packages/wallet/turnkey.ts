@@ -4,6 +4,15 @@ export const TURNKEY_BASE_URL = "https://api.turnkey.com";
 export const SOLANA_PATH = "m/44'/501'/0'/0'";
 export const SOL_SEND_TYPE = "ACTIVITY_TYPE_SOL_SEND_TRANSACTION_V2";
 const SUB_ORG_TYPE = "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8";
+export const CREATE_USERS_TYPE = "ACTIVITY_TYPE_CREATE_USERS_V4";
+export const CREATE_POLICY_TYPE = "ACTIVITY_TYPE_CREATE_POLICY_V3";
+export const DELETE_USERS_TYPE = "ACTIVITY_TYPE_DELETE_USERS";
+// Activities the owner's passkey approves for an agent, and where each one is submitted.
+const OWNER_PATHS: Record<string, string> = {
+  [CREATE_USERS_TYPE]: "/public/v1/submit/create_users",
+  [CREATE_POLICY_TYPE]: "/public/v1/submit/create_policy",
+  [DELETE_USERS_TYPE]: "/public/v1/submit/delete_users",
+};
 const COMPLETED = "ACTIVITY_STATUS_COMPLETED";
 const MAX_MESSAGE_LENGTH = 200;
 
@@ -56,7 +65,91 @@ export type TurnkeyClient = {
     subOrganizationId: string,
   ): Promise<{ sendTransactionStatusId: string }>;
   sendStatus(subOrganizationId: string, sendTransactionStatusId: string): Promise<SendStatus>;
+  relayOwnerActivity(stamped: StampedRequest, subOrganizationId: string): Promise<OwnerActivityResult>;
+  agentSolSend(body: string, agentKey: ApiKey): Promise<{ sendTransactionStatusId: string }>;
 };
+
+export type OwnerActivityResult =
+  | { type: typeof CREATE_USERS_TYPE; userId: string }
+  | { type: typeof CREATE_POLICY_TYPE; policyId: string }
+  | { type: typeof DELETE_USERS_TYPE; userIds: string[] };
+
+// An agent signs with its own P-256 API key, never the owner's passkey. Turnkey takes the compressed public key.
+export function generateAgentKey(): ApiKey {
+  const ecdh = crypto.createECDH("prime256v1");
+  ecdh.generateKeys();
+  return {
+    publicKey: ecdh.getPublicKey("hex", "compressed"),
+    privateKey: ecdh.getPrivateKey("hex").padStart(64, "0"),
+  };
+}
+
+export function agentUserBody(input: {
+  subOrganizationId: string;
+  agentName: string;
+  publicKey: string;
+  timestampMs: number;
+}): string {
+  return JSON.stringify({
+    type: CREATE_USERS_TYPE,
+    timestampMs: String(input.timestampMs),
+    organizationId: input.subOrganizationId,
+    parameters: {
+      users: [
+        {
+          userName: input.agentName,
+          apiKeys: [
+            { apiKeyName: input.agentName, publicKey: input.publicKey, curveType: "API_KEY_CURVE_P256" },
+          ],
+          authenticators: [],
+          oauthProviders: [],
+        },
+      ],
+    },
+  });
+}
+
+// The agent may only sign one USDC TransferChecked out of the owner's wallet, at most capUnits, with an optional
+// memo. Turnkey reads the mint only from TransferChecked, so a plain Transfer has no mint and is refused.
+export function agentPolicyBody(input: {
+  subOrganizationId: string;
+  agentUserId: string;
+  owner: string;
+  mint: string;
+  capUnits: bigint;
+  programs: readonly string[];
+  timestampMs: number;
+}): string {
+  const programs = input.programs.map((program) => `p == '${program}'`).join(" || ");
+  return JSON.stringify({
+    type: CREATE_POLICY_TYPE,
+    timestampMs: String(input.timestampMs),
+    organizationId: input.subOrganizationId,
+    parameters: {
+      policyName: `fliq agent ${input.agentUserId}`,
+      effect: "EFFECT_ALLOW",
+      consensus: `approvers.any(user, user.id == '${input.agentUserId}')`,
+      condition:
+        `solana.tx.spl_transfers.count() == 1 && ` +
+        `solana.tx.spl_transfers.all(t, t.owner == '${input.owner}' && t.token_mint == '${input.mint}' && t.amount <= ${input.capUnits}) && ` +
+        `solana.tx.program_keys.all(p, ${programs})`,
+      notes: "Set by fliq when the owner approved this agent",
+    },
+  });
+}
+
+export function revokeAgentBody(input: {
+  subOrganizationId: string;
+  agentUserId: string;
+  timestampMs: number;
+}): string {
+  return JSON.stringify({
+    type: DELETE_USERS_TYPE,
+    timestampMs: String(input.timestampMs),
+    organizationId: input.subOrganizationId,
+    parameters: { userIds: [input.agentUserId] },
+  });
+}
 
 export function apiStamp(body: string, apiKey: ApiKey): string {
   const signature = crypto
@@ -200,7 +293,52 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
         error: result.error?.message || null,
       };
     },
+
+    async relayOwnerActivity(stamped, subOrganizationId) {
+      const type = assertOwnerRelayable(stamped, subOrganizationId);
+      const activity = completed(
+        await post(OWNER_PATHS[type] as string, stamped.body, [stamped.stamp.header, stamped.stamp.value]),
+      );
+      const result = activity.result ?? {};
+      if (type === CREATE_USERS_TYPE) {
+        const userId = (result.createUsersResult as { userIds?: string[] } | undefined)?.userIds?.[0];
+        if (!userId) throw new TurnkeyError("Turnkey created no agent user", null, activity.id);
+        return { type, userId };
+      }
+      if (type === CREATE_POLICY_TYPE) {
+        const policyId = (result.createPolicyResult as { policyId?: string } | undefined)?.policyId;
+        if (!policyId) throw new TurnkeyError("Turnkey created no policy", null, activity.id);
+        return { type, policyId };
+      }
+      const userIds = (result.deleteUsersResult as { userIds?: string[] } | undefined)?.userIds ?? [];
+      return { type: DELETE_USERS_TYPE, userIds };
+    },
+
+    async agentSolSend(body, agentKey) {
+      const parsed = parse(body) as { type?: unknown } | null;
+      if (parsed?.type !== SOL_SEND_TYPE) throw new TurnkeyError("An agent can only send", 400);
+      const activity = completed(
+        await post("/public/v1/submit/sol_send_transaction", body, ["X-Stamp", apiStamp(body, agentKey)]),
+      );
+      const id = (
+        activity.result?.solSendTransactionResultV2 as { sendTransactionStatusId?: string } | undefined
+      )?.sendTransactionStatusId;
+      if (!id) throw new TurnkeyError("Turnkey returned no send status id", null, activity.id);
+      return { sendTransactionStatusId: id };
+    },
   };
+}
+
+// Only the three agent activities, only on the owner's own sub-organisation, and only with a passkey stamp.
+export function assertOwnerRelayable(stamped: StampedRequest, subOrganizationId: string): string {
+  if (stamped.stamp.header !== "X-Stamp-WebAuthn" || !stamped.stamp.value)
+    throw new TurnkeyError("A passkey stamp is required", 400);
+  const body = parse(stamped.body) as { type?: unknown; organizationId?: unknown } | null;
+  const type = typeof body?.type === "string" ? body.type : "";
+  if (!OWNER_PATHS[type]) throw new TurnkeyError("This activity cannot be relayed", 400);
+  if (body?.organizationId !== subOrganizationId)
+    throw new TurnkeyError("The activity is not for this user's wallet", 403);
+  return type;
 }
 
 // The server only forwards what the user's passkey signed, and only a sponsored Solana send from that user's own
