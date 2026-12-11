@@ -9,7 +9,7 @@ fliq's balance lives in a NEAR vault, and every top-up and cash-out crosses to a
 
 Frank Samson decided on 9 Dec to drop NEAR and 1Click and make fliq a plain dollar account. On 11 Dec he chose passkey wallets (decision D-b) and operating in Nigeria under a licensed partner (D-c). How the 24 current vault holders move over (D-a) is still open.
 
-The vendor facts below were checked against each vendor's own docs on 11 Dec 2026.
+The vendor and regulator facts below were checked against their own docs and sites on 11 Dec 2026.
 
 ## Decision
 
@@ -53,6 +53,27 @@ An agent is a Turnkey user on the owner's wallet, with an ALLOW policy such as `
 - **In (Paycrest v2 on-ramp):** NGN to USDC on Solana. fliq collects KYC and sends it with the order: full name, date of birth, and BVN or NIN. The payer's bank account must be the customer's own, and its name must match the KYC name.
 - **In (Paj, fallback):** one-time bank details, paid within an hour, at most NGN 50,000 per order. Paj does not de-duplicate a retried create, so fliq's idempotency record must sit in front of it.
 - **No sandbox:** Paycrest has no sandbox or devnet, and sender KYB is required before keys are issued. Every end-to-end test is a real-money order on mainnet, so each one needs Frank's go.
+
+### Senders abroad (Bridge)
+
+These facts come from apidocs.bridge.xyz.
+
+- **Account details:** a Bridge virtual account gives a US routing and account number (ACH and wire) or a euro IBAN (SEPA). It converts each deposit to USDC delivered to a Solana address (`destination.payment_rail: "solana"`).
+- **Who the customer is:** accounts are issued in the name of a KYC-approved customer, so the sender abroad is the Bridge customer.
+- **Third-party deposits:** USD accepts them from individuals only under $4,000, or from a family member who shares a surname. EUR needs Bridge's approval. GBP (Faster Payments) is sales-gated and refuses them from individuals entirely, so the UK path (D-d) stays parked.
+- **Country limits:** Nigeria is high risk but fully supported. Kenya cannot use US ACH or wire.
+- **Naira payouts:** Bridge can pay out NGN over NIP (beta), from $3 to $20,000 per payout. That is a second payout route for Phase 3.
+
+### Nigeria (D-c, licensed partner)
+
+These facts come from sec.gov.ng. This is not legal advice.
+
+- **Fully registered exchanges:** as of 10 Dec 2026, only Quidax, Luno and BC Access hold full SEC registration as digital asset exchanges. Busha, Yellow Card and others hold Approval-in-Principle, which the SEC says is not a final licence.
+- **Quidax** is the only fully registered firm whose partner APIs (sub-accounts, ramp, payouts) were confirmed in its docs. It is the first partner to approach.
+- **No "partner" licence:** the SEC's draft rules name a non-custodial wallet interface as a VASP service that needs authorisation, and have no agent or partner category.
+  - Operating "under a partner" therefore means fliq works as the licensed firm's outsourced interface under a written agreement, with that firm answering for it.
+  - Nigerian counsel must confirm the structure before the Nigerian launch.
+- **Capital if fliq ever registers itself:** ₦300m for an ancillary VASP, due by 30 June 2027 (SEC Circular 26-1).
 
 ### Payout states
 
