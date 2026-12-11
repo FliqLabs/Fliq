@@ -232,9 +232,11 @@ async function deposits(tx: Db, userId: string, before: Date | null, take: numbe
   const rows = await tx.vaultDeposit.findMany({
     where: {
       userId,
+      // An address that expired with nothing sent to it is not money, so it is never listed (114 ghost rows, 11 Dec).
       // A bank deposit is listed from the moment the user says they sent it, before anything reaches its address.
       OR: [
-        { state: { notIn: ["waiting"] } },
+        { state: { notIn: ["waiting", "expired"] } },
+        { state: "expired", OR: [{ seenAt: { not: null } }, { receivedUnits: { not: null } }] },
         {
           fromBank: true,
           OR: [

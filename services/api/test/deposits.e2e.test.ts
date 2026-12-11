@@ -362,6 +362,7 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
     clock.offsetMs += 11 * 60_000;
     try {
       expect((await read(user.headers, deposit.deposit_id)).json().state).toBe("expired");
+      expect(await listed(user.headers, deposit.deposit_id), "An unpaid address is not a deposit").toBeUndefined();
     } finally {
       clock.offsetMs -= 11 * 60_000;
     }
