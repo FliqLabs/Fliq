@@ -127,6 +127,7 @@ const probes: Probe[] = [
 const solanaRpc = createSolanaRpc({ url: process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com", commitment: "confirmed", timeoutMs: 3_000 });
 const deposits = createDeposits({
   client: oneClick,
+  paused: () => config.features.nearDepositsPaused,
   vaultAccount: config.vaultAccount,
   usdcContract,
   slippageBps: Number(process.env.ONECLICK_DEPOSIT_SLIPPAGE_BPS ?? 200),
