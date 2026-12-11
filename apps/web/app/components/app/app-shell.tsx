@@ -7,6 +7,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, fliqApi, type Workspace } from "../../lib/fliq-api";
+import { dollarAppOn } from "../../lib/dollar-flag";
 import { useMe } from "../../lib/wallet-queries";
 import { Icon, type IconName } from "./icons";
 import { ThemeSwitch } from "./theme";
@@ -18,6 +19,7 @@ const WALLET: NavItem[] = [
   { href: "/wallet", label: "Home", icon: "home" },
   { href: "/wallet/send", label: "Send", icon: "send" },
   { href: "/wallet/add", label: "Add money", icon: "plus" },
+  ...(dollarAppOn ? [{ href: "/wallet/cash-out", label: "Cash out", icon: "bank" as const }] : []),
   { href: "/wallet/activity", label: "Activity", icon: "clock" },
   { href: "/wallet/recipients", label: "Recipients", icon: "users" },
   { href: "/wallet/agents", label: "Agents", icon: "bot" },
@@ -89,7 +91,8 @@ export function AppShell({ mode, children }: { mode: "wallet" | "developer"; chi
   });
 
   const close = () => setMenu(false);
-  const name = me.data?.display_name || me.data?.near_account || "Your account";
+  const handle = dollarAppOn && me.data?.near_account ? `@${me.data.near_account.split(".")[0]}` : me.data?.near_account;
+  const name = me.data?.display_name || handle || "Your account";
 
   return (
     <>
