@@ -52,7 +52,7 @@ An agent is a Turnkey user on the owner's wallet, with an ALLOW policy such as `
 - **Out (Paycrest v2 off-ramp, `POST /v2/sender/orders`):** the order returns `providerAccount.receiveAddress`, `amountToTransfer` and an optional `memo`. The wallet sends exactly `amountToTransfer`, with the memo when present, before `validUntil`. Kenya uses institution `SAFAKEPC`, with `metadata.channel` set to `Mobile`, `Till` or `Paybill`.
 - **In (Paycrest v2 on-ramp):** NGN to USDC on Solana. fliq collects KYC and sends it with the order: full name, date of birth, and BVN or NIN. The payer's bank account must be the customer's own, and its name must match the KYC name.
 - **In (Paj, fallback):** one-time bank details, paid within an hour, at most NGN 50,000 per order. Paj does not de-duplicate a retried create, so fliq's idempotency record must sit in front of it.
-- **No sandbox:** Paycrest has no sandbox or devnet, and sender KYB is required before keys are issued. Every end-to-end test is a real-money order on mainnet, so each one needs Frank's go.
+- **No sandbox:** Paycrest has no sandbox or devnet, and sender KYB is required (fliq's is approved). Every end-to-end test is a real-money order on mainnet, so each one needs Frank's go.
 
 ### Senders abroad (Bridge)
 
@@ -110,4 +110,4 @@ quoted -> created -> authorized -> funding -> with_provider -> paying_out -> set
   - Turnkey signatures ($0.10 each on pay-as-you-go after 25 free, $0.05 on Pro).
   - Broadcasting ($0.20 or $0.10 per transaction).
   - Solana fees, and rent for each user's token account.
-- **Decisions still needed from Frank:** D-a, whether email recovery stays off, the Turnkey plan, and the Paycrest KYB application.
+- **Decisions still needed from Frank:** D-a, whether email recovery stays off, and the Turnkey plan. fliq's Paycrest KYB is already approved: its key reads v2 and created settled orders on 10 and 11 Dec. Whether the on-ramp needs separate enabling is unconfirmed.
