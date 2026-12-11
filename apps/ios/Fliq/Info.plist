@@ -39,6 +39,8 @@
 	<string>$(FLIQ_CLOUDINARY_CLOUD)</string>
 	<key>FliqCloudinaryPreset</key>
 	<string>$(FLIQ_CLOUDINARY_PRESET)</string>
+	<key>FliqDollarApp</key>
+	<string>$(FLIQ_DOLLAR_APP)</string>
 	<key>FliqDataSource</key>
 	<string>$(FLIQ_DATA_SOURCE)</string>
 	<key>FliqNameSuffix</key>
