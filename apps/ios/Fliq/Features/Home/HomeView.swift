@@ -23,14 +23,17 @@ struct HomeView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    header
-                    balance.padding(.top, 48)
-                    actions
-                        .padding(.horizontal, 20)
-                        .padding(.top, 24)
-                    HomePeopleRow(onPay: onPay, onNew: onSend)
-                        .padding(.top, 22)
-                    Spacer(minLength: 24)
+                    VStack(spacing: 0) {
+                        header
+                        balance.padding(.top, 48)
+                        actions
+                            .padding(.horizontal, 20)
+                            .padding(.top, 24)
+                        HomePeopleRow(onPay: onPay, onNew: onSend)
+                            .padding(.top, 22)
+                        Spacer(minLength: 24)
+                    }
+                    .frame(minHeight: max(0, proxy.size.height - Self.recentPeek))
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
                         let lines = activity?.lines ?? []
@@ -49,7 +52,6 @@ struct HomeView: View {
                     .padding(.bottom, 12)
                     .animation(.smooth(duration: 0.3), value: activity?.rows)
                 }
-                .frame(minHeight: proxy.size.height)
             }
             .scrollIndicators(.hidden)
             .refreshable {
@@ -103,6 +105,8 @@ struct HomeView: View {
     }
 
     static let hiddenAmount = "••••"
+    /// How much of Recent shows above the tab bar before scrolling: its heading and about two and a half rows.
+    static let recentPeek: CGFloat = 228
 
     private var actions: some View {
         HStack(spacing: 10) {
