@@ -237,7 +237,7 @@ private struct ReceiveStartView: View {
                 if let name {
                     SheetDivider()
                     SheetRow(title: "Your fliq name", detail: "Share \(name)", grouped: true, action: onFliqName) {
-                        NEARMark(size: 22)
+                        FliqUserMark(size: 34)
                     }
                 }
             }
@@ -436,7 +436,8 @@ private struct NetworkListView: View {
 
 // MARK: fliq name
 
-/// The user's fliq name as a card to share: fliq users pay it instantly, and any NEAR wallet can send USDC to it.
+/// The user's fliq name as a card to share. fliq users pay it instantly. The wallet address under it stays small,
+/// for the rare payer sending from a crypto wallet.
 struct FliqNameCardView: View {
     let name: String
     var inbox: WalletInbox?
@@ -446,7 +447,7 @@ struct FliqNameCardView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your fliq name").font(.system(size: 30, weight: .bold)).tracking(-0.6)
-                Text("fliq users pay it instantly, with no fee. Any NEAR wallet can send USDC to it.")
+                Text("Anyone on fliq pays you instantly, with no fee.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -455,7 +456,7 @@ struct FliqNameCardView: View {
 
             VStack(spacing: 18) {
                 QRCode(text: name, color: .white) {
-                    NEARMark(size: 22).frame(width: 46, height: 46).background(Color.black, in: Circle())
+                    FliqUserMark(size: 46)
                 }
                 .frame(width: 210, height: 210)
                 VStack(spacing: 4) {
@@ -463,7 +464,7 @@ struct FliqNameCardView: View {
                         .font(.system(size: 24, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("NEAR wallets: \(name)")
+                    Text("From a crypto wallet: \(name)")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
@@ -482,13 +483,13 @@ struct FliqNameCardView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    UIPasteboard.general.string = name
+                    UIPasteboard.general.string = FliqName.display(name)
                     copied = true
                 } label: {
-                    IconLabel(copied ? "Copied" : "Copy NEAR address", icon: copied ? "checkmark" : "doc.on.doc")
+                    IconLabel(copied ? "Copied" : "Copy fliq name", icon: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(PrimaryButtonStyle(filled: true))
-                ShareLink(item: "Pay me on fliq: \(FliqName.display(name))\nFrom a NEAR wallet, send USDC to \(name)") {
+                ShareLink(item: "Pay me on fliq: \(FliqName.display(name))") {
                     Icon("square.and.arrow.up", size: 22)
                         .frame(width: 56, height: 56)
                         .fliqGlass(Circle(), interactive: true)

@@ -121,7 +121,7 @@ struct PayToView: View {
                     }
                 }
                 chip(.fliqUsers, count: people.count) {
-                    NEARMark(size: 14)
+                    FliqUserMark(size: 18)
                     Text("fliq users")
                 }
             }
@@ -160,7 +160,7 @@ struct PayToView: View {
                 .padding(.top, 16)
         }
         if let onWallet, filter == .all {
-            actionRow("Send to a wallet", detail: "USDC to any NEAR address", icon: "arrow.up.right", action: onWallet)
+            actionRow("Send to a wallet", detail: "Any crypto wallet or exchange", icon: "arrow.up.right", action: onWallet)
                 .padding(.top, 10)
         }
 
@@ -213,7 +213,7 @@ struct PayToView: View {
             card {
                 Button { onPerson(typed.account) } label: {
                     RowLayout(title: Text("Pay @\(typed.value)"), detail: Text("fliq user · instant, no fee").foregroundStyle(Theme.textSecondary)) {
-                        NEARMark(size: 22)
+                        FliqUserMark(size: 46)
                             .frame(width: 46, height: 46)
                             .background(Color.black, in: Circle())
                             .overlay(Circle().strokeBorder(Color.white.opacity(0.08)))
@@ -266,7 +266,7 @@ struct PayToView: View {
             CountryFlag(country: account.country ?? .ng, size: 18)
                 .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))
         case .person:
-            NEARMark(size: 10)
+            FliqUserMark(size: 18)
                 .frame(width: 18, height: 18)
                 .background(Color.black, in: Circle())
                 .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))

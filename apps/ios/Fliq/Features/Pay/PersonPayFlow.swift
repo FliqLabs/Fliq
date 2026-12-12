@@ -94,7 +94,7 @@ final class PersonPayFlow {
             errorMessage = "Your vault doesn't have enough for this."
         } catch TransferError.stillPending {
             paid = nil
-            errorMessage = "Still confirming on NEAR. Check Activity in a moment before paying again."
+            errorMessage = "Still confirming. Check Activity in a moment before paying again."
         } catch {
             paid = nil
             if let failure = SignFailure(error) {

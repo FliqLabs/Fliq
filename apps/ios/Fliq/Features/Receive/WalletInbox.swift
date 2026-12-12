@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class WalletInbox {
-    static let needsNEAR = "Your account needs a tiny bit of NEAR to move this. Try again in a minute."
+    static let needsNEAR = "This can't move just yet. Try again in a minute."
     static let failed = "Couldn't add it to fliq. Try again in a moment."
 
     private(set) var waiting: TokenAmount = .zero
@@ -171,7 +171,7 @@ struct WalletArrivedCard: View {
                 HStack(spacing: 14) {
                     MarkRing(spinning: inbox.isAdding)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("$\(Money.dollars(inbox.waiting)) arrived on NEAR")
+                        Text("$\(Money.dollars(inbox.waiting)) arrived")
                             .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Theme.textPrimary)
                         Text(subtitle)

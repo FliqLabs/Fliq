@@ -317,7 +317,7 @@ final class WithdrawFlow {
             if let failure = SignFailure(error) {
                 errorMessage = failure.message
             } else {
-                errorMessage = SignFailure.isCancel(error) ? nil : "Couldn't reach NEAR. Nothing moved."
+                errorMessage = SignFailure.isCancel(error) ? nil : "Couldn't reach the network. Nothing moved."
             }
         }
         return false
@@ -365,7 +365,7 @@ final class WithdrawFlow {
         case .refused:
             errorMessage = "The vault didn't send it. Nothing moved."
         case .stillPending:
-            errorMessage = "Still confirming on NEAR. Check Activity in a moment before trying again."
+            errorMessage = "Still confirming. Check Activity in a moment before trying again."
         case .invalidAddress(let problem):
             errorMessage = problem
         case .notSetUp:

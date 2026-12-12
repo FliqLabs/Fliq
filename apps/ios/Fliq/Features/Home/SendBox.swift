@@ -74,7 +74,7 @@ struct SendBox: View {
             bank
         case .person(let account):
             SheetRow(title: "Pay \(FliqName.display(account))", detail: "fliq user · instant, no fee", grouped: true, action: { onPick(.person(account)) }) {
-                NEARMark(size: 22)
+                FliqUserMark(size: 34)
             }
         case .wallet(let address):
             SheetRow(title: "Send to wallet", detail: WithdrawAddress.short(address), grouped: true, action: { onPick(.toWallet(address)) }) {

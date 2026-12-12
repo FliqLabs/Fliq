@@ -101,7 +101,20 @@ struct BadgedAvatar<Badge: View>: View {
     }
 }
 
-/// The NEAR "N" in NEAR green, for fliq users and vault-to-vault payments.
+/// fliq's own mark, round, for fliq users and payments between them.
+struct FliqUserMark: View {
+    var size: CGFloat = 22
+
+    var body: some View {
+        Image("FliqMark")
+            .resizable()
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(Circle())
+    }
+}
+
+/// The NEAR "N" in NEAR green, for NEAR wallets.
 struct NEARMark: View {
     var size: CGFloat = 14
 

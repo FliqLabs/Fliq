@@ -60,7 +60,7 @@ extension ReceiptDocument {
         details += facts.filter { !shown.contains($0.0) }.map { Item(label: $0.0, value: $0.1) }
         let reference = value("Reference") ?? line.id
         details.append(Item(label: "fliq reference", value: reference, mono: true))
-        if let hash = line.txHash { details.append(Item(label: "NEAR transaction", value: hash, mono: true)) }
+        if let hash = line.txHash { details.append(Item(label: "Transaction", value: hash, mono: true)) }
 
         self.init(
             kind: Self.kind(line.category),

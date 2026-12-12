@@ -90,7 +90,7 @@ struct MoneyChoiceCard: View {
         }
         SheetDivider()
         SheetRow(title: "To a fliq user", detail: "Instant, no fee", grouped: true, action: { onPick(.person(nil)) }) {
-            NEARMark(size: 22)
+            FliqUserMark(size: 34)
         }
         SheetDivider()
         SheetRow(title: "To a wallet", detail: "Any stablecoin wallet or exchange", grouped: true, action: { onPick(.toWallet(nil)) }) {
@@ -111,7 +111,7 @@ struct MoneyChoiceCard: View {
         if hasName {
             SheetDivider()
             SheetRow(title: "Your fliq name", detail: "Anyone on fliq can pay you", grouped: true, action: { onPick(.fliqName) }) {
-                NEARMark(size: 22)
+                FliqUserMark(size: 34)
             }
         }
     }
