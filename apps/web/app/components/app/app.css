@@ -355,3 +355,21 @@
 .fliq-app .tile .av{display:block}
 .fliq-app .set>div>.notice,.fliq-app .set>div>form{width:100%}
 .fliq-app .set>div:has(>form){flex-direction:column;align-items:stretch}
+.fliq-app .people{display:flex;gap:14px;overflow-x:auto;padding:14px 20px 18px;scrollbar-width:none}
+.fliq-app .people::-webkit-scrollbar{display:none}
+.fliq-app .person{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:64px;color:var(--fg);text-decoration:none;font-size:12.5px;font-weight:500}
+.fliq-app .person .av{width:52px;height:52px}
+.fliq-app .person-new{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;border:1.5px dashed var(--line2);color:var(--muted)}
+.fliq-app .thread{display:flex;flex-direction:column;gap:12px;padding:20px;min-height:280px}
+.fliq-app .thread .day{align-self:center;font-size:12px;color:var(--dim)}
+.fliq-app .bubble{max-width:min(72%,340px);padding:12px 14px;border-radius:18px 18px 18px 6px;background:var(--panel2);align-self:flex-start}
+.fliq-app .bubble.mine{align-self:flex-end;border-radius:18px 18px 6px 18px;background:var(--accent);color:var(--accent-fg)}
+.fliq-app .bubble b{display:block;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.fliq-app .bubble small{display:flex;align-items:center;gap:4px;margin-top:6px;font-size:11.5px;opacity:.75}
+.fliq-app .bubble.off{opacity:.6}
+.fliq-app .quick{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.fliq-app .quick .btn.on{border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.fliq-app .composer{display:flex;flex-direction:column;gap:12px;padding:16px 20px 20px;border-top:1px solid var(--line)}
+.fliq-app .composer-row{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+.fliq-app .composer-row .inp{flex:1 1 120px}
+.fliq-app button.row[disabled]{opacity:.5;cursor:not-allowed}
