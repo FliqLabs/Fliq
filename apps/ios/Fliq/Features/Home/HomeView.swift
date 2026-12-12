@@ -10,6 +10,7 @@ struct HomeView: View {
     var onOpenPayout: (String) -> Void = { _ in }
     var onAddMoney: () -> Void = {}
     var onSend: () -> Void = {}
+    var onPay: (RecentRecipient) -> Void = { _ in }
     @State private var selected: ActivityLine?
     /// Remembered on this iPhone, so the balance stays hidden after the app is closed.
     @AppStorage("home.hidesBalance") private var hidesBalance = false
@@ -23,12 +24,12 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     header
-                    Spacer()
-                    balance
+                    balance.padding(.top, 48)
                     actions
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 32)
+                    HomePeopleRow(onPay: onPay, onNew: onSend)
                         .padding(.top, 28)
-                    Spacer()
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
                         let lines = activity?.lines ?? []
@@ -44,8 +45,10 @@ struct HomeView: View {
                         WalletArrivedCard(inbox: model.inbox)
                     }
                     .padding(.horizontal, 16)
+                    .padding(.top, 24)
                     .padding(.bottom, 64)
                     .animation(.smooth(duration: 0.3), value: activity?.rows)
+                    Spacer(minLength: 0)
                 }
                 .frame(minHeight: proxy.size.height)
             }
@@ -104,11 +107,11 @@ struct HomeView: View {
 
     private var actions: some View {
         HStack(spacing: 10) {
-            Button(action: onAddMoney) { IconLabel("Add money", icon: "plus") }
-                .buttonStyle(PrimaryButtonStyle(filled: true))
+            Button("Add money", action: onAddMoney)
+                .buttonStyle(HomeActionStyle(light: true))
                 .accessibilityIdentifier("home.addMoney")
-            Button(action: onSend) { IconLabel("Send", icon: "paperplane") }
-                .buttonStyle(PrimaryButtonStyle())
+            Button("Send", action: onSend)
+                .buttonStyle(HomeActionStyle(light: false))
                 .accessibilityIdentifier("home.send")
         }
     }
@@ -227,4 +230,21 @@ private struct TrailingIconLabelStyle: LabelStyle {
 
 #Preview {
     HomeView(model: HomeModel(api: AppEnvironment.preview.api, vault: AppEnvironment.preview.vault))
+}
+
+/// The two pills under the balance: white for Add money, solid dark for Send.
+private struct HomeActionStyle: ButtonStyle {
+    let light: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 18, weight: .medium))
+            .foregroundStyle(light ? Color.black : Theme.textPrimary)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(light ? Color.white : Theme.surfaceRaised, in: Capsule())
+            .contentShape(Capsule())
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.65), value: configuration.isPressed)
+            .sensoryFeedback(.impact(weight: .light), trigger: configuration.isPressed) { _, pressed in pressed }
+    }
 }

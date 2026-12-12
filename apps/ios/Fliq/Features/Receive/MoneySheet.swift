@@ -206,25 +206,24 @@ private struct ReceiveStartView: View {
                 .frame(width: 52, height: 52)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 8)
-            Text("How do you want to get paid?")
+            Text("Add money")
                 .font(.system(size: 24, weight: .bold))
                 .tracking(-0.4)
-                .multilineTextAlignment(.center)
                 .padding(.top, 18)
-            VStack(spacing: 10) {
+            Text("It lands in your balance as dollars.")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 6)
+            VStack(spacing: 0) {
                 if let onBankDeposit {
-                    SheetRow(title: "Bank transfer", detail: "Pay in naira from any Nigerian bank", action: onBankDeposit) {
+                    SheetRow(title: "Bank transfer", detail: "Pay in naira from any Nigerian bank", grouped: true, action: onBankDeposit) {
                         NigeriaFlag(size: 36)
                     } trailing: {
                         LogoStack(images: ["Bank-gtbank", "Bank-opay", "Bank-access-bank"])
                     }
+                    SheetDivider()
                 }
-                if let name {
-                    SheetRow(title: "Your fliq name", detail: "Share \(name)", action: onFliqName) {
-                        NEARMark(size: 22)
-                    }
-                }
-                SheetRow(title: "External wallet", detail: flow.onlyOption?.title ?? "From any wallet or exchange", action: onWallet) {
+                SheetRow(title: "External wallet", detail: flow.onlyOption?.title ?? "From any wallet or exchange", grouped: true, action: onWallet) {
                     if flow.isReserving {
                         ProgressView()
                     } else {
@@ -235,8 +234,15 @@ private struct ReceiveStartView: View {
                     LogoStack(images: Array(chains.prefix(3)), extra: max(0, chains.count - 3))
                 }
                 .disabled(flow.isReserving)
+                if let name {
+                    SheetDivider()
+                    SheetRow(title: "Your fliq name", detail: "Share \(name)", grouped: true, action: onFliqName) {
+                        NEARMark(size: 22)
+                    }
+                }
             }
-            .padding(.top, 34)
+            .fliqGlass(RoundedRectangle(cornerRadius: 24))
+            .padding(.top, 28)
             TestNetworkNote(network: flow.network).padding(.top, 14)
             Spacer()
         }
@@ -527,6 +533,8 @@ struct TestNetworkNote: View {
 struct SheetRow<Mark: View, Trailing: View>: View {
     let title: String
     let detail: String
+    /// Inside one shared card, so the row draws no card of its own.
+    var grouped = false
     let action: () -> Void
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder var trailing: () -> Trailing
@@ -549,7 +557,7 @@ struct SheetRow<Mark: View, Trailing: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
             .contentShape(Rectangle())
-            .fliqGlass(RoundedRectangle(cornerRadius: 22), interactive: true)
+            .background { if !grouped { Color.clear.fliqGlass(RoundedRectangle(cornerRadius: 22), interactive: true) } }
         }
         .buttonStyle(.pressable(scale: 0.98))
         .accessibilityIdentifier(title)
@@ -557,8 +565,14 @@ struct SheetRow<Mark: View, Trailing: View>: View {
 }
 
 extension SheetRow where Trailing == EmptyView {
-    init(title: String, detail: String, action: @escaping () -> Void, @ViewBuilder mark: @escaping () -> Mark) {
-        self.init(title: title, detail: detail, action: action, mark: mark, trailing: { EmptyView() })
+    init(title: String, detail: String, grouped: Bool = false, action: @escaping () -> Void, @ViewBuilder mark: @escaping () -> Mark) {
+        self.init(title: title, detail: detail, grouped: grouped, action: action, mark: mark, trailing: { EmptyView() })
+    }
+}
+
+struct SheetDivider: View {
+    var body: some View {
+        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 76)
     }
 }
 

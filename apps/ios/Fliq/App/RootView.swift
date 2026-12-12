@@ -43,7 +43,7 @@ struct RootView: View {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { sheet = .receive }, onSend: { sheet = .send })
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { sheet = .receive }, onSend: { sheet = .send }, onPay: pay)
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,
@@ -84,6 +84,9 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: environment.arrival) { _, now in now != nil }
         // Nothing to set up before a send: a passkey sign-in just now adds this iPhone quietly, and Send does it otherwise.
         .task { await SigningAccess(recovery: environment.recovery, passkey: .signedIn).addThisIPhoneAfterSignIn() }
+        // Home softens behind a money sheet, so the choice in front is all there is to read.
+        .blur(radius: sheet == nil ? 0 : 12)
+        .animation(.easeOut(duration: 0.25), value: sheet)
         .sheet(item: $sheet) { sheet in
             content(of: sheet)
                 .presentationDragIndicator(.visible)
