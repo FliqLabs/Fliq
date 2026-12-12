@@ -43,7 +43,7 @@ struct RootView: View {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) })
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { sheet = .receive }, onSend: { sheet = .send })
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,

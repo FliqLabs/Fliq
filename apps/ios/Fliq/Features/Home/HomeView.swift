@@ -8,6 +8,8 @@ struct HomeView: View {
     var activity: ActivityStore?
     var onSeeAll: () -> Void = {}
     var onOpenPayout: (String) -> Void = { _ in }
+    var onAddMoney: () -> Void = {}
+    var onSend: () -> Void = {}
     @State private var selected: ActivityLine?
     /// Remembered on this iPhone, so the balance stays hidden after the app is closed.
     @AppStorage("home.hidesBalance") private var hidesBalance = false
@@ -23,6 +25,9 @@ struct HomeView: View {
                     header
                     Spacer()
                     balance
+                    actions
+                        .padding(.horizontal, 16)
+                        .padding(.top, 28)
                     Spacer()
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
@@ -96,6 +101,17 @@ struct HomeView: View {
     }
 
     static let hiddenAmount = "••••"
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            Button(action: onAddMoney) { IconLabel("Add money", icon: "plus") }
+                .buttonStyle(PrimaryButtonStyle(filled: true))
+                .accessibilityIdentifier("home.addMoney")
+            Button(action: onSend) { IconLabel("Send", icon: "paperplane") }
+                .buttonStyle(PrimaryButtonStyle())
+                .accessibilityIdentifier("home.send")
+        }
+    }
 
     private var balance: some View {
         VStack(spacing: 14) {
