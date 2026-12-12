@@ -40,11 +40,13 @@ final class SendBoxTests: XCTestCase {
     }
 
     @MainActor
-    func testStopsAfterTheFirstWaveThatAnswers() async {
+    func testShowsTheFirstBankThatAnswersWithoutWaitingForTheRest() async {
         let lookup = BankLookup(api: FixtureClient(), saved: [])
+        let started = Date()
         await lookup.find("8012345678")
         guard case .found(let accounts) = lookup.state else { return XCTFail("expected a match") }
-        XCTAssertEqual(accounts.count, BankLookup.wave)
-        XCTAssertTrue(accounts.allSatisfy { $0.country == .ng })
+        XCTAssertEqual(accounts.count, 1)
+        XCTAssertEqual(accounts.first?.country, .ng)
+        XCTAssertLessThan(Date().timeIntervalSince(started), BankLookup.stagger)
     }
 }

@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Finds which bank a pasted Nigerian account number belongs to, by asking the banks people use most, a few at a time.
+/// Finds which bank a pasted Nigerian account number belongs to, by asking the banks people use most, a few more every moment.
 @MainActor
 @Observable
 final class BankLookup {
@@ -17,6 +17,7 @@ final class BankLookup {
         "000004", "000017", "000003", "000007", "000001", "000012", "000018", "000008",
     ]
     static let wave = 4
+    static let stagger = 0.6
 
     private(set) var state = State.idle
     private let api: any FliqAPI
@@ -38,20 +39,15 @@ final class BankLookup {
             return
         }
         state = .searching
-        if institutions.isEmpty { institutions = (try? await api.institutions(in: .ng)) ?? [] }
-        let order = candidates()
-        var start = 0
-        while start < order.count {
-            let codes = Array(order[start..<min(start + Self.wave, order.count)])
-            let hits = await verify(number, at: codes)
-            if Task.isCancelled { return }
-            if !hits.isEmpty {
-                state = .found(hits)
-                return
-            }
-            start += Self.wave
-        }
-        state = .notFound
+        async let list = institutions.isEmpty ? ((try? await api.institutions(in: .ng)) ?? []) : institutions
+        let hit = await firstHit(number, at: candidates())
+        institutions = await list
+        if Task.isCancelled { return }
+        guard let (code, found) = hit else { return state = .notFound }
+        var account = found
+        account.country = .ng
+        account.logoKey = institutions.first { $0.code == code }?.logoKey
+        state = .found([account])
     }
 
     /// Banks the user already paid come before the common ones.
@@ -63,26 +59,26 @@ final class BankLookup {
         return order
     }
 
-    private func verify(_ number: String, at codes: [String]) async -> [VerifiedAccount] {
+    /// A wrong bank can take seconds to say no, so nothing waits on it: each wave starts on a timer, and the first bank
+    /// that knows the number wins and the rest are cancelled.
+    private func firstHit(_ number: String, at codes: [String]) async -> (String, VerifiedAccount)? {
         let api = api
-        let found = await withTaskGroup(of: (Int, VerifiedAccount)?.self) { group in
+        return await withTaskGroup(of: (String, VerifiedAccount)?.self) { group in
             for (index, code) in codes.enumerated() {
+                let delay = Self.stagger * Double(index / Self.wave)
                 group.addTask {
-                    guard let account = try? await api.verify(Account(bank: code, number: number)) else { return nil }
-                    return (index, account)
+                    if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+                    guard !Task.isCancelled, let account = try? await api.verify(Account(bank: code, number: number)) else { return nil }
+                    return (code, account)
                 }
             }
-            var results: [(Int, VerifiedAccount)] = []
             for await result in group {
-                if let result { results.append(result) }
+                if let result {
+                    group.cancelAll()
+                    return result
+                }
             }
-            return results
-        }
-        return found.sorted { $0.0 < $1.0 }.map { index, account in
-            var account = account
-            account.country = .ng
-            account.logoKey = institutions.first { $0.code == codes[index] }?.logoKey
-            return account
+            return nil
         }
     }
 }
