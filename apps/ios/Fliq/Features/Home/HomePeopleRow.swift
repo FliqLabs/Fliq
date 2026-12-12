@@ -26,6 +26,7 @@ struct HomePeopleRow: View {
             .padding(.horizontal, 20)
         }
         .scrollIndicators(.hidden)
+        .swipeOwnScroll()
         .task {
             if let loaded = try? await environment.api.recentPeople().items { people = loaded }
         }
