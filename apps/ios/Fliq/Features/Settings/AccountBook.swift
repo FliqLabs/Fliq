@@ -41,7 +41,7 @@ final class AccountBook {
         }
         if let own, !listed.contains(where: { $0.own == true }),
            let mine = listed.first(where: { VerifiedAccount($0).isSame(as: own) }) {
-            try? await api.markOwnRecipient(id: mine.recipientId)
+            try? await api.markOwnRecipient(id: mine.recipientId, own: true)
             listed = listed.map { $0.recipientId == mine.recipientId ? Self.markedOwn($0) : $0 }
         }
         apply(listed)
@@ -55,9 +55,21 @@ final class AccountBook {
             var id = account.recipientId
             if id == nil { id = (try? await api.saveRecipient(Self.input(account)))?.recipientId }
             guard let id else { return }
-            try? await api.markOwnRecipient(id: id)
+            try? await api.markOwnRecipient(id: id, own: true)
             if own?.isSame(as: account) == true { own?.recipientId = id; persist() }
         }
+    }
+
+    /// A saved account becomes yours. The one that was yours before goes back to Saved, so there is only ever one.
+    func makeOwn(_ account: VerifiedAccount) {
+        guard own.map({ !$0.isSame(as: account) }) ?? true else { return }
+        let previous = own
+        saved.removeAll { $0.isSame(as: account) }
+        if let previous { saved.insert(previous, at: 0) }
+        persist()
+        setOwn(account)
+        guard let id = previous?.recipientId, let api else { return }
+        Task { try? await api.markOwnRecipient(id: id, own: false) }
     }
 
     func save(_ account: VerifiedAccount) {
