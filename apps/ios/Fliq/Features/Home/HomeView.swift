@@ -28,7 +28,7 @@ struct HomeView: View {
                         actions
                             .padding(.horizontal, 20)
                             .padding(.top, 24)
-                        HomeCards(history: activity?.history ?? [], onCashOut: onSend)
+                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onCashOut: onSend)
                             .padding(.top, 28)
                         Spacer(minLength: 24)
                     }

@@ -38,5 +38,8 @@ final class MonthSummaryTests: XCTestCase {
         XCTAssertEqual(summary.moneyOut, Decimal(string: "5.28"))
         XCTAssertEqual(summary.cashedOutNaira, 2551)
         XCTAssertEqual(summary.cashOuts, 1, "A failed cash-out and last month's deposit are left out")
+        XCTAssertEqual(summary.days.count, 20, "One bar per day so far")
+        XCTAssertEqual(summary.days[13].moneyIn, Decimal(string: "17.04"))
+        XCTAssertEqual(summary.days[13].moneyOut, Decimal(string: "5.28"))
     }
 }
