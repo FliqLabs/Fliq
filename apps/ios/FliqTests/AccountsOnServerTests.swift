@@ -43,6 +43,27 @@ final class AccountsOnServerTests: XCTestCase {
         XCTAssertFalse(byId.contains("account"))
     }
 
+    func testPickingASavedAccountAsYoursSwapsItWithTheOldOne() async throws {
+        let api = FixtureClient()
+        let book = AccountBook(keychain: nil)
+        book.setOwn(dara)
+        book.save(emeka)
+        book.connect(api)
+        await book.sync()
+
+        let saved = try XCTUnwrap(book.saved.first)
+        book.makeOwn(saved)
+        XCTAssertEqual(book.own?.isSame(as: saved), true)
+        XCTAssertEqual(book.saved.map { String($0.number.suffix(4)) }, ["6789"])
+
+        for _ in 0..<200 {
+            let mine = await api.savedRecipients.list().filter { $0.own == true }.map(\.accountLast4)
+            if mine == ["3301"] { return }
+            await Task.yield()
+        }
+        XCTFail("The server should list only the new account as yours")
+    }
+
     func testSavingTheSameAccountTwiceKeepsOne() async {
         let api = FixtureClient()
         let book = AccountBook(keychain: nil)

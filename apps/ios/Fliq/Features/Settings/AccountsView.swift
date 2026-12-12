@@ -12,7 +12,7 @@ struct AccountsView: View {
                 if let own = book.own {
                     row(own, badge: "Default")
                 } else {
-                    Text("Add your own account so cashing out is one tap.")
+                    Text(book.saved.isEmpty ? "Add your own account so cashing out is one tap." : "Add your own account, or press and hold a saved one and pick This is my account.")
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.textSecondary)
                         .padding(.vertical, 6)
@@ -34,9 +34,17 @@ struct AccountsView: View {
                 } else {
                     ForEach(book.saved, id: \.self) { account in
                         row(account, badge: nil)
+                            .swipeActions(edge: .leading) {
+                                Button("This is mine") { book.makeOwn(account) }
+                                    .tint(Theme.surfaceRaised)
+                            }
                             .swipeActions(edge: .trailing) {
                                 Button("Remove", role: .destructive) { book.remove(account) }
                                     .tint(Color(hex: 0xB4332C))
+                            }
+                            .contextMenu {
+                                Button { book.makeOwn(account) } label: { IconLabel("This is my account", icon: "person.crop.circle") }
+                                Button(role: .destructive) { book.remove(account) } label: { IconLabel("Remove", icon: "trash") }
                             }
                     }
                 }

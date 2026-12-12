@@ -136,8 +136,8 @@ struct HTTPClient: FliqAPI {
         try await send("POST", "recipients", body: input)
     }
 
-    func markOwnRecipient(id: String) async throws {
-        let _: Recipient = try await send("PATCH", "recipients/\(id)", body: ["own": true])
+    func markOwnRecipient(id: String, own: Bool) async throws {
+        let _: Recipient = try await send("PATCH", "recipients/\(id)", body: ["own": own])
     }
 
     func deleteRecipient(id: String) async throws {

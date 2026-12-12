@@ -15,7 +15,7 @@ struct FixtureClient: FliqAPI {
 
     func saveRecipient(_ input: RecipientInput) async throws -> Recipient { await savedRecipients.save(input) }
 
-    func markOwnRecipient(id: String) async throws { await savedRecipients.markOwn(id) }
+    func markOwnRecipient(id: String, own: Bool) async throws { await savedRecipients.markOwn(id, own: own) }
 
     func deleteRecipient(id: String) async throws { await savedRecipients.delete(id) }
 
@@ -304,10 +304,10 @@ actor FixtureRecipients {
         return recipient
     }
 
-    func markOwn(_ id: String) {
+    func markOwn(_ id: String, own: Bool) {
         items = items.map { item in
             var item = item
-            item.own = item.recipientId == id
+            if item.recipientId == id { item.own = own }
             return item
         }
     }

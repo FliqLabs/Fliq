@@ -32,7 +32,7 @@ protocol FliqAPI: Sendable {
     func refunds() async throws -> [Refund]
     /// Accounts are saved on the server (`recipients()` lists them), so they survive a reinstall and show on the web.
     func saveRecipient(_ input: RecipientInput) async throws -> Recipient
-    func markOwnRecipient(id: String) async throws
+    func markOwnRecipient(id: String, own: Bool) async throws
     func deleteRecipient(id: String) async throws
     /// Wallets the user named, kept on the server like saved accounts.
     func wallets() async throws -> SavedWalletList
@@ -117,7 +117,7 @@ extension FliqAPI {
     func refunds() async throws -> [Refund] { [] }
     func relay(signedDelegate: String, requestCode: String?) async throws -> RelayResult { try await relay(signedDelegate: signedDelegate) }
     func saveRecipient(_ input: RecipientInput) async throws -> Recipient { throw APIError.unexpected(status: 404) }
-    func markOwnRecipient(id: String) async throws {}
+    func markOwnRecipient(id: String, own: Bool) async throws {}
     func deleteRecipient(id: String) async throws {}
     func wallets() async throws -> SavedWalletList { SavedWalletList(items: []) }
     func saveWallet(_ input: SavedWalletInput) async throws -> SavedWallet { throw APIError.unexpected(status: 404) }
