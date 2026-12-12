@@ -5,7 +5,8 @@ import SwiftUI
 struct HomeCards: View {
     let history: [ActivityItem]
     let rate: Rate?
-    let onCashOut: () -> Void
+    let onSend: () -> Void
+    let onGetPaid: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @State private var page = 0
 
@@ -48,9 +49,15 @@ struct HomeCards: View {
     private func card(_ page: Page) -> some View {
         switch page {
         case .month: MonthCard(history: history)
-        case .getPaid: if let name = environment.profile.name { GetPaidCard(name: name) }
-        case .cashOut: CashOutCard(rate: rate, onCashOut: onCashOut)
+        case .getPaid: if let name = environment.profile.name { tappable(GetPaidCard(name: name), action: onGetPaid) }
+        case .cashOut: tappable(CashOutCard(rate: rate), action: onSend)
         }
+    }
+
+    /// The whole card is the button, so each card reads as a short ad that leads straight to the feature.
+    private func tappable(_ card: some View, action: @escaping () -> Void) -> some View {
+        Button(action: action) { card.contentShape(RoundedRectangle(cornerRadius: 28)) }
+            .buttonStyle(.pressable(scale: 0.98))
     }
 }
 
@@ -128,12 +135,10 @@ struct GetPaidCard: View {
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
-                Text("Paid in seconds, no fee.")
+                Text("Anyone on fliq pays you in seconds, no fee.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(2)
-                ShareLink(item: "Pay me on fliq: \(FliqName.display(name))") { HomeCardPill(title: "Share", icon: "square.and.arrow.up") }
-                    .padding(.top, 4)
             }
             Spacer(minLength: 0)
             Icon("qrcode", size: 44)
@@ -145,10 +150,9 @@ struct GetPaidCard: View {
     }
 }
 
-/// Cashing out at the live naira rate, to any Nigerian bank.
+/// Sending to any Nigerian bank at the live naira rate: paste the account number in Send and the bank is found.
 struct CashOutCard: View {
     let rate: Rate?
-    let onCashOut: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -162,34 +166,18 @@ struct CashOutCard: View {
                     .background(Color.black.opacity(0.25), in: Capsule())
             }
             Spacer(minLength: 8)
-            Text("Cash out to any Nigerian bank")
+            Text("Send to any Nigerian bank")
                 .font(.system(size: 22, weight: .bold))
             HStack {
-                LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"])
+                Text("Just paste the account number.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Button(action: onCashOut) { HomeCardPill(title: "Cash out", icon: "arrow.up.right") }
-                    .buttonStyle(.pressable)
+                LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"])
             }
-            .padding(.top, 10)
+            .padding(.top, 8)
         }
         .modifier(HomeCardStyle(tint: Theme.confirmed, strength: 0.4))
-    }
-}
-
-private struct HomeCardPill: View {
-    let title: String
-    let icon: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(title)
-            Icon(icon, size: 13)
-        }
-        .font(.system(size: 14, weight: .semibold))
-        .foregroundStyle(.black)
-        .padding(.horizontal, 14)
-        .frame(height: 34)
-        .background(.white, in: Capsule())
     }
 }
 

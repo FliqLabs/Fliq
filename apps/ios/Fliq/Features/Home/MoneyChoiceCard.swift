@@ -10,12 +10,14 @@ enum MoneyChoice: Identifiable {
 
 enum MoneyWay {
     case bankDeposit, wallet, fliqName
-    case toBank, toPerson, toWallet
+    case bank(VerifiedAccount), person(String), toWallet(String), toBank, saved
 }
 
 struct MoneyChoiceCard: View {
     let choice: MoneyChoice
     let hasName: Bool
+    let api: any FliqAPI
+    let saved: [VerifiedAccount]
     let onClose: () -> Void
     let onPick: (MoneyWay) -> Void
     @State private var pull: CGFloat = 0
@@ -41,13 +43,19 @@ struct MoneyChoiceCard: View {
                 .font(.system(size: 24, weight: .bold))
                 .tracking(-0.4)
                 .padding(.top, 16)
-            Text(choice == .add ? "It lands in your balance as dollars." : "How do you want to send it?")
+            Text(choice == .add ? "It lands in your balance as dollars." : "Paste it. We work out the rest.")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 6)
-            VStack(spacing: 0) { rows }
-                .fliqGlass(RoundedRectangle(cornerRadius: 24))
-                .padding(.top, 24)
+            Group {
+                if choice == .send {
+                    SendBox(api: api, saved: saved, onPick: onPick)
+                } else {
+                    VStack(spacing: 0) { addRows }
+                        .fliqGlass(RoundedRectangle(cornerRadius: 24))
+                }
+            }
+            .padding(.top, 24)
         }
         .padding(16)
         .padding(.bottom, 8)
@@ -64,35 +72,20 @@ struct MoneyChoiceCard: View {
         )
     }
 
-    @ViewBuilder private var rows: some View {
-        switch choice {
-        case .add:
-            SheetRow(title: "Bank transfer", detail: "Pay in naira from any Nigerian bank", grouped: true, action: { onPick(.bankDeposit) }) {
-                NigeriaFlag(size: 36)
-            } trailing: {
-                LogoStack(images: ["Bank-gtbank", "Bank-opay", "Bank-access-bank"])
-            }
+    @ViewBuilder private var addRows: some View {
+        SheetRow(title: "Bank transfer", detail: "Pay in naira from any Nigerian bank", grouped: true, action: { onPick(.bankDeposit) }) {
+            NigeriaFlag(size: 36)
+        } trailing: {
+            LogoStack(images: ["Bank-gtbank", "Bank-opay", "Bank-access-bank"])
+        }
+        SheetDivider()
+        SheetRow(title: "External wallet", detail: "From any wallet or exchange", grouped: true, action: { onPick(.wallet) }) {
+            Icon("wallet.bifold", size: 24)
+        }
+        if hasName {
             SheetDivider()
-            SheetRow(title: "External wallet", detail: "From any wallet or exchange", grouped: true, action: { onPick(.wallet) }) {
-                Icon("wallet.bifold", size: 24)
-            }
-            if hasName {
-                SheetDivider()
-                SheetRow(title: "Your fliq name", detail: "Anyone on fliq can pay you", grouped: true, action: { onPick(.fliqName) }) {
-                    NEARMark(size: 22)
-                }
-            }
-        case .send:
-            SheetRow(title: "To a bank account", detail: "Bank or mobile money, new or saved", grouped: true, action: { onPick(.toBank) }) {
-                Icon("building.columns", size: 24)
-            }
-            SheetDivider()
-            SheetRow(title: "To a fliq user", detail: "Instant, no fee", grouped: true, action: { onPick(.toPerson) }) {
+            SheetRow(title: "Your fliq name", detail: "Anyone on fliq can pay you", grouped: true, action: { onPick(.fliqName) }) {
                 NEARMark(size: 22)
-            }
-            SheetDivider()
-            SheetRow(title: "To a wallet", detail: "Any stablecoin wallet or exchange", grouped: true, action: { onPick(.toWallet) }) {
-                Icon("wallet.bifold", size: 24)
             }
         }
     }

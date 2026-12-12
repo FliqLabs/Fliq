@@ -44,7 +44,7 @@ struct RootView: View {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { open(.send) })
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { open(.send) }, onGetPaid: { sheet = .fliqName })
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,
@@ -176,7 +176,14 @@ struct RootView: View {
                     .ignoresSafeArea()
                     .onTapGesture { closeChoice() }
                     .transition(.opacity)
-                MoneyChoiceCard(choice: choice, hasName: environment.profile.name != nil, onClose: closeChoice, onPick: pick)
+                MoneyChoiceCard(
+                    choice: choice,
+                    hasName: environment.profile.name != nil,
+                    api: environment.api,
+                    saved: environment.accounts.saved + [environment.accounts.own].compactMap { $0 },
+                    onClose: closeChoice,
+                    onPick: pick
+                )
                     .transition(.move(edge: .bottom))
             }
         }
@@ -196,9 +203,11 @@ struct RootView: View {
         case .bankDeposit: startBankDeposit()
         case .wallet: sheet = .fromWallet
         case .fliqName: sheet = .fliqName
+        case .bank(let account): startPayment(to: account)
+        case .person(let account): startPersonPayment(to: account)
+        case .toWallet(let address): startWithdraw(to: address)
         case .toBank: sheet = .addRecipient
-        case .toPerson: startPersonPayment(to: nil)
-        case .toWallet: startWithdraw()
+        case .saved: sheet = .send
         }
     }
 
