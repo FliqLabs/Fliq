@@ -91,11 +91,12 @@ final class PersonPayFlow {
         do {
             isConfirmed = false
             let transfers = transfers, requestCode = requestCode
-            _ = try await signing.signing {
+            let send = {
                 try await transfers.send(amount, to: person.nearAccount, paying: requestCode) { [weak self] in
                     await MainActor.run { self?.paid = amount }
                 }
             }
+            _ = transfers.signsWithDeviceKey ? try await signing.signing(send) : try await send()
             vault?.debit(amount)
             paid = amount
             isConfirmed = true
@@ -108,6 +109,12 @@ final class PersonPayFlow {
         } catch TransferError.stillPending {
             paid = nil
             errorMessage = "Still confirming. Check Activity in a moment before paying again."
+        } catch APIError.refused(let refusal) {
+            paid = nil
+            errorMessage = refusal.error.message
+        } catch APIError.server(_, let detail) {
+            paid = nil
+            errorMessage = "\(detail.message) Nothing moved."
         } catch {
             paid = nil
             if let failure = SignFailure(error) {

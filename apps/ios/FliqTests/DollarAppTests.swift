@@ -91,7 +91,8 @@ final class DollarAppTests: XCTestCase {
     @MainActor
     func testTheFlagIsOffByDefault() {
         XCTAssertNil(AppEnvironment(api: FixtureClient()).dollar)
-        XCTAssertNotNil(AppEnvironment(api: FixtureClient(), dollarAPI: FixtureDollarAPI()).dollar)
+        XCTAssertNil(AppEnvironment(api: FixtureClient(), dollarAPI: FixtureDollarAPI()).dollar, "The API alone keeps today's screens")
+        XCTAssertNotNil(AppEnvironment(api: FixtureClient(), dollarAPI: FixtureDollarAPI(), dollarApp: true).dollar)
     }
 
     @MainActor

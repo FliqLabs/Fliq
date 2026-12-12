@@ -27,7 +27,14 @@ final class AppEnvironment {
     let agents: AgentStore
     let accounts: AccountBook
     let wallets: WalletBook
-    let transfers: any VaultTransfers
+    /// Sends from the NEAR vault, signed with this iPhone's key.
+    let vaultTransfers: any VaultTransfers
+    /// The dollar wallet's API. The server has it only when dollar wallets are on, and only for accounts that have one.
+    let dollarAPI: (any DollarAPI)?
+    /// Where this account's money lives. Read from the server after sign-in and kept, so launch starts on the right one.
+    private(set) var rail: MoneyRail
+    @ObservationIgnored private var railChecked = false
+    @ObservationIgnored private let dollarStamp: @Sendable (DollarApproval) async throws -> String
     let withdrawals: any Withdrawals
     /// Nil when no Cloudinary preset is configured: the photo then stays on this iPhone.
     let photos: (any PhotoUploads)?
@@ -69,7 +76,10 @@ final class AppEnvironment {
         preferences: Preferences = Preferences(),
         biometrics: any Biometrics = DeviceBiometrics(),
         lock: AppLock = AppLock(),
-        dollarAPI: (any DollarAPI)? = nil
+        dollarAPI: (any DollarAPI)? = nil,
+        dollarApp: Bool = false,
+        rail: MoneyRail = .stored(),
+        dollarStamp: @escaping @Sendable (DollarApproval) async throws -> String = { try await PasskeyAuthenticator.stampNow($0) }
     ) {
         self.api = api
         self.isLive = isLive
@@ -88,7 +98,10 @@ final class AppEnvironment {
         // Fixture builds list the sample wallets from spec/fixtures, so the demo has some to show.
         self.wallets = wallets
         wallets.connect(api)
-        self.transfers = transfers
+        vaultTransfers = transfers
+        self.dollarAPI = dollarAPI
+        self.rail = dollarAPI == nil ? .vault : rail
+        self.dollarStamp = dollarStamp
         self.withdrawals = withdrawals
         self.photos = photos
         let demoPaj = FixturePaj()
@@ -102,7 +115,7 @@ final class AppEnvironment {
         agents = AgentStore(api: agentAPI, vault: { profile.name ?? NearNetwork.current.vault })
         self.biometrics = biometrics
         self.lock = lock
-        dollar = dollarAPI.map { DollarModel(api: $0, fliq: api) }
+        dollar = dollarApp ? dollarAPI.map { DollarModel(api: $0, fliq: api) } : nil
         inbox.onAdded = { [weak self] in await self?.refreshVault() }
     }
 
@@ -112,7 +125,7 @@ final class AppEnvironment {
         #endif
         let info = bundle.infoDictionary ?? [:]
         guard let api = liveAPI(info: info) else {
-            return AppEnvironment(api: FixtureClient(bundle: bundle), dollarAPI: dollarApp(info) ? FixtureDollarAPI() : nil)
+            return AppEnvironment(api: FixtureClient(bundle: bundle), dollarAPI: FixtureDollarAPI(), dollarApp: dollarApp(info), rail: .vault)
         }
         let profile = ProfileStore()
         let rpc = (info["FliqNearRPCURL"] as? String).flatMap(URL.init(string:)) ?? URL(string: "https://rpc.testnet.near.org")!
@@ -155,7 +168,8 @@ final class AppEnvironment {
             paj: HTTPPaj(), pajSignIn: pajSignIn(info: info, api: api),
             pajTestRecipient: (info["FliqPajTestRecipient"] as? String).flatMap { $0.isEmpty ? nil : $0 },
             walletTopUp: walletTopUp,
-            dollarAPI: dollarApp(info) ? HTTPDollarAPI(client: api) : nil
+            dollarAPI: HTTPDollarAPI(client: api),
+            dollarApp: dollarApp(info)
         )
         Task {
             await api.sessions.whenEnded {
@@ -205,6 +219,9 @@ final class AppEnvironment {
         vault.forget()
         activity.forget()
         dollar?.forget()
+        rail = .vault
+        railChecked = false
+        MoneyRail.forget()
         UserDefaults.standard.removeObject(forKey: HomeModel.photoKey)
     }
 
@@ -218,8 +235,38 @@ final class AppEnvironment {
 
     /// Reads the balance from the API. On fixtures the vault mirrors this device's own top-ups and payouts.
     func refreshVault() async {
-        guard isLive, let balance = try? await api.vaultBalance() else { return }
-        vault.sync(balance)
+        guard isLive else { return }
+        if !railChecked { await checkRail() }
+        switch rail {
+        case .vault:
+            guard let balance = try? await api.vaultBalance() else { return }
+            vault.sync(balance)
+        case .dollar:
+            guard let balance = try? await dollarAPI?.balance(), let usd = TokenAmount(decimalString: balance.usd) else { return }
+            vault.sync(VaultBalance(account: profile.name ?? "", available: usd, reserved: .zero, total: usd, inSync: true))
+        }
+    }
+
+    /// Sends go from whichever place this account's money lives.
+    var transfers: any VaultTransfers {
+        guard rail == .dollar, let dollarAPI else { return vaultTransfers }
+        return DollarTransfers(api: dollarAPI, stamp: dollarStamp)
+    }
+
+    /// An account with a dollar wallet uses it for everything; any other keeps the NEAR vault. A failed check keeps
+    /// what was known, so a dropped connection never moves anyone.
+    func checkRail() async {
+        guard let dollarAPI else { return }
+        do {
+            _ = try await dollarAPI.wallet()
+            rail = .dollar
+        } catch APIError.unexpected(status: 404), APIError.server(status: 404, _) {
+            rail = .vault
+        } catch {
+            return
+        }
+        railChecked = true
+        rail.store()
     }
 
     /// Loads the account's history. Fixture builds keep Activity to what this device did, as the UI tests expect,

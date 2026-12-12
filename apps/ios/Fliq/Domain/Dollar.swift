@@ -30,7 +30,30 @@ struct DollarSendDraft: Codable, Sendable, Equatable {
     let usd: String
     let feeUsd: String
     let receive: Receive
+    /// Set for a send to a bank account: the cash-out to follow after approval.
+    var cashOutId: String?
     let approval: DollarApproval
+}
+
+/// A dollar cash-out to a bank, as the partner reports it.
+struct MoneyCashOut: Codable, Sendable, Equatable {
+    let cashOutId: String
+    let state: String
+    let fiatReference: String?
+
+    var payoutState: PayoutState {
+        switch state {
+        case "funding": .depositSeen
+        case "with_provider": .withProvider
+        case "paying_out": .payingOut
+        case "settled": .settled
+        case "refunding": .refunding
+        case "refunded": .refunded
+        case "failed": .failed
+        case "expired": .expired
+        default: .created
+        }
+    }
 }
 
 struct DollarSendResult: Codable, Sendable, Equatable {
@@ -48,7 +71,38 @@ enum DollarRecipient: Sendable, Hashable {
     case bank(recipientId: String)
 }
 
+/// The dollar wallet. Its address is never shown as a chain address.
+struct MoneyWallet: Codable, Sendable, Equatable {
+    let address: String
+    let balance: String
+    let canReceive: Bool
+}
+
+/// Who the person is, asked once before the first naira top-up. The partner keeps it encrypted.
+struct TopUpIdentity: Sendable, Equatable {
+    enum Document: String, Sendable, CaseIterable {
+        case bvn, nin
+    }
+
+    var fullName: String
+    var birthDate: Date
+    var document: Document
+    var number: String
+
+    var isComplete: Bool {
+        fullName.split(separator: " ").count >= 2 && number.count == 11 && number.allSatisfy(\.isNumber)
+    }
+}
+
 struct BankTopUp: Codable, Sendable, Equatable {
+    enum State: String, Codable, Sendable {
+        case created
+        case paidIn = "paid_in"
+        case delivered, refunding, refunded, expired, failed
+
+        var isOpen: Bool { self == .created || self == .paidIn || self == .refunding }
+    }
+
     let topupId: String
     let naira: String
     let usd: String
@@ -56,13 +110,24 @@ struct BankTopUp: Codable, Sendable, Equatable {
     let accountNumber: String
     let accountName: String
     let payBy: Date
+    var state: State?
 }
 
 protocol DollarAPI: Sendable {
     func balance() async throws -> DollarBalance
+    /// Throws a 404 when the account has no dollar wallet, so the app stays on the NEAR vault.
+    func wallet() async throws -> MoneyWallet
     func draftSend(to: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult
-    func bankTopUp(naira: Int) async throws -> BankTopUp
+    func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp
+    func topUp(id: String) async throws -> BankTopUp
+    func cashOut(id: String) async throws -> MoneyCashOut
+}
+
+extension DollarAPI {
+    func bankTopUp(naira: Int) async throws -> BankTopUp {
+        try await bankTopUp(naira: naira, identity: nil)
+    }
 }
 
 /// The words the dollar screens use. No chain, token or address ever reaches the person.

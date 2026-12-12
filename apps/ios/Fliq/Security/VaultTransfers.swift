@@ -2,6 +2,7 @@ import Foundation
 
 /// Moves dollars from the user's vault balance to another fliq user's, instantly and without a fee.
 protocol VaultTransfers: Sendable {
+    var signsWithDeviceKey: Bool { get }
     func send(_ amount: TokenAmount, to recipient: String) async throws -> RelayResult?
     /// The same send, telling the caller the moment Face ID has passed, before the chain answers.
     func send(_ amount: TokenAmount, to recipient: String, onSigned: @Sendable () async -> Void) async throws -> RelayResult?
