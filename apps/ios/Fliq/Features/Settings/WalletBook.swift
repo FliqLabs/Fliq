@@ -2,27 +2,21 @@ import Foundation
 import Observation
 
 /// Wallets the user named, kept on the server so every iPhone and the web see them. The Keychain keeps a copy so the
-/// list is there at launch, before the server answers. Wallets sent to from this iPhone but never named are listed
-/// apart: they have no name to show, so they are offered for naming instead of being uploaded.
+/// list is there at launch, before the server answers. A wallet is named only when the app offers it after a send.
 @MainActor
 @Observable
 final class WalletBook {
     private static let key = "wallets.saved"
 
     private(set) var saved: [SavedWallet]
-    private(set) var sentBefore: [SentAddresses.Entry]
 
     private let keychain: Keychain?
-    private let recents: SentAddresses
     @ObservationIgnored private var api: (any FliqAPI)?
 
     /// Pass nil to keep everything in memory, for previews and tests.
-    init(keychain: Keychain? = Keychain(service: "cash.fliq.wallets"), recents: SentAddresses = SentAddresses()) {
+    init(keychain: Keychain? = Keychain(service: "cash.fliq.wallets")) {
         self.keychain = keychain
-        self.recents = recents
         saved = Self.ordered(keychain?.load([SavedWallet].self, for: Self.key) ?? [])
-        sentBefore = []
-        sentBefore = unsaved(recents.entries())
     }
 
     func connect(_ api: any FliqAPI) {
@@ -73,7 +67,6 @@ final class WalletBook {
     /// A send just left: the wallet moves to the top now, as the server will list it.
     func markSent(chain: String, address: String, at date: Date = .now) {
         replace(where: { $0.isSame(chain: chain, address: address) }) { $0.lastSentAt = date }
-        sentBefore = unsaved(recents.entries())
     }
 
     func wallet(chain: String, address: String) -> SavedWallet? {
@@ -110,12 +103,13 @@ final class WalletBook {
 
     private func apply(_ wallets: [SavedWallet]) {
         saved = Self.ordered(wallets)
-        sentBefore = unsaved(recents.entries())
         try? keychain?.save(saved, for: Self.key)
     }
+}
 
-    /// The Recent list on Send to only holds NEAR wallets.
-    private func unsaved(_ entries: [SentAddresses.Entry]) -> [SentAddresses.Entry] {
-        entries.filter { wallet(chain: WalletChain.near.rawValue, address: $0.address) == nil }
+enum WalletSaveError {
+    static func message(_ error: Error) -> String {
+        if case APIError.server(_, let detail) = error { return detail.message }
+        return "Couldn't save the wallet. Check your connection and try again."
     }
 }
