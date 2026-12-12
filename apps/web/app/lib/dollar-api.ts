@@ -57,7 +57,7 @@ const live: DollarApi = {
   findPeople: async (query) =>
     (await fliqApi<{ items: Person[] }>(`people/find?q=${encodeURIComponent(query)}`)).items,
   savedBanks: async () => (await fliqApi<{ items: SavedBank[] }>("recipients?plain=1")).items,
-  draftSend: (to, usd) => fliqApi<SendDraft>("sends", json({ to, usd })),
+  draftSend: (to, usd) => fliqApi<SendDraft>("sends/dollars", json({ to, usd })),
   approveSend: (sendId, stamp) =>
     fliqApi<{ send_id: string; state: SendState }>(
       `sends/${encodeURIComponent(sendId)}/approve`,
