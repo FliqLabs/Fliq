@@ -26,12 +26,12 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
                         header
-                        balance.padding(.top, 48)
+                        balance.padding(.top, 56)
                         actions
-                            .padding(.horizontal, 20)
-                            .padding(.top, 24)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 36)
                         HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid)
-                            .padding(.top, 28)
+                            .padding(.top, 36)
                         Spacer(minLength: 24)
                     }
                     .frame(minHeight: max(0, proxy.size.height - Self.recentPeek))
@@ -121,7 +121,7 @@ struct HomeView: View {
     }
 
     private var balance: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: 10) {
             Button { hidesBalance.toggle() } label: {
                 IconLabel("Vault balance", icon: hidesBalance ? "eye.slash" : "eye")
                     .labelStyle(TrailingIconLabelStyle())
@@ -148,7 +148,7 @@ struct HomeView: View {
                         .foregroundStyle(Theme.textSecondary)
                     Text(hidesBalance ? Self.hiddenAmount : amount)
                         .font(Theme.hero())
-                        .tracking(-1.9)
+                        .tracking(-0.8)
                         .foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                         .minimumScaleFactor(0.5)
@@ -204,21 +204,21 @@ struct HomeView: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, 14)
-            .frame(height: 32)
+            .padding(.horizontal, 16)
+            .frame(height: 36)
             .fliqGlass(Capsule())
-            .padding(.top, 6)
+            .padding(.top, 14)
         } else if model.rateFailed(for: pillCurrency) {
             Text("Rate unavailable")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textTertiary)
-                .frame(height: 32)
-                .padding(.top, 6)
+                .frame(height: 36)
+                .padding(.top, 14)
         } else {
             Capsule()
                 .fill(Theme.surface)
-                .frame(width: 200, height: 32)
-                .padding(.top, 6)
+                .frame(width: 200, height: 36)
+                .padding(.top, 14)
         }
     }
 }
