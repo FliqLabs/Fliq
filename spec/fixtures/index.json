@@ -80,5 +80,8 @@
   "money.send.prepared.json": "MoneySend",
   "dollar.balance.json": "DollarBalance",
   "dollar.send.draft.json": "DollarSendDraft",
-  "dollar.send.sending.json": "DollarSendApproval"
+  "dollar.send.sending.json": "DollarSendApproval",
+  "bank-topup.created.json": "BankTopUp",
+  "people.find.json": "PersonMatchList",
+  "agent.wallet-signer.json": "AgentWalletSigner"
 }

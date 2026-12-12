@@ -10,6 +10,10 @@ import { createHandlers } from "../apps/api/src/handlers.js";
 import { DEFAULT_VELOCITY } from "../apps/api/src/payouts.js";
 import { sandboxAdapters } from "../apps/api/src/sandbox.js";
 import { attestationFrom, createSolanaWallets } from "../apps/api/src/solana-wallet.js";
+import { createSolanaTopUps } from "../apps/api/src/solana-topups.js";
+import { createAgentSigners } from "../apps/api/src/solana-agents.js";
+import type { OnrampRequest } from "../packages/providers/paycrest/onramp.js";
+import { ProviderError } from "../packages/providers/errors.js";
 import { createWebhookHandler } from "../apps/api/src/webhooks.js";
 import { encrypt, keyedHash } from "../packages/db/src/crypto.js";
 import { DEFAULT_ROUTING_CONFIG, NO_SIGNALS } from "../packages/domain/routing.js";
@@ -81,11 +85,23 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
 
   const balances = new Map<string, bigint>();
   const relayed: StampedRequest[] = [];
+  const ownerRelays: StampedRequest[] = [];
+  const created: string[] = [];
+  const opened: string[] = [];
+  const accounts = new Set<string>();
+  let feePayer: string | null = null;
+  let openFails = false;
   let relayFails = false;
   let txStatus = "PENDING";
   const wallets: WalletService = {
-    createWallet: async () => {
-      throw new Error("not used");
+    createWallet: async ({ userId }) => {
+      created.push(userId);
+      const n = created.length;
+      return {
+        subOrganizationId: `org-new-${suffix}-${n}`,
+        walletId: `w-${n}`,
+        address: `new${suffix}${n}`.padEnd(32, "1"),
+      };
     },
     getBalance: async (wallet: Wallet) => balances.get(wallet.address) ?? 0n,
     prepareUsdcTransfer: async ({ from }) => ({
@@ -105,8 +121,73 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       signature: txStatus === "INCLUDED" ? "sig-1" : null,
       error: null,
     }),
-    createAgentSigner: async () => {
+    feePayerAddress: async () => feePayer,
+    usdcAccountReady: async (wallet) => accounts.has(wallet.address),
+    openUsdcAccount: async (wallet) => {
+      if (openFails) throw new Error("rpc down");
+      opened.push(wallet.address);
+      return `open-${opened.length}`;
+    },
+    agentUserBody: (wallet, agentName, publicKey) =>
+      JSON.stringify({
+        type: "ACTIVITY_TYPE_CREATE_USERS_V4",
+        organizationId: wallet.subOrganizationId,
+        agentName,
+        publicKey,
+      }),
+    agentPolicyBody: (wallet, agentUserId, capUnits) =>
+      JSON.stringify({
+        type: "ACTIVITY_TYPE_CREATE_POLICY_V3",
+        organizationId: wallet.subOrganizationId,
+        agentUserId,
+        capUnits: capUnits.toString(),
+      }),
+    revokeAgentBody: (wallet, agentUserId) =>
+      JSON.stringify({
+        type: "ACTIVITY_TYPE_DELETE_USERS",
+        organizationId: wallet.subOrganizationId,
+        agentUserId,
+      }),
+    relayOwnerActivity: async (_wallet, stamped) => {
+      ownerRelays.push(stamped);
+      const type = (JSON.parse(stamped.body) as { type: string }).type;
+      if (type === "ACTIVITY_TYPE_CREATE_USERS_V4") return { type, userId: "tk-agent-user" };
+      if (type === "ACTIVITY_TYPE_CREATE_POLICY_V3") return { type, policyId: "tk-policy" };
+      return { type: "ACTIVITY_TYPE_DELETE_USERS", userIds: ["tk-agent-user"] };
+    },
+    agentSend: async () => {
       throw new Error("not used");
+    },
+    treasurySend: async () => {
+      throw new Error("not used");
+    },
+  };
+
+  const onrampOrders: OnrampRequest[] = [];
+  let onrampRefuses = false;
+  const onramp = {
+    createOrder: async (request: OnrampRequest) => {
+      if (onrampRefuses)
+        throw new ProviderError(
+          "paycrest",
+          "createOrder",
+          "rejected",
+          "refund account name does not match",
+          400,
+        );
+      onrampOrders.push(request);
+      return {
+        providerOrderId: `onramp-${suffix}-${onrampOrders.length}`,
+        rate: "1376.32",
+        usdUnits: 10n * DOLLAR,
+        pay: {
+          bankName: "GTBank",
+          accountNumber: "0123456789",
+          accountName: "PAYCREST",
+          nairaMinor: request.nairaMinor,
+          validUntil: new Date(START.getTime() + 30 * 60_000),
+        },
+      };
     },
   };
 
@@ -155,18 +236,20 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     payouts: { config, adapters: [adapter], velocity: DEFAULT_VELOCITY, now },
     now,
   };
-  const solana = createSolanaWallets({ config, wallets, cashOut: paycrest, now });
+  const solana = createSolanaWallets({ config, wallets, unit, cashOut: paycrest, now });
+  const solanaTopUps = createSolanaTopUps({ config, onramp, now });
+  const agentSigners = createAgentSigners({ config, wallets });
   const app = buildApp({
     config,
     unit,
-    handlers: createHandlers({ ...base, solana }),
+    handlers: createHandlers({ ...base, solana, solanaTopUps, agentSigners }),
     webhooks: createWebhookHandler({ unit, adapters: [paycrest], dataKey: config.dataKey }),
   });
   const appWithoutFlag = buildApp({ config, unit, handlers: createHandlers(base) });
 
   const userIds: string[] = [];
 
-  async function holder(label: string, dollars: bigint) {
+  async function signedUp(label: string) {
     await app.inject({
       method: "POST",
       url: "/v1/auth/email-links",
@@ -178,6 +261,11 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     ).json();
     const userId = session.user.user_id as string;
     userIds.push(userId);
+    return { access: session.access_token as string, userId };
+  }
+
+  async function holder(label: string, dollars: bigint) {
+    const { access, userId } = await signedUp(label);
     const address = `${label}${suffix}`.padEnd(32, "1");
     const name = `${label}${suffix}`;
     await unit(async (tx) => {
@@ -205,8 +293,9 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       });
     });
     balances.set(address, dollars * DOLLAR);
+    accounts.add(address);
     return {
-      access: session.access_token as string,
+      access,
       userId,
       name,
       address,
@@ -256,6 +345,11 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   afterAll(async () => {
     await unit(async (tx) => {
       await tx.solanaSend.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.solanaTopUp.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.kycProfile.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.agentSolanaSigner.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.agent.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.solanaWalletClaim.deleteMany({ where: { userId: { in: userIds } } });
       await tx.solanaCashOut.deleteMany({ where: { userId: { in: userIds } } });
       await tx.solanaWallet.deleteMany({ where: { userId: { in: userIds } } });
     });
@@ -278,7 +372,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     const user = await holder("bal", 50n);
     const reply = await call(user.access, "GET", "/balance");
     expect(reply.statusCode).toBe(200);
-    expect(reply.json()).toEqual({ usd: "50.00", on_the_way_usd: "0.00", home: null });
+    expect(reply.json()).toMatchObject({ usd: "50.00", on_the_way_usd: "0.00", home: { currency: "NGN" } });
+    expect(Number(reply.json().home.rate)).toBeGreaterThan(0);
   });
 
   it("drafts a send to a person that only that user's passkey can approve, then relays only what it drafted", async () => {
@@ -445,5 +540,296 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     } finally {
       paycrest.createOrder = original;
     }
+  });
+
+  it("keeps a Turnkey wallet whose signup failed and gives it to the same user on retry", async () => {
+    const { userId } = await signedUp("orphan");
+    const credential = {
+      id: `cred-orphan-${suffix}`,
+      response: {
+        attestationObject: "o",
+        clientDataJSON: Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: "Y2g" })).toString(
+          "base64url",
+        ),
+      },
+    };
+    const before = created.length;
+    await expect(
+      unit(async (tx) => {
+        await solana.provision(tx, userId, credential);
+        throw new Error("the signup's database step fails");
+      }),
+    ).rejects.toThrow(/database step/);
+    expect(await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }))).toBeNull();
+    const claim = await unit((tx) => tx.solanaWalletClaim.findFirstOrThrow({ where: { userId } }));
+    expect(claim.attachedAt).toBeNull();
+
+    const wallet = await unit((tx) => solana.provision(tx, userId, credential));
+    expect(created.length, "Turnkey is asked once").toBe(before + 1);
+    expect(wallet.address).toBe(claim.address);
+    expect(
+      (await unit((tx) => tx.solanaWalletClaim.findUniqueOrThrow({ where: { id: claim.id } }))).attachedAt,
+    ).not.toBeNull();
+  });
+
+  it("opens each new wallet's USDC account through the fee payer, and marks it once it exists", async () => {
+    const { userId } = await signedUp("sweep");
+    const address = `sweep${suffix}`.padEnd(32, "1");
+    await unit((tx) =>
+      tx.solanaWallet.create({
+        data: {
+          id: `sow_sweep${suffix}`,
+          userId,
+          subOrganizationId: `org-sweep-${suffix}`,
+          walletId: "w",
+          address,
+        },
+      }),
+    );
+    expect((await solana.sweep(unit)).opened, "Without a fee payer nothing is sent").toBe(0);
+
+    feePayer = "Payer11111111111111111111111111";
+    try {
+      openFails = true;
+      await solana.openAccount(unit, userId);
+      openFails = false;
+      expect(opened).not.toContain(address);
+      await solana.sweep(unit);
+      expect(opened, "A failed try waits before the next").not.toContain(address);
+
+      await unit((tx) => tx.solanaWallet.update({ where: { userId }, data: { usdcAccountTried: null } }));
+      await solana.sweep(unit);
+      expect(opened.filter((item) => item === address)).toHaveLength(1);
+      const sent = await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId } }));
+      expect(sent).toMatchObject({ usdcAccountReady: false, usdcAccountTx: `open-${opened.length}` });
+
+      accounts.add(address);
+      await solana.sweep(unit);
+      expect(
+        (await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId } }))).usdcAccountReady,
+      ).toBe(true);
+    } finally {
+      feePayer = null;
+      openFails = false;
+    }
+  });
+
+  it("tops up from a bank: KYC once, refund to the user's own account, capped at 50,000 naira", async () => {
+    const user = await holder("topup", 0n);
+    const noKyc = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+    expect(noKyc.json().error.code).toBe("kyc_required");
+
+    const kyc = { full_name: "Tobi Adebayo", birth_date: "1990-01-01", bvn: "12345678901" };
+    const noRefund = await call(user.access, "POST", "/topups/bank", { naira: "13763.20", kyc });
+    expect(noRefund.json().error.code).toBe("refund_account_required");
+
+    await savedBank(user.userId);
+    const over = await call(user.access, "POST", "/topups/bank", { naira: "50000.01" });
+    expect(over.statusCode).toBe(400);
+
+    const reply = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+    expect(reply.statusCode, "KYC given once is kept").toBe(201);
+    const topUp = reply.json();
+    expect(topUp).toMatchObject({
+      naira: "13763.20",
+      usd: "10.00",
+      bank_name: "GTBank",
+      account_number: "0123456789",
+      account_name: "PAYCREST",
+    });
+    expect(onrampOrders.at(-1)).toMatchObject({
+      reference: topUp.topup_id,
+      nairaMinor: 1_376_320n,
+      solanaAddress: user.address,
+      refundAccount: { institutionCode: "GTBINGLA", accountNumber: "0123456789", accountName: "Tobi A." },
+      kyc: {
+        fullName: "Tobi Adebayo",
+        birthDate: "1990-01-01",
+        idDocument: { type: "BVN", number: "12345678901" },
+      },
+    });
+    const stored = await unit((tx) => tx.kycProfile.findUniqueOrThrow({ where: { userId: user.userId } }));
+    expect(Buffer.from(stored.idNumberCipher).toString("utf8")).not.toContain("12345678901");
+
+    const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+    expect(
+      (await webhook(orderId, "payment_order.deposited", { status: "deposit_received" })).json().outcome,
+    ).toBe("advanced");
+    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("10.00");
+    const activity = (await call(user.access, "GET", "/activity")).json().items;
+    expect(activity).toContainEqual(
+      expect.objectContaining({
+        kind: "deposit",
+        status: "pending",
+        usd: "10.00",
+        local: { amount: "13763.20", currency: "NGN" },
+      }),
+    );
+
+    expect((await webhook(orderId, "payment_order.settled", { status: "paid" })).json().outcome).toBe(
+      "advanced",
+    );
+    expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("delivered");
+    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("0.00");
+
+    onrampRefuses = true;
+    try {
+      const refused = await call(user.access, "POST", "/topups/bank", { naira: "1000" });
+      expect(refused.statusCode).toBe(422);
+      expect(refused.json().error.code).toBe("provider_rejected");
+    } finally {
+      onrampRefuses = false;
+    }
+  });
+
+  it("refuses a top-up into a wallet that cannot receive yet", async () => {
+    const user = await holder("noacct", 0n);
+    await savedBank(user.userId);
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { userId: user.userId }, data: { usdcAccountReady: false } }),
+    );
+    const reply = await call(user.access, "POST", "/topups/bank", {
+      naira: "1000",
+      kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", nin: "12345678901" },
+    });
+    expect(reply.json().error.code).toBe("cannot_receive_yet");
+  });
+
+  it("finds fliq people by name, and by email only in full and without showing it", async () => {
+    const searcher = await holder("finder", 0n);
+    const target = await holder("findme", 0n);
+    const byHandle = (await call(searcher.access, "GET", `/people/find?q=@${target.name}`)).json();
+    expect(byHandle.items).toEqual([{ handle: target.name, display_name: "findme", photo_url: null }]);
+
+    const email = `sol+findme-${suffix}@example.test`;
+    expect(
+      (await call(searcher.access, "GET", `/people/find?q=${encodeURIComponent(email)}`)).json().items,
+    ).toHaveLength(1);
+    const partial = email.slice(0, -3);
+    expect(
+      (await call(searcher.access, "GET", `/people/find?q=${encodeURIComponent(partial)}`)).json().items,
+    ).toEqual([]);
+    expect(JSON.stringify(byHandle)).not.toContain("@example.test");
+    expect((await call(searcher.access, "GET", "/people/find?q=a")).statusCode).toBe(400);
+  });
+
+  it("limits people searches", async () => {
+    const searcher = await holder("flood", 0n);
+    let last = 0;
+    for (let i = 0; i < 31; i += 1)
+      last = (await call(searcher.access, "GET", "/people/find?q=zz")).statusCode;
+    expect(last).toBe(429);
+  });
+
+  it("lists sends both ways in activity, in plain words", async () => {
+    const payer = await holder("actpay", 50n);
+    const payee = await holder("actget", 0n);
+    const draft = (
+      await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "7" })
+    ).json();
+    const unapproved = (await call(payer.access, "GET", "/activity")).json().items;
+    expect(
+      unapproved.some((entry: { ref_id: string }) => entry.ref_id === draft.send_id),
+      "A draft is not money",
+    ).toBe(false);
+    await call(payer.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "s" });
+    expect((await call(payer.access, "GET", "/activity")).json().items).toContainEqual(
+      expect.objectContaining({
+        kind: "transfer_out",
+        status: "pending",
+        usd: "7.00",
+        party: expect.objectContaining({ name: "actget" }),
+      }),
+    );
+    expect((await call(payee.access, "GET", "/activity")).json().items).toContainEqual(
+      expect.objectContaining({
+        kind: "transfer_in",
+        usd: "7.00",
+        party: expect.objectContaining({ name: "actpay" }),
+      }),
+    );
+  });
+
+  it("gives saved recipients a bank name and currency for the web", async () => {
+    const user = await holder("plain", 0n);
+    await savedBank(user.userId);
+    const items = (await call(user.access, "GET", "/recipients?plain=1")).json().items;
+    expect(items[0]).toMatchObject({ account_last4: "6789", currency: "NGN" });
+    expect(typeof items[0].bank_name).toBe("string");
+  });
+
+  it("makes an agent a capped wallet signer with two passkey approvals, and revokes it with a third", async () => {
+    const owner = await holder("agentowner", 10n);
+    const agentId = `bot-${suffix}.${config.nearRootAccount}`;
+    await unit((tx) =>
+      tx.agent.create({
+        data: {
+          id: agentId,
+          userId: owner.userId,
+          owner: `${owner.name}.${config.nearRootAccount}`,
+          name: "Bot",
+          publicKey: "ed25519:5FjQ8mT3vXk2NcR7yLpW9sBdH4uZaE6gKoJt1qMi9kQ",
+          capCurrency: "USD",
+          dailyCapMinor: 10_000n,
+          perPayoutCapMinor: 2_500n,
+          currencies: ["NGN"],
+          savedAccountsOnly: true,
+          expiresAt: new Date(START.getTime() + 86_400_000),
+        },
+      }),
+    );
+    const bad = await call(owner.access, "POST", `/agents/${agentId}/wallet-signer`, {
+      per_payment_usd: "0",
+    });
+    expect(bad.statusCode).toBe(400);
+
+    const started = (
+      await call(owner.access, "POST", `/agents/${agentId}/wallet-signer`, { per_payment_usd: "25" })
+    ).json();
+    expect(started).toMatchObject({
+      agent_id: agentId,
+      state: "user_pending",
+      approval: { rp_id: config.rpId },
+    });
+    expect(JSON.parse(started.approval.body)).toMatchObject({
+      type: "ACTIVITY_TYPE_CREATE_USERS_V4",
+      organizationId: owner.subOrg,
+    });
+    expect(await unit((tx) => agentSigners.keyFor(tx, agentId)), "No key before it is active").toBeNull();
+
+    const user = (
+      await call(owner.access, "POST", `/agents/${agentId}/wallet-signer/approve`, { stamp: "p1" })
+    ).json();
+    expect(user.state).toBe("policy_pending");
+    expect(JSON.parse(user.approval.body)).toMatchObject({
+      agentUserId: "tk-agent-user",
+      capUnits: "25000000",
+    });
+
+    const active = (
+      await call(owner.access, "POST", `/agents/${agentId}/wallet-signer/approve`, { stamp: "p2" })
+    ).json();
+    expect(active).toEqual({ agent_id: agentId, state: "active", approval: null });
+    expect(ownerRelays.slice(-2).map((entry) => entry.stamp)).toEqual([
+      { header: "X-Stamp-WebAuthn", value: "p1" },
+      { header: "X-Stamp-WebAuthn", value: "p2" },
+    ]);
+    const key = await unit((tx) => agentSigners.keyFor(tx, agentId));
+    expect(key?.capUnits).toBe(25n * DOLLAR);
+
+    const revoking = (await call(owner.access, "POST", `/agents/${agentId}/wallet-signer/revoke`)).json();
+    expect(revoking.state).toBe("revoke_pending");
+    expect(JSON.parse(revoking.approval.body).type).toBe("ACTIVITY_TYPE_DELETE_USERS");
+    const revoked = (
+      await call(owner.access, "POST", `/agents/${agentId}/wallet-signer/approve`, { stamp: "p3" })
+    ).json();
+    expect(revoked.state).toBe("revoked");
+    expect(await unit((tx) => agentSigners.keyFor(tx, agentId))).toBeNull();
+
+    const stranger = await holder("agentstranger", 0n);
+    expect(
+      (await call(stranger.access, "POST", `/agents/${agentId}/wallet-signer`, { per_payment_usd: "5" }))
+        .statusCode,
+    ).toBe(404);
   });
 });

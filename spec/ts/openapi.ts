@@ -294,6 +294,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/topups/bank": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add dollars by paying naira from a bank
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set. Opens a Paycrest on-ramp order that turns naira into USDC on Solana, paid into the user's wallet. Pay the exact naira to the account returned before pay_by. Up to 50,000 naira. The first top-up needs kyc; later ones reuse it. Failed naira is refunded to refund_recipient_id, or to the user's own saved account.
+         */
+        post: operations["createBankTopUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/topups/{topUpId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Where a bank top-up is */
+        get: operations["getBankTopUp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/money/wallet": {
         parameters: {
             query?: never;
@@ -784,6 +821,72 @@ export interface paths {
         patch: operations["updateAgentLimits"];
         trace?: never;
     };
+    "/agents/{agentId}/wallet-signer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's NEAR account */
+                agentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Let an agent send dollars from the wallet, up to a cap per payment
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on. Makes the agent a Turnkey user whose only power is USDC transfers from this wallet up to per_payment_usd. Two passkey approvals follow: approval.body is the next request to stamp. Calling again returns the signer as it stands.
+         */
+        post: operations["startAgentWalletSigner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/wallet-signer/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's NEAR account */
+                agentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve the signer's pending step with the passkey's stamp */
+        post: operations["approveAgentWalletSigner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/agents/{agentId}/wallet-signer/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's NEAR account */
+                agentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take away the agent's power to send dollars
+         * @description Deleting the agent's Turnkey user also needs the passkey; approve it like any other step.
+         */
+        post: operations["revokeAgentWalletSigner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agent": {
         parameters: {
             query?: never;
@@ -1136,6 +1239,26 @@ export interface paths {
         };
         /** The getting-started steps on Home and which are done */
         get: operations["getSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/people/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find fliq people to send dollars to
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on. Matches the start of a fliq name or part of a display name. An email matches only in full and is never returned. 30 searches a minute.
+         */
+        get: operations["findPeople"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1833,14 +1956,61 @@ export interface components {
         DollarBalance: {
             /** @description Dollars free to spend, as a decimal string */
             usd: string;
-            /** @description Dollars on their way in. Always "0.00" until bank top-ups exist. */
+            /** @description Dollars on their way in from bank top-ups whose naira has arrived */
             on_the_way_usd: string;
-            /** @description The user's home currency and its rate. Always null for now. */
+            /** @description The user's home currency and its rate, or null when there is none or no rate */
             home: {
                 /** @enum {string} */
                 currency: "NGN" | "KES";
                 rate: string;
             } | null;
+        };
+        BankTopUpRequest: {
+            /** @description Naira to pay in, as a decimal string, at most "50000.00" */
+            naira: string;
+            /** @description A saved account in the user's own name for refunds. Defaults to the user's own account. */
+            refund_recipient_id?: string;
+            /** @description Needed on the first top-up only. Kept encrypted for later ones. */
+            kyc?: {
+                full_name: string;
+                /** Format: date */
+                birth_date: string;
+                bvn?: string;
+                nin?: string;
+            };
+        };
+        BankTopUp: {
+            topup_id: string;
+            /** @description The exact naira to pay */
+            naira: string;
+            /** @description Dollars that arrive in the wallet */
+            usd: string;
+            bank_name: string;
+            account_number: string;
+            account_name: string;
+            /** Format: date-time */
+            pay_by: string;
+            /** @enum {string} */
+            state?: "created" | "paid_in" | "delivered" | "refunding" | "refunded" | "expired" | "failed";
+        };
+        PersonMatch: {
+            /** @description The fliq name, without the account suffix */
+            handle: string;
+            display_name: string | null;
+            photo_url: string | null;
+        };
+        PersonMatchList: {
+            items: components["schemas"]["PersonMatch"][];
+        };
+        AgentWalletSignerRequest: {
+            /** @description The most the agent may send in one payment, in dollars */
+            per_payment_usd: string;
+        };
+        AgentWalletSigner: {
+            agent_id: string;
+            /** @enum {string} */
+            state: "user_pending" | "policy_pending" | "active" | "revoke_pending" | "revoked";
+            approval: components["schemas"]["DollarSendApprovalRequest"] | null;
         };
         DollarSendRequest: {
             to: {
@@ -2950,6 +3120,13 @@ export interface components {
             own?: boolean;
             /** @description Where cash-outs go */
             default?: boolean;
+            /** @description The bank's name, the same as bank.name */
+            bank_name?: string;
+            /**
+             * @description The currency the account is paid in
+             * @enum {string}
+             */
+            currency?: "NGN" | "KES" | "GHS" | "IDR" | "PHP";
         };
         RecipientList: {
             items: components["schemas"]["Recipient"][];
@@ -3601,7 +3778,10 @@ export interface operations {
     };
     listRecipients: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Accepted for the web client. Every recipient already carries bank_name and currency. */
+                plain?: "1";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3845,6 +4025,57 @@ export interface operations {
             };
             404: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    createBankTopUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BankTopUpRequest"];
+            };
+        };
+        responses: {
+            /** @description The account to pay and how much */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankTopUp"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getBankTopUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topUpId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The top-up */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BankTopUp"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     getMoneyWallet: {
@@ -4512,6 +4743,91 @@ export interface operations {
             404: components["responses"]["Error"];
         };
     };
+    startAgentWalletSigner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's NEAR account */
+                agentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWalletSignerRequest"];
+            };
+        };
+        responses: {
+            /** @description The signer and the next step to approve */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWalletSigner"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    approveAgentWalletSigner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's NEAR account */
+                agentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoneySendStamp"];
+            };
+        };
+        responses: {
+            /** @description The signer after the step */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWalletSigner"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+        };
+    };
+    revokeAgentWalletSigner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The agent's NEAR account */
+                agentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signer, revoked or waiting for the passkey */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWalletSigner"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
     getAgentSelf: {
         parameters: {
             query?: never;
@@ -5065,6 +5381,31 @@ export interface operations {
                     "application/json": components["schemas"]["Setup"];
                 };
             };
+        };
+    };
+    findPeople: {
+        parameters: {
+            query: {
+                /** @description A fliq name (with or without @), a display name, or a full email */
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 10 people */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonMatchList"];
+                };
+            };
+            400: components["responses"]["Error"];
+            429: components["responses"]["Error"];
         };
     };
     listRecentPeople: {

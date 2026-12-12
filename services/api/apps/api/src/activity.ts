@@ -7,6 +7,7 @@ import { formatUnits, units } from "./deposits.js";
 import { invalidRequest } from "./errors.js";
 import { institutionName } from "./institutions.js";
 import { developerIdFor } from "./quotes.js";
+import { solanaActivity } from "./solana-activity.js";
 
 export type ActivityFilter = "all" | "mine" | "agents";
 
@@ -387,6 +388,7 @@ export async function listActivity(
     filter === "agents" ? [] : deposits(tx, userId, before, take),
     filter === "agents" ? [] : transfers(tx, userId, before, take),
     filter === "mine" ? [] : refusals(tx, userId, before, take),
+    filter === "agents" ? [] : solanaActivity(tx, config, userId, before, take),
   ]);
   const merged = sources
     .flat()

@@ -1,6 +1,15 @@
 import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { SOL_SEND_TYPE, TurnkeyError, apiStamp, createTurnkeyClient, type StampedRequest } from "./turnkey";
+import {
+  SOL_SEND_TYPE,
+  TurnkeyError,
+  agentUserBody,
+  apiStamp,
+  createTurnkeyClient,
+  generateAgentKey,
+  revokeAgentBody,
+  type StampedRequest,
+} from "./turnkey";
 
 const ecdh = crypto.createECDH("prime256v1");
 ecdh.generateKeys();
@@ -226,5 +235,84 @@ describe("Turnkey client", () => {
     });
     expect(JSON.parse(calls[0]!.body)).toEqual({ organizationId: SUB_ORG, sendTransactionStatusId: "st-1" });
     expect(calls[0]!.url).toBe("https://api.turnkey.com/public/v1/query/get_send_transaction_status");
+  });
+});
+
+describe("agent signers on the owner's wallet", () => {
+  const passkey = (body: string): StampedRequest => ({
+    body,
+    stamp: { header: "X-Stamp-WebAuthn", value: "pk" },
+  });
+
+  it("relays the owner-stamped agent user to create_users and reads the new user id", async () => {
+    const agent = generateAgentKey();
+    const body = agentUserBody({
+      subOrganizationId: SUB_ORG,
+      agentName: "Ledger bot",
+      publicKey: agent.publicKey,
+      timestampMs: NOW,
+    });
+    const { calls, doFetch } = fakeFetch(() => ({
+      json: {
+        activity: {
+          id: "a1",
+          status: "ACTIVITY_STATUS_COMPLETED",
+          result: { createUsersResult: { userIds: ["u-agent"] } },
+        },
+      },
+    }));
+    expect(await client(doFetch).relayOwnerActivity(passkey(body), SUB_ORG)).toEqual({
+      type: "ACTIVITY_TYPE_CREATE_USERS_V4",
+      userId: "u-agent",
+    });
+    expect(calls[0]?.url).toBe("https://api.turnkey.com/public/v1/submit/create_users");
+    expect(calls[0]?.headers["X-Stamp-WebAuthn"]).toBe("pk");
+    expect(calls[0]?.body).toBe(body);
+    expect(JSON.parse(body).parameters.users[0].apiKeys[0]).toEqual({
+      apiKeyName: "Ledger bot",
+      publicKey: agent.publicKey,
+      curveType: "API_KEY_CURVE_P256",
+    });
+  });
+
+  it("relays nothing for another organisation, another activity type, or without a passkey stamp", async () => {
+    const { calls, doFetch } = fakeFetch(() => ({ json: {} }));
+    const revoke = revokeAgentBody({ subOrganizationId: SUB_ORG, agentUserId: "u", timestampMs: NOW });
+    await expect(client(doFetch).relayOwnerActivity(passkey(revoke), "someone-else")).rejects.toThrow(
+      TurnkeyError,
+    );
+    const other = JSON.stringify({ type: "ACTIVITY_TYPE_DELETE_SUB_ORGANIZATION", organizationId: SUB_ORG });
+    await expect(client(doFetch).relayOwnerActivity(passkey(other), SUB_ORG)).rejects.toThrow(
+      /cannot be relayed/,
+    );
+    await expect(
+      client(doFetch).relayOwnerActivity(
+        { body: revoke, stamp: { header: "X-Stamp-WebAuthn", value: "" } },
+        SUB_ORG,
+      ),
+    ).rejects.toThrow(/passkey/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("stamps an agent's send with the agent's own key, never fliq's", async () => {
+    const agent = generateAgentKey();
+    const body = JSON.stringify({
+      type: SOL_SEND_TYPE,
+      organizationId: SUB_ORG,
+      parameters: { sponsor: true },
+    });
+    const { calls, doFetch } = fakeFetch(() => ({
+      json: {
+        activity: {
+          id: "a2",
+          status: "ACTIVITY_STATUS_COMPLETED",
+          result: { solSendTransactionResultV2: { sendTransactionStatusId: "st-1" } },
+        },
+      },
+    }));
+    expect(await client(doFetch).agentSolSend(body, agent)).toEqual({ sendTransactionStatusId: "st-1" });
+    const stamp = JSON.parse(Buffer.from(calls[0]!.headers["X-Stamp"] as string, "base64url").toString());
+    expect(stamp.publicKey).toBe(agent.publicKey);
+    expect(verifies(body, calls[0]!.headers["X-Stamp"] as string)).toBe(true);
   });
 });
