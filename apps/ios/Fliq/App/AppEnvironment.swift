@@ -41,6 +41,8 @@ final class AppEnvironment {
     let preferences: Preferences
     let biometrics: any Biometrics
     let lock: AppLock
+    /// Set only when `FliqDollarApp` is YES: the dollar app replaces Home, Transfer and Activity.
+    let dollar: DollarModel?
 
     init(
         api: any FliqAPI,
@@ -66,7 +68,8 @@ final class AppEnvironment {
         walletTopUp: any WalletTopUp = FixtureWalletTopUp(),
         preferences: Preferences = Preferences(),
         biometrics: any Biometrics = DeviceBiometrics(),
-        lock: AppLock = AppLock()
+        lock: AppLock = AppLock(),
+        dollarAPI: (any DollarAPI)? = nil
     ) {
         self.api = api
         self.isLive = isLive
@@ -99,6 +102,7 @@ final class AppEnvironment {
         agents = AgentStore(api: agentAPI, vault: { profile.name ?? NearNetwork.current.vault })
         self.biometrics = biometrics
         self.lock = lock
+        dollar = dollarAPI.map { DollarModel(api: $0, fliq: api) }
         inbox.onAdded = { [weak self] in await self?.refreshVault() }
     }
 
@@ -107,7 +111,9 @@ final class AppEnvironment {
         if let testing = uiTesting(bundle: bundle) { return testing }
         #endif
         let info = bundle.infoDictionary ?? [:]
-        guard let api = liveAPI(info: info) else { return AppEnvironment(api: FixtureClient(bundle: bundle)) }
+        guard let api = liveAPI(info: info) else {
+            return AppEnvironment(api: FixtureClient(bundle: bundle), dollarAPI: dollarApp(info) ? FixtureDollarAPI() : nil)
+        }
         let profile = ProfileStore()
         let rpc = (info["FliqNearRPCURL"] as? String).flatMap(URL.init(string:)) ?? URL(string: "https://rpc.testnet.near.org")!
         let keys = KeychainDeviceKeys()
@@ -148,7 +154,8 @@ final class AppEnvironment {
             transfers: transfers, withdrawals: withdrawals, photos: cloudinary(info: info),
             paj: HTTPPaj(), pajSignIn: pajSignIn(info: info, api: api),
             pajTestRecipient: (info["FliqPajTestRecipient"] as? String).flatMap { $0.isEmpty ? nil : $0 },
-            walletTopUp: walletTopUp
+            walletTopUp: walletTopUp,
+            dollarAPI: dollarApp(info) ? HTTPDollarAPI(client: api) : nil
         )
         Task {
             await api.sessions.whenEnded {
@@ -179,6 +186,10 @@ final class AppEnvironment {
         return CloudinaryUploads(cloud: cloud, preset: preset)
     }
 
+    private static func dollarApp(_ info: [String: Any]) -> Bool {
+        (info["FliqDollarApp"] as? String)?.uppercased() == "YES"
+    }
+
     private static func liveAPI(info: [String: Any]) -> HTTPClient? {
         guard
             info["FliqDataSource"] as? String == "api",
@@ -193,6 +204,7 @@ final class AppEnvironment {
         profile.signOut()
         vault.forget()
         activity.forget()
+        dollar?.forget()
         UserDefaults.standard.removeObject(forKey: HomeModel.photoKey)
     }
 

@@ -99,6 +99,10 @@ final class PasskeyAuthenticator: NSObject {
         return false
     }
 
+    func authorize(_ request: ASAuthorizationRequest) async throws -> ASAuthorization {
+        try await perform(request)
+    }
+
     private func perform(_ request: ASAuthorizationRequest, options: ASAuthorizationController.RequestOptions = []) async throws -> ASAuthorization {
         var tries = 0
         while true {

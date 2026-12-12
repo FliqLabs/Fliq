@@ -27,6 +27,14 @@ struct RootView: View {
     @State private var showsRecipients = false
 
     var body: some View {
+        if let dollar = environment.dollar {
+            DollarRootView(model: dollar)
+        } else {
+            tabs
+        }
+    }
+
+    @ViewBuilder private var tabs: some View {
         @Bindable var router = environment.router
 
         TabView(selection: tabSelection) {

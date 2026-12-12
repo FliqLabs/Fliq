@@ -42,6 +42,7 @@ targets:
         FliqAPIBaseURL: $(FLIQ_API_BASE_URL)
         FliqAPIKey: $(FLIQ_API_KEY)
         FliqDataSource: $(FLIQ_DATA_SOURCE)
+        FliqDollarApp: $(FLIQ_DOLLAR_APP)
         FliqNameSuffix: $(FLIQ_NAME_SUFFIX)
         FliqNearRPCURL: $(FLIQ_NEAR_RPC_URL)
         FliqNearNetwork: $(FLIQ_NEAR_NETWORK)

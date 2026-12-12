@@ -3,6 +3,8 @@
 FLIQ_BUNDLE_ID = cash.fliq.app
 FLIQ_DISPLAY_NAME = fliq
 FLIQ_DATA_SOURCE = api
+// The dollar app (ADR 0002): one dollar balance on the Solana wallet API. NO keeps the current app.
+FLIQ_DOLLAR_APP = NO
 FLIQ_API_BASE_URL = https:/$()/api-production-54e10.up.railway.app/v1
 FLIQ_API_KEY =
 FLIQ_NEAR_RPC_URL = https:/$()/rpc.testnet.near.org
