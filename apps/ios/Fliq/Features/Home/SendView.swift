@@ -54,20 +54,20 @@ struct SendView: View {
     @ViewBuilder private var lists: some View {
         header("Bank accounts") {
             Button("Manage", action: onManage)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 14)
-                .frame(height: 34)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
                 .fliqGlass(Capsule(), interactive: true)
                 .accessibilityIdentifier("send.manage")
         }
         if let own { bankRow(own, detail: "Your account") }
         ForEach(saved, id: \.self) { bankRow($0, detail: nil) }
         row(title: "New bank account", isLast: true, action: { onPick(.toBank) }) {
-            Icon("plus", size: 22)
+            Icon("plus", size: 16)
         } detail: {
             HStack(spacing: 8) {
-                LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"], size: 20)
+                LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"], size: 16)
                 Text("Any Nigerian bank")
             }
         }
@@ -75,24 +75,24 @@ struct SendView: View {
         header("Wallet addresses")
         ForEach(wallets) { wallet in
             row(title: wallet.label, isLast: false, action: { onWallet(wallet) }) {
-                Icon("wallet.bifold", size: 22)
-                    .overlay(alignment: .bottomTrailing) { ChainBadge(chain: wallet.network, size: 20).offset(x: 14, y: 14) }
+                Icon("wallet.bifold", size: 17)
+                    .overlay(alignment: .bottomTrailing) { ChainBadge(chain: wallet.network, size: 15).offset(x: 11, y: 11) }
             } detail: {
                 Text(wallet.shortAddress)
             }
         }
         row(title: "New wallet", isLast: true, action: { draft = WalletDraft() }) {
-            Icon("plus", size: 22)
+            Icon("plus", size: 16)
         } detail: {
             HStack(spacing: 8) {
-                LogoStack(images: WalletChain.allCases.map(\.image), size: 20)
+                LogoStack(images: WalletChain.allCases.map(\.image), size: 16)
                 Text("\(WalletChain.allCases.count) networks")
             }
         }
 
         header("New")
         row(title: "Username", isLast: true, action: { onPick(.person(nil)) }) {
-            Text("@").font(.system(size: 22, weight: .semibold))
+            Text("@").font(.system(size: 17, weight: .semibold))
         } detail: {
             Text("Instantly on fliq, no fee")
         }
@@ -100,7 +100,7 @@ struct SendView: View {
 
     private func bankRow(_ account: VerifiedAccount, detail: String?) -> some View {
         row(title: account.accountName.localizedCapitalized, isLast: false, action: { onPick(.bank(account)) }) {
-            InstitutionLogo(logoKey: account.logoKey, name: account.institution, size: 52)
+            InstitutionLogo(logoKey: account.logoKey, name: account.institution, size: 40)
         } detail: {
             Text([detail, account.institution, String(account.number.suffix(4))].compactMap { $0 }.joined(separator: " · "))
         }
@@ -109,40 +109,40 @@ struct SendView: View {
     private func header<Trailing: View>(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
             trailing()
         }
-        .padding(.top, 24)
-        .padding(.bottom, 4)
+        .padding(.top, 20)
+        .padding(.bottom, 2)
     }
 
     private func row<Mark: View, Detail: View>(title: String, isLast: Bool, action: @escaping () -> Void, @ViewBuilder mark: () -> Mark, @ViewBuilder detail: () -> Detail) -> some View {
         Button(action: action) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
                 mark()
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 40, height: 40)
                     .background(Theme.surfaceRaised, in: Circle())
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Theme.textPrimary)
                     detail()
-                        .font(.system(size: 15))
+                        .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 8)
-                Icon("chevron.right", size: 16)
+                Icon("chevron.right", size: 13)
                     .foregroundStyle(Theme.textTertiary)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, 9)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
-                if !isLast { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 66) }
+                if !isLast { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 52) }
             }
         }
         .buttonStyle(.pressable(scale: 0.98))
@@ -163,7 +163,7 @@ struct SendView: View {
             ForEach(banks, id: \.self) { bankRow($0, detail: $0 == own ? "Your account" : nil) }
             ForEach(named) { wallet in
                 row(title: wallet.label, isLast: false, action: { onWallet(wallet) }) {
-                    Icon("wallet.bifold", size: 22)
+                    Icon("wallet.bifold", size: 17)
                 } detail: {
                     Text(wallet.shortAddress)
                 }
@@ -177,13 +177,13 @@ struct SendView: View {
 
     private var searchBar: some View {
         HStack(spacing: 10) {
-            Icon("magnifyingglass", size: 18)
+            Icon("magnifyingglass", size: 15)
                 .foregroundStyle(Theme.textSecondary)
             TextField("", text: $text, prompt: Text("Name, @username, account or wallet").foregroundStyle(Theme.textTertiary))
                 .focused($focused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .font(.system(size: 17))
+                .font(.system(size: 15))
                 .accessibilityIdentifier("send.search")
             if text.isEmpty {
                 PasteButton(payloadType: String.self) { pasted in
@@ -192,17 +192,17 @@ struct SendView: View {
                 .labelStyle(.titleOnly)
                 .buttonBorderShape(.capsule)
                 .tint(.white)
-                .controlSize(.regular)
+                .controlSize(.small)
             } else {
                 Button { text = "" } label: {
-                    Icon("xmark.circle.fill", size: 20).foregroundStyle(Theme.textTertiary)
+                    Icon("xmark.circle.fill", size: 17).foregroundStyle(Theme.textTertiary)
                 }
                 .accessibilityLabel("Clear")
             }
         }
-        .padding(.leading, 18)
+        .padding(.leading, 16)
         .padding(.trailing, 8)
-        .frame(height: 58)
+        .frame(height: 46)
         .fliqGlass(Capsule())
         .padding(.bottom, 8)
     }
