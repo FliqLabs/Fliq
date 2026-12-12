@@ -42,3 +42,11 @@ extension PasskeyAuthenticator {
         )
     }
 }
+
+extension PasskeyAuthenticator {
+    /// A stamp from a fresh authenticator, for flows that have no view holding one.
+    @MainActor
+    static func stampNow(_ approval: DollarApproval) async throws -> String {
+        try await PasskeyAuthenticator().stamp(approval)
+    }
+}

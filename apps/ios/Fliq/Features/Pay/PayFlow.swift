@@ -184,6 +184,7 @@ final class PayFlow {
 
     func fetchQuote() async -> Bool {
         guard let amount, amount > .zero else { return false }
+        if let dollar { return await draftCashOut(amount, with: dollar) }
         isQuoting = true
         defer { isQuoting = false }
         do {
@@ -214,6 +215,7 @@ final class PayFlow {
             errorMessage = overBalanceWithFeesMessage
             return false
         }
+        if let dollar, let dollarDraft { return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar) }
         isSending = true
         defer { isSending = false }
         do {
@@ -281,6 +283,7 @@ final class PayFlow {
 
     /// Polls until the payout reaches a final state. Only a bank reference counts as paid.
     func track() async {
+        if let dollar { return await trackCashOut(with: dollar) }
         while let current = payout, !current.state.isFinal, !Task.isCancelled {
             try? await Task.sleep(for: Self.pollInterval)
             if let next = try? await api.payout(id: current.payoutId) {
@@ -290,5 +293,107 @@ final class PayFlow {
                 if next.state == .refunded, current.state != .refunded { vault?.credit(next.amount) }
             }
         }
+    }
+
+    // MARK: Dollar wallet
+
+    /// Set when the account's money is in its dollar wallet: a cash-out is a send the passkey approves.
+    private var dollar: DollarTransfers? { transfers as? DollarTransfers }
+    private var dollarDraft: DollarSendDraft?
+    private var cashOutId: String?
+    /// How long a drafted cash-out is offered before Review asks for a fresh one.
+    static let draftLifetime = 120
+
+    private func draftCashOut(_ amount: TokenAmount, with dollar: DollarTransfers) async -> Bool {
+        guard let verified else { return false }
+        isQuoting = true
+        defer { isQuoting = false }
+        do {
+            let recipientId = try await serverId(for: verified)
+            let draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            dollarDraft = draft
+            quote = Self.quote(from: draft, amount: amount, currency: currency)
+            quoteExpiresAt = .now.addingTimeInterval(TimeInterval(Self.draftLifetime))
+            errorMessage = overBalanceWithFeesMessage
+            return errorMessage == nil
+        } catch APIError.refused(let refusal) {
+            errorMessage = refusal.error.message
+        } catch APIError.server(_, let detail) {
+            errorMessage = detail.message
+        } catch {
+            errorMessage = "No quote right now. Try again in a moment."
+        }
+        return false
+    }
+
+    /// The dollar wallet pays saved accounts by their server id, so a new account is saved there first.
+    private func serverId(for account: VerifiedAccount) async throws -> String {
+        if let id = account.recipientId { return id }
+        let input = RecipientInput(bank: account.bank, number: account.number, country: (account.country ?? .ng).rawValue)
+        return try await api.saveRecipient(input).recipientId
+    }
+
+    private func sendCashOut(_ draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount, with dollar: DollarTransfers) async -> Bool {
+        isSending = true
+        defer { isSending = false }
+        do {
+            try await dollar.approve(draft)
+            dollarDraft = nil
+            cashOutId = draft.cashOutId
+            let made = Self.payout(from: draft, quote: quote, to: account)
+            payout = made
+            sentAt = .now
+            activity?.record(made, at: .now)
+            vault?.debit(quote.debit ?? made.amount)
+            if saveAccount { accounts?.save(account) }
+            errorMessage = nil
+            return true
+        } catch APIError.refused(let refusal) {
+            errorMessage = refusal.error.message
+        } catch APIError.server(_, let detail) {
+            errorMessage = "\(detail.message) Nothing moved."
+        } catch {
+            errorMessage = SignFailure.isCancel(error) ? nil : "The payout didn't start. Nothing moved."
+        }
+        return false
+    }
+
+    /// Follows an approved cash-out until the bank is paid or it closes, keeping the receipt and Activity current.
+    private func trackCashOut(with dollar: DollarTransfers) async {
+        guard let cashOutId else { return }
+        while let current = payout, !current.state.isFinal, !Task.isCancelled {
+            try? await Task.sleep(for: Self.pollInterval)
+            guard let cashOut = try? await dollar.api.cashOut(id: cashOutId), cashOut.payoutState != current.state else { continue }
+            let next = current.moved(to: cashOut.payoutState, bankReference: cashOut.fiatReference)
+            payout = next
+            activity?.record(next)
+            if next.state == .refunded { vault?.credit(next.amount) }
+        }
+    }
+
+    /// Review reads a quote, so a drafted cash-out is shown as one: its fee in the bank currency's minor units.
+    static func quote(from draft: DollarSendDraft, amount: TokenAmount, currency: Currency) -> Quote {
+        let receive = Int((Double(draft.receive.amount) ?? 0).rounded())
+        let dollars = Double(amount.decimalString) ?? 0
+        let rate = dollars > 0 ? Double(receive) / dollars : 0
+        let fee = TokenAmount(decimalString: draft.feeUsd) ?? .zero
+        let feeMinor = Int(((Double(draft.feeUsd) ?? 0) * rate * 100).rounded())
+        return Quote(
+            quoteId: draft.sendId, token: .usdc, currency: currency, amount: amount, rateBeforeFees: rate,
+            fees: Fees(provider: feeMinor, network: 0, total: feeMinor), rate: rate, receive: receive,
+            provider: .paycrest, bestOf: 1, routes: [], expiresIn: draftLifetime, etaSeconds: nil, savingVsNext: nil,
+            totalDebit: String(amount.baseUnits + fee.baseUnits), maxAmount: nil
+        )
+    }
+
+    /// What the receipt shows for an approved cash-out. Its progress is followed in Activity.
+    static func payout(from draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount) -> Payout {
+        Payout(
+            payoutId: draft.sendId, state: .withProvider, accountName: draft.toName,
+            account: Account(bank: account.bank, number: account.number), amount: quote.amount, receive: quote.receive,
+            currency: quote.currency, rate: quote.rate, fees: quote.fees, provider: quote.provider,
+            deposit: Deposit(chain: "solana", address: "", amount: quote.debit ?? quote.amount), providerOrder: nil,
+            vaultReceipt: nil, bankReference: nil, seconds: nil, history: []
+        )
     }
 }

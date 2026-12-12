@@ -7,7 +7,7 @@ enum RootTab: Hashable {
 /// Transfer opens on its menu; Receive from Activity opens straight on "How do you want to get paid?". Recipients
 /// opens it on Pay to, or on adding a new bank recipient.
 enum HomeSheet: Identifiable {
-    case menu, receive, qr, send, addRecipient, fromWallet, fliqName
+    case menu, receive, qr, send, addRecipient, fromWallet, fliqName, dollarWallet
 
     var id: Self { self }
 }
@@ -18,6 +18,8 @@ struct RootView: View {
     @State private var personFlow: PersonPayFlow?
     @State private var withdrawFlow: WithdrawFlow?
     @State private var bankDeposit: BankDepositFlow?
+    @State private var nairaTopUp: NairaTopUpModel?
+    @State private var walletSendSoon = false
     @State private var tab = RootTab.home
     @State private var sheet: HomeSheet?
     @State private var activityPath: [AppRoute] = []
@@ -87,6 +89,11 @@ struct RootView: View {
         .task { await SigningAccess(recovery: environment.recovery, passkey: .signedIn).addThisIPhoneAfterSignIn() }
         .blur(radius: choice == nil ? 0 : 12)
         .overlay { choiceCard }
+        .alert("Sending to a wallet is coming soon", isPresented: $walletSendSoon) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("For now, send to a fliq user or a bank account.")
+        }
         .sheet(item: $sheet) { sheet in
             content(of: sheet)
                 .presentationDragIndicator(.visible)
@@ -106,8 +113,10 @@ struct RootView: View {
             await environment.accounts.sync()
             await environment.wallets.sync()
             await environment.preferences.sync()
-            await environment.inbox.load()
             await environment.home.loadProfile()
+            // USDC waiting outside the vault and its refunds exist only for accounts on the NEAR vault.
+            guard environment.rail == .vault else { return }
+            await environment.inbox.load()
             await environment.inbox.returnNewRefunds()
         }
     }
@@ -130,7 +139,9 @@ struct RootView: View {
 
     @ViewBuilder
     private func content(of sheet: HomeSheet) -> some View {
-        if sheet == .qr {
+        if sheet == .dollarWallet, let dollarAPI = environment.dollarAPI {
+            DollarReceiveView(api: dollarAPI)
+        } else if sheet == .qr {
             ReceiveTokensView(
                 model: ReceiveTokensModel(flow: makeReceive()),
                 inbox: environment.inbox,
@@ -165,7 +176,7 @@ struct RootView: View {
         case .addRecipient: [.recipientCurrency]
         case .fromWallet: [.currencies]
         case .fliqName: [.fliqName]
-        case .menu, .qr: []
+        case .menu, .qr, .dollarWallet: []
         }
     }
 
@@ -201,7 +212,7 @@ struct RootView: View {
         choice = nil
         switch way {
         case .bankDeposit: startBankDeposit()
-        case .wallet: sheet = .fromWallet
+        case .wallet: sheet = environment.rail == .dollar ? .dollarWallet : .fromWallet
         case .fliqName: sheet = .fliqName
         case .bank(let account): startPayment(to: account)
         case .person(let account): startPersonPayment(to: account)
@@ -295,6 +306,7 @@ struct RootView: View {
     }
 
     private func startWithdraw(to address: String? = nil) {
+        guard environment.rail == .vault else { return walletSendSoon = true }
         withdrawFlow = makeWithdraw()
         if let address { withdrawFlow?.pick(address) }
         environment.router.push(.withdraw)
@@ -302,6 +314,7 @@ struct RootView: View {
 
     /// A saved wallet opens on the amount with its network and address already in, so Next goes to Review.
     private func startWithdraw(to wallet: SavedWallet) {
+        guard environment.rail == .vault else { return walletSendSoon = true }
         let flow = makeWithdraw()
         withdrawFlow = flow
         environment.router.push(.withdraw)
@@ -324,6 +337,10 @@ struct RootView: View {
     }
 
     private func startBankDeposit() {
+        if environment.rail == .dollar, let dollarAPI = environment.dollarAPI {
+            nairaTopUp = NairaTopUpModel(api: dollarAPI)
+            return environment.router.push(.nairaTopUp)
+        }
         let deposits = environment.deposits
         let network: NearNetwork = environment.isLive ? .current : .testnet
         let vault = environment.profile.name ?? NearNetwork.current.vault
@@ -382,6 +399,17 @@ struct RootView: View {
                     }
                 }
             }
+        case .nairaTopUp:
+            if let nairaTopUp {
+                NairaTopUpView(model: nairaTopUp) {
+                    environment.router.reset()
+                    environment.watchForArrival()
+                    Task {
+                        await environment.refreshVault()
+                        await environment.refreshActivity()
+                    }
+                }
+            }
         case .send:
             SendView(
                 api: environment.api,
@@ -429,7 +457,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
         }
     }
 

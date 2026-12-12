@@ -22,6 +22,7 @@ enum AppRoute: Hashable {
     case withdrawTo
     case withdrawReview
     case bankDeposit
+    case nairaTopUp
     case receipt(payoutId: String)
 }
 

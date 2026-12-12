@@ -212,3 +212,13 @@ struct RelayResult: Codable, Sendable, Equatable {
     let receiverId: String
     var failures: [String]?
 }
+
+extension Payout {
+    func moved(to state: PayoutState, bankReference: String?) -> Payout {
+        Payout(
+            payoutId: payoutId, state: state, accountName: accountName, account: account, amount: amount, receive: receive,
+            currency: currency, rate: rate, fees: fees, provider: provider, deposit: deposit, providerOrder: providerOrder,
+            vaultReceipt: vaultReceipt, bankReference: bankReference ?? self.bankReference, seconds: seconds, history: history
+        )
+    }
+}
