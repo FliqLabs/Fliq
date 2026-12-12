@@ -359,9 +359,13 @@ struct RootView: View {
             if let flow { payStep(route, flow) }
         case .payPerson:
             if let personFlow {
-                PersonPayView(flow: personFlow) {
-                    environment.router.reset()
-                    Task { await environment.refreshVault() }
+                if personFlow.opensAsChat {
+                    PersonChatView(flow: personFlow)
+                } else {
+                    PersonPayView(flow: personFlow) {
+                        environment.router.reset()
+                        Task { await environment.refreshVault() }
+                    }
                 }
             }
         case .withdraw, .withdrawTo, .withdrawReview:
