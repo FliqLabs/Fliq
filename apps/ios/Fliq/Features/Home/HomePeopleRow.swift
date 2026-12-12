@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Under Add money and Send: the people paid before, newest first. A tap opens the payment with them filled in.
+/// Under Add money and Send: the beneficiaries the user saved, most recently paid first. A tap opens the payment with
+/// them filled in. Nobody shows up here just for having been paid once.
 struct HomePeopleRow: View {
     let onPay: (RecentRecipient) -> Void
     let onNew: () -> Void
     @Environment(AppEnvironment.self) private var environment
-    @State private var people: [RecentPerson] = []
 
     static let shown = 10
 
@@ -27,14 +27,11 @@ struct HomePeopleRow: View {
         }
         .scrollIndicators(.hidden)
         .swipeOwnScroll()
-        .task {
-            if let loaded = try? await environment.api.recentPeople().items { people = loaded }
-        }
     }
 
     private var recipients: [RecentRecipient] {
         let payments = RecentRecipients.payments(entries: environment.activity.entries, history: environment.activity.history)
-        return RecentRecipients.merge(accounts: environment.accounts.saved, people: people, payments: payments, wallets: environment.wallets.saved)
+        return RecentRecipients.merge(accounts: environment.accounts.saved, people: [], payments: payments, wallets: environment.wallets.saved)
     }
 
     private var newChip: some View {
