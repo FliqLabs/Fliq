@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The dollar app's home: one balance, three actions, recent activity. Shown instead of `RootView`'s tabs when
-/// `FliqDollarApp` is on.
+/// The dollar app's home: one balance, Add money and Send, the people paid before, recent activity. Shown instead of
+/// `RootView`'s tabs when `FliqDollarApp` is on.
 struct DollarRootView: View {
     @Environment(AppEnvironment.self) private var environment
     let model: DollarModel
@@ -14,6 +14,7 @@ struct DollarRootView: View {
                 VStack(alignment: .leading, spacing: 24) {
                     balanceCard
                     actions
+                    people
                     recent
                 }
                 .padding(.top, 8)
@@ -31,9 +32,8 @@ struct DollarRootView: View {
         .sheet(item: $sheet, onDismiss: { Task { await model.refresh() } }) { sheet in
             NavigationStack {
                 switch sheet {
-                case .add: DollarAddView(api: model.api)
-                case .send: DollarSendView(model: model, mode: .person, banks: environment.accounts.saved)
-                case .cashOut: DollarSendView(model: model, mode: .bank, banks: environment.accounts.saved)
+                case .add: DollarAddView(api: model.api, nairaPerDollar: model.nairaPerDollar)
+                case .send: DollarPickView(model: model, banks: environment.accounts.saved)
                 }
             }
             .presentationDragIndicator(.visible)
@@ -68,21 +68,52 @@ struct DollarRootView: View {
 
     private var actions: some View {
         HStack(spacing: 10) {
-            action("Add money", icon: "plus", .add)
-            action("Send", icon: "paperplane", .send)
-            action("Cash out", icon: "building.columns", .cashOut)
+            Button { sheet = .add } label: { IconLabel("Add money", icon: "plus") }
+                .buttonStyle(PrimaryButtonStyle(filled: true))
+            Button { sheet = .send } label: { IconLabel("Send", icon: "paperplane") }
+                .buttonStyle(PrimaryButtonStyle())
         }
     }
 
-    private func action(_ title: String, icon: String, _ target: DollarSheet) -> some View {
-        Button { sheet = target } label: {
-            VStack(spacing: 8) {
-                Icon(icon, size: 22)
-                Text(title).font(.system(size: 14, weight: .medium))
+    @ViewBuilder private var people: some View {
+        let banks = environment.accounts.saved
+        let recent = DollarPeople.recent(model.activity, banks: banks)
+        if !recent.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("People").font(.system(size: 17, weight: .semibold))
+                    Spacer()
+                    Text("Tap to pay again").font(.system(size: 13)).foregroundStyle(Theme.textMuted)
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 16) {
+                        ForEach(recent) { person in
+                            NavigationLink { DollarThreadView(model: model, person: person, banks: banks) } label: {
+                                personChip(person.name) { PersonAvatar(name: person.name, size: 56) }
+                            }
+                            .buttonStyle(.pressable)
+                        }
+                        Button { sheet = .send } label: {
+                            personChip("New") {
+                                Icon("plus", size: 22)
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .frame(width: 56, height: 56)
+                                    .overlay(Circle().strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
+                            }
+                        }
+                        .buttonStyle(.pressable)
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 76)
         }
-        .buttonStyle(PrimaryButtonStyle())
+    }
+
+    private func personChip<Avatar: View>(_ name: String, @ViewBuilder avatar: () -> Avatar) -> some View {
+        VStack(spacing: 6) {
+            avatar()
+            Text(name).font(.system(size: 12)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+        }
+        .frame(width: 64)
     }
 
     private var recent: some View {
@@ -106,7 +137,7 @@ struct DollarRootView: View {
 }
 
 enum DollarSheet: Identifiable {
-    case add, send, cashOut
+    case add, send
 
     var id: Self { self }
 }

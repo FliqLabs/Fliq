@@ -43,7 +43,7 @@ struct DollarSendResult: Codable, Sendable, Equatable {
 }
 
 /// A fliq person by handle, or a saved bank account by its recipient id.
-enum DollarRecipient: Sendable, Equatable {
+enum DollarRecipient: Sendable, Hashable {
     case person(String)
     case bank(recipientId: String)
 }

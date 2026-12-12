@@ -102,4 +102,64 @@ final class DollarAppTests: XCTestCase {
         XCTAssertEqual(model.available, TokenAmount(baseUnits: 50_000_000))
         XCTAssertNotNil(model.aboutNaira)
     }
+
+    private func item(
+        _ id: String, _ kind: ActivityItem.Kind, _ status: String = "sent", usd: String, minutesAgo: Double,
+        name: String, account: String? = nil, institution: String? = nil, last4: String? = nil
+    ) -> ActivityItem {
+        ActivityItem(
+            activityId: id, kind: kind, status: status, at: Date(timeIntervalSince1970: 1_797_000_000 - minutesAgo * 60),
+            party: .init(name: name, nearAccount: account, institution: institution, accountLast4: last4, photoUrl: nil),
+            provider: nil, agent: nil, local: nil, usd: usd, token: nil, seconds: nil, reason: nil, refId: id
+        )
+    }
+
+    private let mum = VerifiedAccount(bank: "GTBank", number: "••••4821", accountName: "Mum", institution: "GTBINGLA", recipientId: "rcp_mum")
+
+    private var history: [ActivityItem] {
+        [
+            item("a1", .transferOut, usd: "20.00", minutesAgo: 300, name: "Ada Obi", account: "ada.fliqaccount.near"),
+            item("m1", .payout, "paid", usd: "30.00", minutesAgo: 200, name: "Mum", institution: "GTBINGLA", last4: "4821"),
+            item("a2", .transferIn, "received", usd: "5.00", minutesAgo: 100, name: "ada.fliqaccount.near", account: "ada.fliqaccount.near"),
+            item("a3", .transferOut, "failed", usd: "50.00", minutesAgo: 50, name: "Ada Obi", account: "ada.fliqaccount.near"),
+            item("d1", .deposit, "received", usd: "100.00", minutesAgo: 10, name: "From your bank"),
+        ]
+    }
+
+    func testPeopleAreEveryonePaidOrPaidByMostRecentFirstEachOnce() {
+        let people = DollarPeople.recent(history, banks: [mum])
+        XCTAssertEqual(people.map(\.id), ["person:ada", "bank:rcp_mum"])
+        XCTAssertEqual(people.first?.recipient, .person("ada"))
+        XCTAssertEqual(people.last?.recipient, .bank(recipientId: "rcp_mum"))
+        XCTAssertEqual(people.last?.detail, "GTBank •••• 4821")
+    }
+
+    func testABankPayoutWithNoSavedAccountIsNotSomeoneToPayAgain() {
+        XCTAssertEqual(DollarPeople.recent(history, banks: []).map(\.id), ["person:ada"])
+    }
+
+    func testAThreadIsOnePersonsPaymentsOldestFirst() throws {
+        let ada = try XCTUnwrap(DollarPeople.recent(history, banks: [mum]).first)
+        let thread = DollarPeople.thread(with: ada, in: history, banks: [mum])
+        XCTAssertEqual(thread.map(\.id), ["a1", "a2", "a3"])
+        XCTAssertEqual(thread.map(DollarPeople.bubbleStatus), ["Delivered", "Received", "Didn't go through"])
+    }
+
+    func testAgainIsTheLastAmountThatActuallyWentToThem() throws {
+        let ada = try XCTUnwrap(DollarPeople.recent(history, banks: [mum]).first)
+        let thread = DollarPeople.thread(with: ada, in: history, banks: [mum])
+        XCTAssertEqual(DollarPeople.lastSent(in: thread), TokenAmount(baseUnits: 20_000_000))
+    }
+
+    func testTheAgainAmountComesFirstAndIsNotRepeated() {
+        let quick = DollarPeople.quickAmounts(again: TokenAmount(baseUnits: 20_000_000))
+        XCTAssertEqual(quick.map(\.label), ["$20 again", "$5", "$10", "$50"])
+        XCTAssertEqual(DollarPeople.quickAmounts(again: nil).map(\.label), ["$5", "$10", "$20", "$50"])
+        XCTAssertEqual(DollarPeople.quickAmounts(again: TokenAmount(baseUnits: 12_500_000)).first?.label, "$12.50 again")
+    }
+
+    func testATypedNameBecomesSomeoneNewToPay() {
+        XCTAssertEqual(DollarPerson.handle(" @Ada ")?.recipient, .person("ada"))
+        XCTAssertNil(DollarPerson.handle("  @ "))
+    }
 }

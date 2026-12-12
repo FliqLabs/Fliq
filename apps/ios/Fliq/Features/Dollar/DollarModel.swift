@@ -22,9 +22,11 @@ final class DollarModel {
 
     var available: TokenAmount { balance.flatMap { TokenAmount(decimalString: $0.usd) } ?? .zero }
 
+    var nairaPerDollar: Double? { balance?.home.flatMap { Double($0.rate) } ?? nairaRate }
+
     /// "About ₦72,450 today", or nil until a rate is known: never a guess.
     var aboutNaira: String? {
-        guard let rate = balance?.home.flatMap({ Double($0.rate) }) ?? nairaRate else { return nil }
+        guard let rate = nairaPerDollar else { return nil }
         return "About \(Money.local(Money.estimate(available, at: rate), .ngn)) today"
     }
 
