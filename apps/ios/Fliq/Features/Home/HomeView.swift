@@ -8,6 +8,10 @@ struct HomeView: View {
     var activity: ActivityStore?
     var onSeeAll: () -> Void = {}
     var onOpenPayout: (String) -> Void = { _ in }
+    var onAddMoney: () -> Void = {}
+    var onSend: () -> Void = {}
+    var onGetPaid: () -> Void = {}
+    var onSendToBank: () -> Void = {}
     @State private var selected: ActivityLine?
     /// Remembered on this iPhone, so the balance stays hidden after the app is closed.
     @AppStorage("home.hidesBalance") private var hidesBalance = false
@@ -20,14 +24,21 @@ struct HomeView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 0) {
-                    header
-                    Spacer()
-                    balance
-                    Spacer()
+                    VStack(spacing: 0) {
+                        header
+                        balance.padding(.top, 56)
+                        actions
+                            .padding(.horizontal, 16)
+                            .padding(.top, 36)
+                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid)
+                            .padding(.top, 36)
+                        Spacer(minLength: 24)
+                    }
+                    .frame(minHeight: max(0, proxy.size.height - Self.recentPeek))
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
                         let lines = activity?.lines ?? []
-                        let finished = lines.filter { $0.outcome != .moving }.prefix(2)
+                        let finished = lines.filter { $0.outcome != .moving }.prefix(4)
                         if !finished.isEmpty {
                             HomeRecentCard(lines: Array(finished), onSeeAll: onSeeAll) { selected = $0 }
                         }
@@ -39,10 +50,9 @@ struct HomeView: View {
                         WalletArrivedCard(inbox: model.inbox)
                     }
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 64)
+                    .padding(.bottom, 12)
                     .animation(.smooth(duration: 0.3), value: activity?.rows)
                 }
-                .frame(minHeight: proxy.size.height)
             }
             .scrollIndicators(.hidden)
             .refreshable {
@@ -96,9 +106,22 @@ struct HomeView: View {
     }
 
     static let hiddenAmount = "••••"
+    /// How much of Recent shows above the tab bar before scrolling: its heading and about two and a half rows.
+    static let recentPeek: CGFloat = 228
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            Button(action: onAddMoney) { IconLabel("Add money", icon: "plus") }
+                .buttonStyle(PrimaryButtonStyle(filled: true, capsule: true))
+                .accessibilityIdentifier("home.addMoney")
+            Button(action: onSend) { IconLabel("Send", icon: "paperplane") }
+                .buttonStyle(PrimaryButtonStyle(capsule: true))
+                .accessibilityIdentifier("home.send")
+        }
+    }
 
     private var balance: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 10) {
             Button { hidesBalance.toggle() } label: {
                 IconLabel("Vault balance", icon: hidesBalance ? "eye.slash" : "eye")
                     .labelStyle(TrailingIconLabelStyle())
@@ -125,7 +148,7 @@ struct HomeView: View {
                         .foregroundStyle(Theme.textSecondary)
                     Text(hidesBalance ? Self.hiddenAmount : amount)
                         .font(Theme.hero())
-                        .tracking(-1.9)
+                        .tracking(-0.8)
                         .foregroundStyle(Theme.textPrimary)
                         .contentTransition(.numericText())
                         .minimumScaleFactor(0.5)
@@ -181,21 +204,21 @@ struct HomeView: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.textSecondary)
-            .padding(.horizontal, 14)
-            .frame(height: 32)
+            .padding(.horizontal, 16)
+            .frame(height: 36)
             .fliqGlass(Capsule())
-            .padding(.top, 6)
+            .padding(.top, 14)
         } else if model.rateFailed(for: pillCurrency) {
             Text("Rate unavailable")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textTertiary)
-                .frame(height: 32)
-                .padding(.top, 6)
+                .frame(height: 36)
+                .padding(.top, 14)
         } else {
             Capsule()
                 .fill(Theme.surface)
-                .frame(width: 200, height: 32)
-                .padding(.top, 6)
+                .frame(width: 200, height: 36)
+                .padding(.top, 14)
         }
     }
 }

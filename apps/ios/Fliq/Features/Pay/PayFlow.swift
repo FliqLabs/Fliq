@@ -8,7 +8,7 @@ final class PayFlow {
     static let pollInterval: Duration = .seconds(1.5)
 
     let recipient: AccountEntry
-    var saveAccount = true
+    var saveAccount = false
     var verified: VerifiedAccount? { recipient.verified }
     var currency: Currency { recipient.country.currency }
 

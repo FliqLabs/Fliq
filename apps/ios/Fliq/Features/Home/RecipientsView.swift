@@ -193,7 +193,7 @@ struct RecipientsView: View {
             InstitutionLogo(logoKey: account.logoKey, name: account.institution, size: size)
                 .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))
         case .person:
-            NEARMark(size: size * 0.55)
+            FliqUserMark(size: size)
                 .frame(width: size, height: size)
                 .background(Color.black, in: Circle())
                 .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))

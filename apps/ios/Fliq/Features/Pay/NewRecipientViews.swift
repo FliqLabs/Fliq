@@ -224,7 +224,7 @@ struct RecipientFormView: View {
     let onContinue: (VerifiedAccount, Bool) -> Void
     @Environment(AppEnvironment.self) private var environment
     @State private var entry: AccountEntry?
-    @State private var save = true
+    @State private var save = false
     @State private var choosingProvider = false
     @FocusState private var numberFocused: Bool
 

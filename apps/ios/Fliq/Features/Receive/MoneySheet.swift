@@ -206,25 +206,24 @@ private struct ReceiveStartView: View {
                 .frame(width: 52, height: 52)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 8)
-            Text("How do you want to get paid?")
+            Text("Add money")
                 .font(.system(size: 24, weight: .bold))
                 .tracking(-0.4)
-                .multilineTextAlignment(.center)
                 .padding(.top, 18)
-            VStack(spacing: 10) {
+            Text("It lands in your balance as dollars.")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 6)
+            VStack(spacing: 0) {
                 if let onBankDeposit {
-                    SheetRow(title: "Bank transfer", detail: "Pay in naira from any Nigerian bank", action: onBankDeposit) {
+                    SheetRow(title: "Bank transfer", detail: "Pay in naira from any Nigerian bank", grouped: true, action: onBankDeposit) {
                         NigeriaFlag(size: 36)
                     } trailing: {
                         LogoStack(images: ["Bank-gtbank", "Bank-opay", "Bank-access-bank"])
                     }
+                    SheetDivider()
                 }
-                if let name {
-                    SheetRow(title: "Your fliq name", detail: "Share \(name)", action: onFliqName) {
-                        NEARMark(size: 22)
-                    }
-                }
-                SheetRow(title: "External wallet", detail: flow.onlyOption?.title ?? "From any wallet or exchange", action: onWallet) {
+                SheetRow(title: "External wallet", detail: flow.onlyOption?.title ?? "From any wallet or exchange", grouped: true, action: onWallet) {
                     if flow.isReserving {
                         ProgressView()
                     } else {
@@ -235,8 +234,15 @@ private struct ReceiveStartView: View {
                     LogoStack(images: Array(chains.prefix(3)), extra: max(0, chains.count - 3))
                 }
                 .disabled(flow.isReserving)
+                if let name {
+                    SheetDivider()
+                    SheetRow(title: "Your fliq name", detail: "Share \(name)", grouped: true, action: onFliqName) {
+                        FliqUserMark(size: 34)
+                    }
+                }
             }
-            .padding(.top, 34)
+            .fliqGlass(RoundedRectangle(cornerRadius: 24))
+            .padding(.top, 28)
             TestNetworkNote(network: flow.network).padding(.top, 14)
             Spacer()
         }
@@ -430,7 +436,8 @@ private struct NetworkListView: View {
 
 // MARK: fliq name
 
-/// The user's fliq name as a card to share: fliq users pay it instantly, and any NEAR wallet can send USDC to it.
+/// The user's fliq name as a card to share. fliq users pay it instantly. The wallet address under it stays small,
+/// for the rare payer sending from a crypto wallet.
 struct FliqNameCardView: View {
     let name: String
     var inbox: WalletInbox?
@@ -440,7 +447,7 @@ struct FliqNameCardView: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Your fliq name").font(.system(size: 30, weight: .bold)).tracking(-0.6)
-                Text("fliq users pay it instantly, with no fee. Any NEAR wallet can send USDC to it.")
+                Text("Anyone on fliq pays you instantly, with no fee.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -449,7 +456,7 @@ struct FliqNameCardView: View {
 
             VStack(spacing: 18) {
                 QRCode(text: name, color: .white) {
-                    NEARMark(size: 22).frame(width: 46, height: 46).background(Color.black, in: Circle())
+                    FliqUserMark(size: 46)
                 }
                 .frame(width: 210, height: 210)
                 VStack(spacing: 4) {
@@ -457,7 +464,7 @@ struct FliqNameCardView: View {
                         .font(.system(size: 24, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("NEAR wallets: \(name)")
+                    Text("From a crypto wallet: \(name)")
                         .font(.system(size: 12, design: .monospaced))
                         .foregroundStyle(Theme.textTertiary)
                         .lineLimit(1)
@@ -476,13 +483,13 @@ struct FliqNameCardView: View {
 
             HStack(spacing: 10) {
                 Button {
-                    UIPasteboard.general.string = name
+                    UIPasteboard.general.string = FliqName.display(name)
                     copied = true
                 } label: {
-                    IconLabel(copied ? "Copied" : "Copy NEAR address", icon: copied ? "checkmark" : "doc.on.doc")
+                    IconLabel(copied ? "Copied" : "Copy fliq name", icon: copied ? "checkmark" : "doc.on.doc")
                 }
                 .buttonStyle(PrimaryButtonStyle(filled: true))
-                ShareLink(item: "Pay me on fliq: \(FliqName.display(name))\nFrom a NEAR wallet, send USDC to \(name)") {
+                ShareLink(item: "Pay me on fliq: \(FliqName.display(name))") {
                     Icon("square.and.arrow.up", size: 22)
                         .frame(width: 56, height: 56)
                         .fliqGlass(Circle(), interactive: true)
@@ -527,6 +534,8 @@ struct TestNetworkNote: View {
 struct SheetRow<Mark: View, Trailing: View>: View {
     let title: String
     let detail: String
+    /// Inside one shared card, so the row draws no card of its own.
+    var grouped = false
     let action: () -> Void
     @ViewBuilder let mark: () -> Mark
     @ViewBuilder var trailing: () -> Trailing
@@ -549,7 +558,7 @@ struct SheetRow<Mark: View, Trailing: View>: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 16)
             .contentShape(Rectangle())
-            .fliqGlass(RoundedRectangle(cornerRadius: 22), interactive: true)
+            .background { if !grouped { Color.clear.fliqGlass(RoundedRectangle(cornerRadius: 22), interactive: true) } }
         }
         .buttonStyle(.pressable(scale: 0.98))
         .accessibilityIdentifier(title)
@@ -557,8 +566,14 @@ struct SheetRow<Mark: View, Trailing: View>: View {
 }
 
 extension SheetRow where Trailing == EmptyView {
-    init(title: String, detail: String, action: @escaping () -> Void, @ViewBuilder mark: @escaping () -> Mark) {
-        self.init(title: title, detail: detail, action: action, mark: mark, trailing: { EmptyView() })
+    init(title: String, detail: String, grouped: Bool = false, action: @escaping () -> Void, @ViewBuilder mark: @escaping () -> Mark) {
+        self.init(title: title, detail: detail, grouped: grouped, action: action, mark: mark, trailing: { EmptyView() })
+    }
+}
+
+struct SheetDivider: View {
+    var body: some View {
+        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 76)
     }
 }
 

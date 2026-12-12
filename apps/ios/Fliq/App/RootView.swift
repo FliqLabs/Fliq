@@ -7,7 +7,7 @@ enum RootTab: Hashable {
 /// Transfer opens on its menu; Receive from Activity opens straight on "How do you want to get paid?". Recipients
 /// opens it on Pay to, or on adding a new bank recipient.
 enum HomeSheet: Identifiable {
-    case menu, receive, qr, send, addRecipient
+    case menu, receive, qr, send, addRecipient, fromWallet, fliqName
 
     var id: Self { self }
 }
@@ -25,6 +25,7 @@ struct RootView: View {
     /// Why a payment request link could not be paid: already paid, cancelled, your own, or not found.
     @State private var payLinkProblem: String?
     @State private var showsRecipients = false
+    @State private var choice: MoneyChoice?
 
     var body: some View {
         if let dollar = environment.dollar {
@@ -43,13 +44,13 @@ struct RootView: View {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) })
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) })
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,
                         onBack: { withAnimation(SwipeReveal.settle) { showsRecipients = false } },
                         onAdd: { sheet = .addRecipient },
-                        onSend: { sheet = .send },
+                        onSend: { router.push(.send) },
                         onPay: pay
                     )
                 }
@@ -84,6 +85,8 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: environment.arrival) { _, now in now != nil }
         // Nothing to set up before a send: a passkey sign-in just now adds this iPhone quietly, and Send does it otherwise.
         .task { await SigningAccess(recovery: environment.recovery, passkey: .signedIn).addThisIPhoneAfterSignIn() }
+        .blur(radius: choice == nil ? 0 : 12)
+        .overlay { choiceCard }
         .sheet(item: $sheet) { sheet in
             content(of: sheet)
                 .presentationDragIndicator(.visible)
@@ -160,7 +163,51 @@ struct RootView: View {
         case .receive: [.receive]
         case .send: [.payTo]
         case .addRecipient: [.recipientCurrency]
+        case .fromWallet: [.currencies]
+        case .fliqName: [.fliqName]
         case .menu, .qr: []
+        }
+    }
+
+    @ViewBuilder private var choiceCard: some View {
+        if let choice {
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.3)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeChoice() }
+                    .transition(.opacity)
+                MoneyChoiceCard(
+                    choice: choice,
+                    hasName: environment.profile.name != nil,
+                    api: environment.api,
+                    saved: environment.accounts.saved + [environment.accounts.own].compactMap { $0 },
+                    onClose: closeChoice,
+                    onPick: pick
+                )
+                    .transition(.move(edge: .bottom))
+            }
+        }
+    }
+
+    private func open(_ choice: MoneyChoice) {
+        withAnimation(.snappy(duration: 0.3)) { self.choice = choice }
+    }
+
+    private func closeChoice() {
+        withAnimation(.snappy(duration: 0.2)) { choice = nil }
+    }
+
+    private func pick(_ way: MoneyWay) {
+        choice = nil
+        switch way {
+        case .bankDeposit: startBankDeposit()
+        case .wallet: sheet = .fromWallet
+        case .fliqName: sheet = .fliqName
+        case .bank(let account): startPayment(to: account)
+        case .person(let account): startPersonPayment(to: account)
+        case .toWallet(let address): startWithdraw(to: address)
+        case .toBank: sheet = .addRecipient
+        case .saved: sheet = .send
         }
     }
 
@@ -190,7 +237,7 @@ struct RootView: View {
         )
     }
 
-    private func startPayment(to account: VerifiedAccount? = nil, save: Bool = true) {
+    private func startPayment(to account: VerifiedAccount? = nil, save: Bool = false) {
         let flow = PayFlow(
             api: environment.api,
             activity: environment.activity,
@@ -312,9 +359,13 @@ struct RootView: View {
             if let flow { payStep(route, flow) }
         case .payPerson:
             if let personFlow {
-                PersonPayView(flow: personFlow) {
-                    environment.router.reset()
-                    Task { await environment.refreshVault() }
+                if personFlow.opensAsChat {
+                    PersonChatView(flow: personFlow)
+                } else {
+                    PersonPayView(flow: personFlow) {
+                        environment.router.reset()
+                        Task { await environment.refreshVault() }
+                    }
                 }
             }
         case .withdraw, .withdrawTo, .withdrawReview:
@@ -331,6 +382,14 @@ struct RootView: View {
                     }
                 }
             }
+        case .send:
+            SendView(
+                api: environment.api,
+                saved: environment.accounts.saved + [environment.accounts.own].compactMap { $0 },
+                onPick: pick,
+                onWallet: startWithdraw(to:),
+                onManage: { environment.router.push(.settingsAccounts) }
+            )
         case .agents: AgentsView(store: environment.agents)
         case .settings: SettingsView()
         case .settingsAccounts: AccountsView(onAdd: { environment.router.push(.settingsAddAccount) })
@@ -370,7 +429,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
         }
     }
 

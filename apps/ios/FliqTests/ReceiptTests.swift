@@ -27,7 +27,7 @@ final class ReceiptTests: XCTestCase {
         XCTAssertFalse(document.amount.hasPrefix("-"), "A receipt says how much, not which way: \(document.amount)")
         XCTAssertFalse(document.details.contains { $0.label == "Amount" }, "The amount is the headline already")
         XCTAssertEqual(document.reference, "tr_01jbd9a2c4e6")
-        XCTAssertTrue(document.details.contains { $0.label == "NEAR transaction" && $0.value == "8xQ3kfV9n2LmP4rT7yW1zA5bC6dE8fG9hJ2kL3mN4pQ" })
+        XCTAssertTrue(document.details.contains { $0.label == "Transaction" && $0.value == "8xQ3kfV9n2LmP4rT7yW1zA5bC6dE8fG9hJ2kL3mN4pQ" })
         guard case .explorer(let url, let network) = document.proof else { return XCTFail("A transfer with a hash links to it") }
         XCTAssertEqual(network, "NEAR")
         XCTAssertTrue(url.absoluteString.hasSuffix("/txns/8xQ3kfV9n2LmP4rT7yW1zA5bC6dE8fG9hJ2kL3mN4pQ"))

@@ -55,6 +55,7 @@ struct SwipeToRecipients<Home: View, Recipients: View>: View {
     @ViewBuilder let recipients: (_ isShown: Bool) -> Recipients
 
     @State private var drag: SwipeReveal?
+    @State private var ownScroll = CGRect.null
     @State private var tapGuard = SwipeTapGuard()
     /// Keeps Home's own buttons from firing on the touch-up that ends a swipe.
     @State private var isQuiet = false
@@ -77,6 +78,8 @@ struct SwipeToRecipients<Home: View, Recipients: View>: View {
                     .accessibilityHidden(!isOpen)
             }
             .environment(\.swipeTapGuard, tapGuard)
+            .coordinateSpace(.named(SwipeOwnScroll.space))
+            .onPreferenceChange(SwipeOwnScroll.self) { ownScroll = $0 }
             .simultaneousGesture(swipe(width: width))
         }
         .onChange(of: isTouching) { _, touching in
@@ -87,9 +90,10 @@ struct SwipeToRecipients<Home: View, Recipients: View>: View {
 
     /// Runs beside the scroll views inside, never in front of them: a vertical drag still scrolls and refreshes.
     private func swipe(width: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 14)
+        DragGesture(minimumDistance: 14, coordinateSpace: .named(SwipeOwnScroll.space))
             .updating($isTouching) { _, touching, _ in touching = true }
             .onChanged { value in
+                guard !ownScroll.contains(value.startLocation) else { return }
                 drag = SwipeReveal.track(drag, translation: value.translation, width: width, isOpen: isOpen)
                 if drag?.axis == .horizontal { tapGuard.swiped() }
             }
@@ -131,4 +135,22 @@ final class SwipeTapGuard {
 
 extension EnvironmentValues {
     @Entry var swipeTapGuard: SwipeTapGuard?
+}
+
+/// Where Home has a sideways scroll of its own, like the people row. A drag that starts there scrolls it and never
+/// pulls Recipients in.
+struct SwipeOwnScroll: PreferenceKey {
+    static let space = "swipeToRecipients"
+    static let defaultValue = CGRect.null
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = value.union(nextValue()) }
+}
+
+extension View {
+    func swipeOwnScroll() -> some View {
+        background {
+            GeometryReader { proxy in
+                Color.clear.preference(key: SwipeOwnScroll.self, value: proxy.frame(in: .named(SwipeOwnScroll.space)))
+            }
+        }
+    }
 }

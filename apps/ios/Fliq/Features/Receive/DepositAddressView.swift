@@ -234,14 +234,14 @@ private struct DepositInfoSheet: View {
                 .padding(.top, 14)
             VStack(spacing: 0) {
                 item("arrow.down.to.line", "How it lands", deposit.source.isDirect
-                     ? "Sent straight into your vault on NEAR."
-                     : "NEAR Intents moves it to NEAR and your vault receives it as USDC.")
-                item("tag", "Fees", deposit.fee == .zero ? "fliq charges nothing to receive." : "About $\(deposit.fee.decimalString) in network and NEAR Intents fees. fliq adds nothing.")
+                     ? "Sent straight into your balance."
+                     : "fliq moves it across and it lands in your balance as dollars.")
+                item("tag", "Fees", deposit.fee == .zero ? "fliq charges nothing to receive." : "About $\(deposit.fee.decimalString) in network fees. fliq adds nothing.")
                 item("exclamationmark.shield", "Only this network", "Send \(deposit.source.token) on \(deposit.source.chain) only. Other coins or networks sent here can be lost.")
                 if !deposit.source.isDirect {
                     item("1.circle", "One transfer per address", "\(ReceiveFlow.sendOnce) A second transfer to a used address can be lost.")
                 }
-                item("arrow.uturn.backward", "If something goes wrong", "Less than the minimum, or a transfer that can't finish, is refunded to your NEAR account.", isLast: true)
+                item("arrow.uturn.backward", "If something goes wrong", "Less than the minimum, or a transfer that can't finish, is refunded to your fliq account.", isLast: true)
             }
             .padding(.top, 20)
             Spacer()

@@ -3,10 +3,11 @@ import SwiftUI
 /// The 54pt outlined button from App v5. `filled` is the white final action (Confirm).
 struct PrimaryButtonStyle: ButtonStyle {
     var filled = false
+    var capsule = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14)
+        let shape = RoundedRectangle(cornerRadius: capsule ? 27 : 14)
         return configuration.label
             .font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity, minHeight: 54)

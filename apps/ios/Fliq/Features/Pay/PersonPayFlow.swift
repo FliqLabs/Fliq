@@ -27,6 +27,9 @@ final class PersonPayFlow {
     private let vault: VaultStore?
     let signing: SigningAccess
 
+    /// Opened on someone already known, so Pay shows the conversation with them instead of a name field.
+    let opensAsChat: Bool
+
     /// The request being paid, when Pay was opened from a request link. The API marks it paid as the transfer lands.
     var requestCode: String?
 
@@ -35,6 +38,7 @@ final class PersonPayFlow {
         signing = SigningAccess(recovery: recovery, passkey: passkey)
         self.transfers = transfers
         self.vault = vault
+        opensAsChat = account != nil
         nameText = account.map { $0.hasSuffix(FliqName.suffix) ? String($0.dropLast(FliqName.suffix.count)) : $0 } ?? ""
     }
 
@@ -71,6 +75,15 @@ final class PersonPayFlow {
         }
     }
 
+    /// Clears the last payment so the same conversation can send again.
+    func startAnother() {
+        paid = nil
+        isConfirmed = false
+        amountText = ""
+        errorMessage = nil
+        requestCode = nil
+    }
+
     func pay() async -> Bool {
         guard canPay, let amount, let person else { return false }
         isSending = true
@@ -94,7 +107,7 @@ final class PersonPayFlow {
             errorMessage = "Your vault doesn't have enough for this."
         } catch TransferError.stillPending {
             paid = nil
-            errorMessage = "Still confirming on NEAR. Check Activity in a moment before paying again."
+            errorMessage = "Still confirming. Check Activity in a moment before paying again."
         } catch {
             paid = nil
             if let failure = SignFailure(error) {

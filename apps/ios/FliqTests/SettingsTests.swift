@@ -24,6 +24,7 @@ final class SettingsTests: XCTestCase {
     func testPayingWithSaveOnKeepsTheRecipient() async {
         let book = AccountBook(keychain: nil)
         let flow = PayFlow(api: FixtureClient(), accounts: book)
+        flow.saveAccount = true
         flow.enterAmount("5")
         _ = await flow.fetchQuote()
         flow.recipient.number = "0123456789"
@@ -36,7 +37,6 @@ final class SettingsTests: XCTestCase {
     func testPayingWithSaveOffKeepsNothing() async {
         let book = AccountBook(keychain: nil)
         let flow = PayFlow(api: FixtureClient(), accounts: book)
-        flow.saveAccount = false
         flow.enterAmount("5")
         _ = await flow.fetchQuote()
         flow.recipient.number = "0123456789"

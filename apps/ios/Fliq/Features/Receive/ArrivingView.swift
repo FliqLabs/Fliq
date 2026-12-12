@@ -34,7 +34,7 @@ struct ArrivingView: View {
             VStack(alignment: .leading, spacing: 0) {
                 step("Seen on \(deposit.source.chain)", detail: seenDetail(deposit), logo: seenLogo(deposit), reached: .seen, isLast: false)
                 if !deposit.source.isDirect {
-                    step("Moving to NEAR", detail: bridgeDetail(deposit), logo: "ChainNEAR", reached: .bridging, isLast: false)
+                    step("Moving to your balance", detail: bridgeDetail(deposit), logo: "FliqMark", reached: .bridging, isLast: false)
                 }
                 step("In your vault", detail: vaultDetail, logo: "VaultMark", reached: .landed, isLast: true)
             }
@@ -156,8 +156,8 @@ struct ArrivingView: View {
     }
 
     private func bridgeDetail(_ deposit: DepositAddress) -> String {
-        guard let at = flow.status?.bridgingAt else { return "via NEAR Intents" }
-        return "\(at.formatted(date: .omitted, time: .standard)) · via NEAR Intents · fee $\(deposit.fee.decimalString)"
+        guard let at = flow.status?.bridgingAt else { return "Converting to dollars" }
+        return "\(at.formatted(date: .omitted, time: .standard)) · fee $\(deposit.fee.decimalString)"
     }
 
     private func step(_ title: String, detail: String, logo: String, reached: DepositStatus.Stage, isLast: Bool) -> some View {
