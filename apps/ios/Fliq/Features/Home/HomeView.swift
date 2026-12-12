@@ -27,9 +27,9 @@ struct HomeView: View {
                     balance.padding(.top, 48)
                     actions
                         .padding(.horizontal, 20)
-                        .padding(.top, 32)
+                        .padding(.top, 24)
                     HomePeopleRow(onPay: onPay, onNew: onSend)
-                        .padding(.top, 28)
+                        .padding(.top, 22)
                     Spacer(minLength: 24)
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
@@ -116,7 +116,7 @@ struct HomeView: View {
     }
 
     private var balance: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 4) {
             Button { hidesBalance.toggle() } label: {
                 IconLabel("Vault balance", icon: hidesBalance ? "eye.slash" : "eye")
                     .labelStyle(TrailingIconLabelStyle())
