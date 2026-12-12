@@ -61,7 +61,8 @@ struct HomeCards: View {
     }
 }
 
-/// This month so far: dollars in and out, naira cashed out, and a bar per day. Hidden with the balance.
+/// This month so far, laid out like a balance: dollars in as the big figure, out and cashed out beside it, and a
+/// thin bar per day tracing the running total. Hidden with the balance.
 struct MonthCard: View {
     let history: [ActivityItem]
     @AppStorage("home.hidesBalance") private var hidesBalance = false
@@ -69,51 +70,69 @@ struct MonthCard: View {
     var body: some View {
         let summary = MonthSummary(history: history)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                Wordmark(size: 21)
-                Spacer()
-                Text("\(Date.now.formatted(.dateTime.month(.wide))) so far")
-                    .font(.system(size: 13))
+            HStack(spacing: 8) {
+                Text("In this \(Date.now.formatted(.dateTime.month(.wide)))")
+                    .font(.system(size: 15))
                     .foregroundStyle(Theme.textTertiary)
+                    .fixedSize()
+                chip(hidesBalance ? "Out \(HomeView.hiddenAmount)" : "Out $" + Self.dollars(summary.moneyOut))
             }
-            Spacer(minLength: 10)
-            HStack(alignment: .center, spacing: 16) {
-                VStack(alignment: .leading, spacing: 8) {
-                    flow("In", "+$" + Self.dollars(summary.moneyIn), dot: Theme.confirmed)
-                    flow("Out", "-$" + Self.dollars(summary.moneyOut), dot: Theme.textPrimary)
-                }
-                .layoutPriority(1)
-                MonthBars(days: summary.days, total: Self.daysInMonth, muted: hidesBalance)
-                    .frame(height: 70)
+            HStack(alignment: .lastTextBaseline) {
+                amount(summary.moneyIn)
+                Spacer(minLength: 12)
+                cashedOut(summary)
             }
-            Text(hidesBalance ? "Cashed out \(HomeView.hiddenAmount)" : cashedOut(summary))
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.textTertiary)
-                .lineLimit(1)
-                .padding(.top, 10)
+            .padding(.top, 4)
+            Spacer(minLength: 8)
+            MonthBars(days: summary.days, total: Self.daysInMonth, muted: hidesBalance)
+                .frame(height: 58)
         }
         .modifier(HomeCardStyle(tint: Color(hex: 0x5A50FF)))
         .animation(.snappy(duration: 0.25), value: hidesBalance)
         .accessibilityElement(children: .combine)
     }
 
-    private func flow(_ label: String, _ value: String, dot: Color) -> some View {
-        HStack(spacing: 8) {
-            Circle().fill(dot).frame(width: 7, height: 7)
-            Text(label).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).frame(width: 28, alignment: .leading)
-            Text(hidesBalance ? HomeView.hiddenAmount : value)
-                .font(.system(size: 21, weight: .semibold))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
+    /// Dollars bright, cents dimmed, the way a balance reads at a glance.
+    private func amount(_ value: Decimal) -> some View {
+        let text = Self.dollars(value)
+        let dot = text.firstIndex(of: ".") ?? text.endIndex
+        return Group {
+            if hidesBalance {
+                Text(HomeView.hiddenAmount).foregroundStyle(Theme.textPrimary)
+            } else {
+                Text("$" + text[..<dot]).foregroundStyle(Theme.textPrimary) + Text(text[dot...]).foregroundStyle(Theme.textTertiary)
+            }
         }
+        .font(.system(size: 42, weight: .bold))
+        .monospacedDigit()
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .contentTransition(.numericText())
     }
 
-    private func cashedOut(_ summary: MonthSummary) -> String {
-        guard summary.cashOuts > 0 else { return "No cash-outs yet" }
-        let times = summary.cashOuts == 1 ? "1 time" : "\(summary.cashOuts) times"
-        return "Cashed out \(Money.local(summary.cashedOutNaira, .ngn)) · \(times)"
+    private func chip(_ title: String) -> some View {
+        HStack(spacing: 4) {
+            Icon("arrow.up.right", size: 10)
+            Text(title).monospacedDigit()
+        }
+        .font(.system(size: 12, weight: .semibold))
+        .foregroundStyle(Theme.textSecondary)
+        .padding(.horizontal, 8)
+        .frame(height: 22)
+        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+    }
+
+    private func cashedOut(_ summary: MonthSummary) -> some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            Text(hidesBalance ? HomeView.hiddenAmount : summary.cashOuts > 0 ? Money.local(summary.cashedOutNaira, .ngn) : "₦0")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .monospacedDigit()
+            Text(summary.cashOuts == 1 ? "cashed out · 1 time" : "cashed out · \(summary.cashOuts) times")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .lineLimit(1)
     }
 
     private static func dollars(_ value: Decimal) -> String {
@@ -181,46 +200,51 @@ struct CashOutCard: View {
     }
 }
 
-/// One thin bar per day of the month: money in rises green above the line, money out drops below it. A quiet day,
-/// or one still to come, is a dot on the line.
+/// One thin bar per day of the month, as tall as the running total of money in less money out by that day, so the
+/// row traces how the month went. Today is bright; days still to come stay low and faint.
 private struct MonthBars: View {
     let days: [MonthSummary.Day]
     let total: Int
     let muted: Bool
 
+    static let barWidth: CGFloat = 3.5
+    static let floor = 0.14
+
     var body: some View {
+        let levels = muted ? days.map { _ in Self.floor } : Self.levels(days)
         GeometryReader { proxy in
-            let peak = days.map { max($0.moneyIn, $0.moneyOut) }.max() ?? 0
-            let half = (proxy.size.height - 2) / 2
-            let gap: CGFloat = 2
             let count = max(total, days.count, 1)
-            let width = max(2, (proxy.size.width - gap * CGFloat(count - 1)) / CGFloat(count))
-            HStack(alignment: .center, spacing: gap) {
+            let gap = count > 1 ? (proxy.size.width - Self.barWidth * CGFloat(count)) / CGFloat(count - 1) : 0
+            HStack(alignment: .bottom, spacing: max(1, gap)) {
                 ForEach(0..<count, id: \.self) { index in
-                    if index < days.count, days[index].moneyIn > 0 || days[index].moneyOut > 0 {
-                        VStack(spacing: 2) {
-                            bar(days[index].moneyIn, peak: peak, half: half, width: width, color: Theme.confirmed, edge: .bottom)
-                            bar(days[index].moneyOut, peak: peak, half: half, width: width, color: Theme.textPrimary.opacity(0.85), edge: .top)
-                        }
-                    } else {
-                        Circle()
-                            .fill(index < days.count ? Theme.textTertiary : Theme.hairline)
-                            .frame(width: min(width, 3), height: min(width, 3))
-                            .frame(width: width)
-                    }
+                    let level = index < levels.count ? levels[index] : Self.floor
+                    Capsule()
+                        .fill(color(at: index))
+                        .frame(width: Self.barWidth, height: max(Self.barWidth, proxy.size.height * level))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         }
         .accessibilityHidden(true)
     }
 
-    private func bar(_ value: Decimal, peak: Decimal, half: CGFloat, width: CGFloat, color: Color, edge: Alignment) -> some View {
-        let share = peak > 0 ? CGFloat(truncating: (value / peak) as NSDecimalNumber) : 0
-        return RoundedRectangle(cornerRadius: width / 2)
-            .fill(muted ? Theme.textTertiary : color)
-            .frame(width: width, height: value > 0 ? max(width, half * share) : 0)
-            .frame(height: half, alignment: edge)
+    private func color(at index: Int) -> Color {
+        if index >= days.count { return Color.white.opacity(0.07) }
+        if muted { return Color.white.opacity(0.16) }
+        return index == days.count - 1 ? Theme.textPrimary : Color.white.opacity(0.26)
+    }
+
+    /// Each day's running total scaled between the floor and the full height.
+    static func levels(_ days: [MonthSummary.Day]) -> [Double] {
+        var running: Decimal = 0
+        let totals = days.map { day -> Double in
+            running += day.moneyIn - day.moneyOut
+            return NSDecimalNumber(decimal: running).doubleValue
+        }
+        let low = min(0, totals.min() ?? 0)
+        let high = max(0, totals.max() ?? 0)
+        guard high > low else { return totals.map { _ in floor } }
+        return totals.map { floor + (1 - floor) * ($0 - low) / (high - low) }
     }
 }
 
