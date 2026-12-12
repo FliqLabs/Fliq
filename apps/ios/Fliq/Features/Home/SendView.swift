@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Send, as its own screen: your bank account and the ones you saved, the wallets you named, a fliq username, and a
-/// box at the bottom that reads anything pasted into it.
+/// box at the bottom that reads anything pasted into it. A new wallet is sent to first and named after, if at all.
 struct SendView: View {
     let onPick: (MoneyWay) -> Void
     let onWallet: (SavedWallet) -> Void
@@ -9,7 +9,6 @@ struct SendView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var lookup: BankLookup
     @State private var text = ""
-    @State private var draft: WalletDraft?
     @FocusState private var focused: Bool
 
     init(api: any FliqAPI, saved: [VerifiedAccount], onPick: @escaping (MoneyWay) -> Void, onWallet: @escaping (SavedWallet) -> Void, onManage: @escaping () -> Void) {
@@ -39,13 +38,6 @@ struct SendView: View {
         .task(id: target) {
             guard case .bankNumber(let number) = target else { return lookup.reset() }
             await lookup.find(number)
-        }
-        .sheet(item: $draft) { draft in
-            AddWalletView(draft: draft) { self.draft = nil }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
         }
     }
 
@@ -81,7 +73,7 @@ struct SendView: View {
                 Text(wallet.shortAddress)
             }
         }
-        row(title: "New wallet", isLast: true, action: { draft = WalletDraft() }) {
+        row(title: "New wallet", isLast: true, action: { onPick(.toWallet(nil)) }) {
             Icon("plus", size: 16)
         } detail: {
             HStack(spacing: 8) {
