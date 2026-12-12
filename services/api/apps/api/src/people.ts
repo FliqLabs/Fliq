@@ -15,7 +15,7 @@ const personView = (person: Person) => ({
 });
 
 // A bare label means a fliq name; anything with a dot is taken as the full account.
-function fullName(name: string, config: Config): string {
+export function fullName(name: string, config: Config): string {
   const lower = name.trim().toLowerCase();
   return lower.includes(".") ? lower : `${lower}.${config.nearRootAccount}`;
 }

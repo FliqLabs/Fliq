@@ -1,0 +1,10 @@
+{
+  "send_id": "sos_01m9kd2x4c8t7q6n5r3w2y1z0a",
+  "kind": "send",
+  "to": "So11111111111111111111111111111111111111112",
+  "amount": "50.00",
+  "state": "prepared",
+  "signature": null,
+  "sign": { "body": "{\"type\":\"ACTIVITY_TYPE_SOL_SEND_TRANSACTION_V2\",\"timestampMs\":\"1797030000000\",\"organizationId\":\"00000000-0000-0000-0000-000000000000\",\"parameters\":{\"unsignedTransaction\":\"00\",\"signWiths\":[\"11111111111111111111111111111111\"],\"sponsor\":true,\"caip2\":\"solana:mainnet\",\"recentBlockhash\":\"11111111111111111111111111111111\"}}" },
+  "created_at": "2026-12-12T09:00:00.000Z"
+}

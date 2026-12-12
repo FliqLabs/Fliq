@@ -43,7 +43,12 @@ export type IdPrefix =
   | "api"
   | "apo"
   | "apc"
-  | "wal";
+  | "wal"
+  | "sow"
+  | "sos"
+  | "coo"
+  | "swc"
+  | "stu";
 
 function encodeBase32(value: bigint, length: number): string {
   let out = "";

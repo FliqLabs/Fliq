@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWalletService, walletConfigFrom } from "./index";
+import { USDC_MINT, createWalletService, walletConfigFrom } from "./index";
 import type { TurnkeyClient } from "./turnkey";
 
 const env = {
@@ -23,13 +23,15 @@ describe("wallet config", () => {
     );
   });
 
-  it("reads all four once the flag is on", () => {
+  it("reads all four once the flag is on, and the fee payer key only when it is set", () => {
     expect(walletConfigFrom(env, true)).toEqual({
       organizationId: "org",
       apiPublicKey: "pub",
       apiPrivateKey: "priv",
       solanaRpcUrl: "https://rpc.example",
+      feePayerKey: null,
     });
+    expect(walletConfigFrom({ ...env, FLIQ_SOLANA_FEE_PAYER_KEY: " [1] " }, true)?.feePayerKey).toBe("[1]");
   });
 });
 
@@ -52,17 +54,31 @@ describe("wallet service", () => {
     expect(seen).toEqual(["sub"]);
   });
 
-  it("does not pretend to create agent signers yet", async () => {
+  it("builds the agent's policy for one USDC TransferChecked under the cap, signed only by that agent", () => {
+    const service = createWalletService(walletConfigFrom(env, true)!, {
+      turnkey: {} as TurnkeyClient,
+      rpc: { call: async () => null },
+      now: () => 1_000,
+    });
+    const body = JSON.parse(service.agentPolicyBody(wallet, "agent-user", 25_000_000n));
+    expect(body).toMatchObject({
+      type: "ACTIVITY_TYPE_CREATE_POLICY_V3",
+      organizationId: "sub",
+      timestampMs: "1000",
+      parameters: { effect: "EFFECT_ALLOW", consensus: "approvers.any(user, user.id == 'agent-user')" },
+    });
+    expect(body.parameters.condition).toContain("solana.tx.spl_transfers.count() == 1");
+    expect(body.parameters.condition).toContain(`t.owner == '${wallet.address}'`);
+    expect(body.parameters.condition).toContain(`t.token_mint == '${USDC_MINT}'`);
+    expect(body.parameters.condition).toContain("t.amount <= 25000000");
+  });
+
+  it("refuses fee payer work when no fee payer key is set", async () => {
     const service = createWalletService(walletConfigFrom(env, true)!, {
       turnkey: {} as TurnkeyClient,
       rpc: { call: async () => null },
     });
-    await expect(
-      service.createAgentSigner({
-        wallet,
-        perPaymentCapUnits: 1n,
-        approval: { body: "{}", stamp: { header: "X-Stamp-WebAuthn", value: "s" } },
-      }),
-    ).rejects.toThrow(/not implemented/);
+    expect(await service.feePayerAddress()).toBeNull();
+    await expect(service.openUsdcAccount(wallet)).rejects.toThrow(/FLIQ_SOLANA_FEE_PAYER_KEY/);
   });
 });
