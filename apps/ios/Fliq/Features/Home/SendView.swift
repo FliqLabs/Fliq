@@ -6,8 +6,12 @@ struct SendView: View {
     let onPick: (MoneyWay) -> Void
     let onWallet: (SavedWallet) -> Void
     let onManage: () -> Void
+    private let api: any FliqAPI
     @Environment(AppEnvironment.self) private var environment
     @State private var lookup: BankLookup
+    @State private var recentPeople: [RecentPerson] = []
+    @State private var named: Person?
+    @State private var isLookingUp = false
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -15,6 +19,7 @@ struct SendView: View {
         self.onPick = onPick
         self.onWallet = onWallet
         self.onManage = onManage
+        self.api = api
         _lookup = State(initialValue: BankLookup(api: api, saved: saved))
     }
 
@@ -39,6 +44,8 @@ struct SendView: View {
             guard case .bankNumber(let number) = target else { return lookup.reset() }
             await lookup.find(number)
         }
+        .task(id: typedName) { await lookUp(typedName) }
+        .task { recentPeople = (try? await api.recentPeople().items) ?? [] }
     }
 
     // MARK: Lists
@@ -83,7 +90,7 @@ struct SendView: View {
         }
 
         header("New")
-        row(title: "Username", isLast: true, action: { onPick(.person(nil)) }) {
+        row(title: "Username", isLast: true, action: { focused = true }) {
             Text("@").font(.system(size: 17, weight: .semibold))
         } detail: {
             Text("Instantly on fliq, no fee")
@@ -161,10 +168,73 @@ struct SendView: View {
                 }
             }
         }
-        if target != .unknown || (banks.isEmpty && named.isEmpty) {
+        let users = matchingUsers(typed)
+        if !users.isEmpty {
+            header("Users")
+            ForEach(users, id: \.account) { user in
+                row(title: FliqName.display(user.account), isLast: false, action: { onPick(.person(user.account)) }) {
+                    PersonAvatar(name: user.name ?? FliqName.display(user.account), photoURL: user.photo, size: 40)
+                } detail: {
+                    Text(user.name ?? "On fliq")
+                }
+            }
+        }
+        if case .person(let account) = target {
+            if users.isEmpty { userNote(account) }
+        } else if target != .unknown || (banks.isEmpty && named.isEmpty) {
             SendMatch(target: target, lookup: lookup, onPick: onPick)
                 .padding(.top, 20)
         }
+    }
+
+    // MARK: Users
+
+    private struct User {
+        let account: String
+        let name: String?
+        let photo: URL?
+    }
+
+    /// The fliq account the text would be, if it can be a fliq name at all.
+    private var typedName: String? {
+        if case .person(let account) = target { return account }
+        return nil
+    }
+
+    /// People already paid whose name or display name holds the text, then whoever owns exactly that name.
+    private func matchingUsers(_ typed: String) -> [User] {
+        let bare = typed.hasPrefix("@") ? String(typed.dropFirst()) : typed
+        guard !bare.isEmpty else { return [] }
+        var users = recentPeople
+            .filter { FliqName.display($0.nearAccount).lowercased().contains(bare) || ($0.displayName?.lowercased().contains(bare) ?? false) }
+            .map { User(account: $0.nearAccount, name: $0.displayName, photo: $0.photoUrl.flatMap(URL.init(string:))) }
+        if let named, !users.contains(where: { $0.account == named.nearAccount }) {
+            users.append(User(account: named.nearAccount, name: named.displayName, photo: named.photoUrl.flatMap(URL.init(string:))))
+        }
+        return users
+    }
+
+    private func lookUp(_ account: String?) async {
+        named = nil
+        guard let account else { return }
+        isLookingUp = true
+        defer { isLookingUp = false }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        let found = try? await api.person(named: account)
+        guard !Task.isCancelled else { return }
+        named = found
+    }
+
+    private func userNote(_ account: String) -> some View {
+        HStack(spacing: 12) {
+            if isLookingUp { ProgressView().frame(width: 40, height: 40) }
+            Text(isLookingUp ? "Looking for \(FliqName.display(account))…" : "No one on fliq is called \(FliqName.display(account))")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 20)
     }
 
     private var searchBar: some View {
