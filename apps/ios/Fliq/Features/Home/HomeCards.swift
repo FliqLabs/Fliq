@@ -12,6 +12,7 @@ struct HomeCards: View {
     enum Page: Int, CaseIterable { case month, getPaid, cashOut }
 
     static let height: CGFloat = 156
+    static let dwell: Duration = .seconds(5)
 
     private var pages: [Page] {
         Page.allCases.filter { $0 != .getPaid || environment.profile.name != nil }
@@ -25,6 +26,12 @@ struct HomeCards: View {
             .tabViewStyle(.page(indexDisplayMode: .never))
             .frame(height: Self.height)
             .swipeOwnScroll()
+            // Moves on by itself. Keyed on the page, so a swipe by hand restarts the wait instead of jumping right after.
+            .task(id: page) {
+                try? await Task.sleep(for: Self.dwell)
+                guard !Task.isCancelled, let at = pages.firstIndex(where: { $0.rawValue == page }) else { return }
+                withAnimation(.smooth(duration: 0.5)) { page = pages[(at + 1) % pages.count].rawValue }
+            }
             HStack(spacing: 6) {
                 ForEach(pages, id: \.rawValue) { item in
                     Capsule()
