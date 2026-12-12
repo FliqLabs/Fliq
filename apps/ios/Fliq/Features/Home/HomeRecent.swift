@@ -7,28 +7,33 @@ struct HomeRecentCard: View {
     let onSelect: (ActivityLine) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("RECENT")
-                    .font(.system(size: 13, weight: .medium))
-                    .tracking(1.2)
-                    .foregroundStyle(Theme.textSecondary)
+        VStack(spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Recent")
+                    .font(.system(size: 22, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
                 Spacer()
-                Button("See all", action: onSeeAll)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 2)
-            ForEach(lines) { line in
-                Button { onSelect(line) } label: {
-                    ActivityCell(line: line, boxed: false)
+                Button(action: onSeeAll) {
+                    HStack(spacing: 6) {
+                        Text("See all")
+                        Icon("arrow.up.right", size: 14)
+                    }
                 }
-                .buttonStyle(.pressable(scale: 0.98))
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
             }
+            .padding(.horizontal, 8)
+            VStack(spacing: 0) {
+                ForEach(lines) { line in
+                    Button { onSelect(line) } label: {
+                        ActivityCell(line: line, boxed: false)
+                    }
+                    .buttonStyle(.pressable(scale: 0.98))
+                }
+            }
+            .padding(.vertical, 8)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
-        .padding(.vertical, 14)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 }
 

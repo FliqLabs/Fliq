@@ -34,7 +34,7 @@ struct HomeView: View {
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
                         let lines = activity?.lines ?? []
-                        let finished = lines.filter { $0.outcome != .moving }.prefix(2)
+                        let finished = lines.filter { $0.outcome != .moving }.prefix(4)
                         if !finished.isEmpty {
                             HomeRecentCard(lines: Array(finished), onSeeAll: onSeeAll) { selected = $0 }
                         }
