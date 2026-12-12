@@ -229,7 +229,11 @@ export function createSends(deps: SendDeps) {
     }).catch((error) => {
       if (!(error instanceof OneClickError)) throw error;
       deps.log?.(`[sends] quote to ${network.chain} failed after retries: ${error.message}`);
-      if (error.kind === "rejected") throw invalidRequest(`NEAR Intents will not send this amount to ${network.name}. Try a larger one.`);
+      // 1Click also answers "rejected" when it has stopped quoting a pair altogether ("Quoting for this pair is not
+      // available", 6 Dec). Only a refusal about the amount should ask for a larger one.
+      if (error.kind === "rejected" && /too (low|small)|minimum|at least/i.test(error.message)) {
+        throw invalidRequest(`NEAR Intents will not send this amount to ${network.name}. Try a larger one.`);
+      }
       throw unavailable(network.name);
     });
     const receives = sixDecimals(swap.amountOut, network.decimals);
