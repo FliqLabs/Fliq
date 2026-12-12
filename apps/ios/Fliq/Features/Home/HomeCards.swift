@@ -11,7 +11,7 @@ struct HomeCards: View {
 
     enum Page: Int, CaseIterable { case month, getPaid, cashOut }
 
-    static let height: CGFloat = 156
+    static let height: CGFloat = 184
     static let dwell: Duration = .seconds(5)
 
     private var pages: [Page] {
@@ -63,7 +63,7 @@ struct MonthCard: View {
         let summary = MonthSummary(history: history)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Wordmark(size: 18)
+                Wordmark(size: 21)
                 Spacer()
                 Text("\(Date.now.formatted(.dateTime.month(.wide))) so far")
                     .font(.system(size: 13))
@@ -77,7 +77,7 @@ struct MonthCard: View {
                 }
                 .layoutPriority(1)
                 MonthBars(days: summary.days, total: Self.daysInMonth, muted: hidesBalance)
-                    .frame(height: 56)
+                    .frame(height: 70)
             }
             Text(hidesBalance ? "Cashed out \(HomeView.hiddenAmount)" : cashedOut(summary))
                 .font(.system(size: 12))
@@ -95,7 +95,7 @@ struct MonthCard: View {
             Circle().fill(dot).frame(width: 7, height: 7)
             Text(label).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).frame(width: 28, alignment: .leading)
             Text(hidesBalance ? HomeView.hiddenAmount : value)
-                .font(.system(size: 17, weight: .semibold))
+                .font(.system(size: 21, weight: .semibold))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -125,7 +125,7 @@ struct GetPaidCard: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Get paid by name").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                 Text(FliqName.display(name))
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Text("Paid in seconds, no fee.")
@@ -138,7 +138,7 @@ struct GetPaidCard: View {
             Spacer(minLength: 0)
             Icon("qrcode", size: 44)
                 .foregroundStyle(Theme.textPrimary)
-                .frame(width: 84, height: 84)
+                .frame(width: 96, height: 96)
                 .fliqGlass(RoundedRectangle(cornerRadius: 22))
         }
         .modifier(HomeCardStyle(tint: Color(hex: 0x7158FF), strength: 0.45))
@@ -163,7 +163,7 @@ struct CashOutCard: View {
             }
             Spacer(minLength: 8)
             Text("Cash out to any Nigerian bank")
-                .font(.system(size: 19, weight: .bold))
+                .font(.system(size: 22, weight: .bold))
             HStack {
                 LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"])
                 Spacer()
