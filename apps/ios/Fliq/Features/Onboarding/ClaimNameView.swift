@@ -29,7 +29,7 @@ struct ClaimNameView: View {
                 HStack(spacing: 8) {
                     ForEach(flow.suggestions, id: \.self) { suggestion in
                         Button(suggestion) { flow.pick(suggestion) }
-                            .disabled(flow.isClaimiang)
+                            .disabled(flow.isClaiming)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .padding(.horizontal, 14)
