@@ -90,7 +90,8 @@ extension ActivityLine {
         let outcome = Self.outcome(of: item)
         id = item.id
         date = item.at
-        title = item.agent.map { "\($0.name) · \(item.party.name)" } ?? item.party.name
+        let party = Self.readable(item.party.name)
+        title = item.agent.map { "\($0.name) · \(party)" } ?? party
         let notReceived = item.kind == .deposit && outcome == .failed
         if notReceived {
             amount = item.token ?? item.headline
@@ -142,7 +143,7 @@ extension ActivityLine {
             } else {
                 badge = .person(name: item.party.name, photo: item.party.photoUrl.flatMap(URL.init(string:)), incoming: incoming)
             }
-            subtitle = Self.join(date, item.party.nearAccount)
+            subtitle = Self.join(date, item.party.nearAccount.map(Self.readable))
             dollars = nil
             category = incoming ? "Received" : "Sent"
             steps = [Step(title: incoming ? "Received from \(item.party.name)" : "Sent to \(item.party.name)", detail: Self.time(date), done: true)]
@@ -243,6 +244,12 @@ extension ActivityLine {
         date.formatted(.dateTime.month(.abbreviated).day().hour().minute())
     }
 
+    /// A NEAR implicit account is 64 hex characters, which wraps over two lines. "c1df22…f924" is enough to tell it apart.
+    static func readable(_ name: String) -> String {
+        guard name.count == 64, name.allSatisfy(\.isHexDigit) else { return name }
+        return "\(name.prefix(6))…\(name.suffix(4))"
+    }
+
     private static func join(_ date: Date, _ parts: String?...) -> String {
         ([date.formatted(date: .omitted, time: .shortened)] + parts.compactMap { $0 }.filter { !$0.isEmpty }).joined(separator: " · ")
     }
@@ -307,13 +314,15 @@ struct ActivityBadgeView: View {
 struct ActivityCell: View {
     let line: ActivityLine
     var boxed = true
+    /// One line each for the name and the detail, as on Home, where four rows have to fit.
+    var compact = false
 
     var body: some View {
         HStack(spacing: 14) {
             ActivityBadgeView(badge: line.badge, moving: line.outcome == .moving)
             VStack(alignment: .leading, spacing: 4) {
-                Text(line.title).font(.system(size: 16, weight: .medium)).lineLimit(2)
-                Text(line.subtitle).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(2)
+                Text(line.title).font(.system(size: 16, weight: .medium)).lineLimit(compact ? 1 : 2)
+                Text(line.subtitle).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(compact ? 1 : 2)
             }
             Spacer(minLength: 8)
             VStack(alignment: .trailing, spacing: 4) {
@@ -331,6 +340,7 @@ struct ActivityCell: View {
                 .font(.system(size: 13))
                 .monospacedDigit()
             }
+            .layoutPriority(1)
         }
         .foregroundStyle(Theme.textPrimary)
         .padding(.horizontal, 16)

@@ -10,8 +10,8 @@ struct HomeRecentCard: View {
         VStack(spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Recent")
-                    .font(.system(size: 22, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
+                    .font(.system(size: 22))
+                    .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 Button(action: onSeeAll) {
                     HStack(spacing: 6) {
@@ -26,7 +26,7 @@ struct HomeRecentCard: View {
             VStack(spacing: 0) {
                 ForEach(lines) { line in
                     Button { onSelect(line) } label: {
-                        ActivityCell(line: line, boxed: false)
+                        ActivityCell(line: line, boxed: false, compact: true)
                     }
                     .buttonStyle(.pressable(scale: 0.98))
                 }
