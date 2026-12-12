@@ -26,6 +26,9 @@ export type ErrorCode =
   | "payment_required"
   | "payment_pending"
   | "payment_unconfirmed"
+  | "kyc_required"
+  | "refund_account_required"
+  | "cannot_receive_yet"
   | "internal";
 
 export class ApiError extends Error {

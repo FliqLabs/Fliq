@@ -1,0 +1,12 @@
+{
+  "send_id": "sos_01m9kd2x4c8t7q6n5r3w2y1z0a",
+  "to_name": "Tobi A.",
+  "usd": "50.00",
+  "fee_usd": "0.00",
+  "receive": { "amount": "50.00", "currency": "USD" },
+  "approval": {
+    "body": "{\"type\":\"ACTIVITY_TYPE_SOL_SEND_TRANSACTION_V2\",\"timestampMs\":\"1797030000000\",\"organizationId\":\"00000000-0000-0000-0000-000000000000\",\"parameters\":{\"unsignedTransaction\":\"00\",\"signWiths\":[\"11111111111111111111111111111111\"],\"sponsor\":true,\"caip2\":\"solana:mainnet\",\"recentBlockhash\":\"11111111111111111111111111111111\"}}",
+    "rp_id": "fliq.cash",
+    "credential_ids": ["AAAAAAAAAAAAAAAAAAAAAA"]
+  }
+}

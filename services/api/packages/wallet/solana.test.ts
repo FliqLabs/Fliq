@@ -1,0 +1,184 @@
+import {
+  decompileTransactionMessage,
+  generateKeyPairSigner,
+  getBase58Decoder,
+  verifySignature,
+  getCompiledTransactionMessageDecoder,
+  getTransactionDecoder,
+  type Address,
+} from "@solana/kit";
+import { TOKEN_PROGRAM_ADDRESS, parseTransferCheckedInstruction } from "@solana-program/token";
+import { describe, expect, it } from "vitest";
+import {
+  SolanaError,
+  USDC_MINT,
+  feePayerFromKey,
+  openUsdcAccount,
+  prepareUsdcAccount,
+  prepareUsdcTransfer,
+  usdcAccountOf,
+  usdcBalance,
+  type SolanaRpc,
+} from "./solana";
+
+const BLOCKHASH = "4sGjMW1sUnHzSxGspuhpqLDx6wiyjNtZAMdL4VZHirAn";
+
+function fakeRpc(existing: Set<string>, tokenAmounts: string[] = []): SolanaRpc & { calls: string[] } {
+  const calls: string[] = [];
+  return {
+    calls,
+    async call(method, params) {
+      calls.push(method);
+      if (method === "getLatestBlockhash")
+        return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } };
+      if (method === "getAccountInfo")
+        return { value: existing.has(params[0] as string) ? { data: ["", "base64"] } : null };
+      if (method === "getTokenAccountsByOwner")
+        return {
+          value: tokenAmounts.map((amount) => ({
+            account: { data: { parsed: { info: { tokenAmount: { amount } } } } },
+          })),
+        };
+      throw new Error(`unexpected ${method}`);
+    },
+  };
+}
+
+function decode(hex: string) {
+  const transaction = getTransactionDecoder().decode(Buffer.from(hex, "hex"));
+  const message = decompileTransactionMessage(
+    getCompiledTransactionMessageDecoder().decode(transaction.messageBytes),
+  );
+  return { transaction, message };
+}
+
+async function wallets() {
+  const [from, to] = await Promise.all([generateKeyPairSigner(), generateKeyPairSigner()]);
+  return { from: from.address, to: to.address };
+}
+
+describe("USDC on Solana", () => {
+  it("builds an unsigned TransferChecked of the exact amount, from the user's USDC account, paid by the user", async () => {
+    const { from, to } = await wallets();
+    const rpc = fakeRpc(new Set([await usdcAccountOf(to)]));
+    const prepared = await prepareUsdcTransfer(rpc, { from, to, units: 12_340_000n });
+
+    expect(prepared).toMatchObject({
+      signWiths: [from],
+      caip2: "solana:mainnet",
+      recentBlockhash: BLOCKHASH,
+      lastValidBlockHeight: 300n,
+    });
+    const { transaction, message } = decode(prepared.unsignedTransaction);
+    expect(Object.values(transaction.signatures)).toEqual([null]);
+    expect(message.feePayer.address).toBe(from);
+    expect(message.instructions).toHaveLength(1);
+    const instruction = message.instructions[0]!;
+    expect(instruction.programAddress).toBe(TOKEN_PROGRAM_ADDRESS);
+    const parsed = parseTransferCheckedInstruction(
+      instruction as Parameters<typeof parseTransferCheckedInstruction>[0],
+    );
+    expect(parsed.data).toMatchObject({ amount: 12_340_000n, decimals: 6 });
+    expect(parsed.accounts.mint.address).toBe(USDC_MINT);
+    expect(parsed.accounts.source.address).toBe(await usdcAccountOf(from));
+    expect(parsed.accounts.destination.address).toBe(await usdcAccountOf(to));
+    expect(parsed.accounts.authority.address).toBe(from);
+  });
+
+  it("adds the provider's memo after the transfer", async () => {
+    const { from, to } = await wallets();
+    const prepared = await prepareUsdcTransfer(fakeRpc(new Set([await usdcAccountOf(to)])), {
+      from,
+      to,
+      units: 1n,
+      memo: "order-42",
+    });
+    const memo = decode(prepared.unsignedTransaction).message.instructions[1]!;
+    expect(memo.programAddress).toBe("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+    expect(new TextDecoder().decode(memo.data as Uint8Array)).toBe("order-42");
+  });
+
+  it("refuses a recipient with no USDC account instead of making the user pay rent", async () => {
+    const { from, to } = await wallets();
+    const rpc = fakeRpc(new Set());
+    await expect(prepareUsdcTransfer(rpc, { from, to, units: 1n })).rejects.toMatchObject({
+      code: "no_usdc_account",
+    });
+    expect(rpc.calls).not.toContain("getLatestBlockhash");
+  });
+
+  it.each([0n, -1n])("refuses an amount of %s", async (units) => {
+    const { from, to } = await wallets();
+    await expect(prepareUsdcTransfer(fakeRpc(new Set()), { from, to, units })).rejects.toBeInstanceOf(
+      SolanaError,
+    );
+  });
+
+  it("refuses something that is not a Solana address", async () => {
+    const { from } = await wallets();
+    await expect(
+      prepareUsdcTransfer(fakeRpc(new Set()), { from, to: "0xabc", units: 1n }),
+    ).rejects.toMatchObject({ code: "invalid_address" });
+  });
+
+  it("creates a user's USDC account with fliq's fee payer paying the rent", async () => {
+    const { from: payer, to: owner } = await wallets();
+    const prepared = await prepareUsdcAccount(fakeRpc(new Set()), { payer, owner });
+    const { message } = decode(prepared.unsignedTransaction);
+    expect(message.feePayer.address).toBe(payer);
+    expect(prepared.signWiths).toEqual([payer]);
+    const accounts = message.instructions[0]!.accounts!.map((meta) => meta.address as Address);
+    expect(accounts.slice(0, 4)).toEqual([payer, await usdcAccountOf(owner), owner, USDC_MINT]);
+  });
+
+  it("sums the user's USDC accounts in base units", async () => {
+    const { from } = await wallets();
+    expect(await usdcBalance(fakeRpc(new Set(), ["1500000", "250000"]), from)).toBe(1_750_000n);
+    expect(await usdcBalance(fakeRpc(new Set(), []), from)).toBe(0n);
+  });
+});
+
+describe("fliq's fee payer", () => {
+  async function secret() {
+    const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey));
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
+    return Uint8Array.from([...pkcs8.slice(-32), ...raw]);
+  }
+
+  it("reads the key as solana-keygen writes it, or in base58, to the same address", async () => {
+    const bytes = await secret();
+    const fromJson = await feePayerFromKey(JSON.stringify([...bytes]));
+    const fromBase58 = await feePayerFromKey(getBase58Decoder().decode(bytes));
+    expect(fromJson.address).toBe(fromBase58.address);
+  });
+
+  it("refuses anything that is not a 64-byte secret key", async () => {
+    await expect(feePayerFromKey("[1,2,3]")).rejects.toThrow(/64 bytes/);
+    await expect(feePayerFromKey("not base58 0OIl")).rejects.toThrow(SolanaError);
+  });
+
+  it("opens a user's USDC account signed by the fee payer alone, and sends it", async () => {
+    const payer = await feePayerFromKey(JSON.stringify([...(await secret())]));
+    const { to: owner } = await wallets();
+    let sent: string | null = null;
+    const rpc: SolanaRpc = {
+      async call(method, params) {
+        if (method === "getLatestBlockhash")
+          return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } };
+        if (method === "sendTransaction") {
+          sent = params[0] as string;
+          expect(params[1]).toEqual({ encoding: "base64", preflightCommitment: "confirmed" });
+          return "sig-open";
+        }
+        throw new Error(`unexpected ${method}`);
+      },
+    };
+    expect(await openUsdcAccount(rpc, payer, owner)).toBe("sig-open");
+    const transaction = getTransactionDecoder().decode(Buffer.from(sent as unknown as string, "base64"));
+    expect(Object.keys(transaction.signatures)).toEqual([payer.address]);
+    const signature = transaction.signatures[payer.address as Address];
+    expect(signature).toBeTruthy();
+    expect(await verifySignature(payer.keyPair.publicKey, signature!, transaction.messageBytes)).toBe(true);
+  });
+});
