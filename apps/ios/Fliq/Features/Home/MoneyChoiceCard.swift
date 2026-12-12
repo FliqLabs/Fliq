@@ -1,16 +1,16 @@
 import SwiftUI
 
 /// What Add money and Send open: a short card of ways, over a blurred Home. Drawn by Home itself rather than as a
-/// system sheet, so the blur leaves the instant the card does.
+/// system sheet, so the blur leaves the instant the card does. `paste` is the one-box Send the Home bank card opens.
 enum MoneyChoice: Identifiable {
-    case add, send
+    case add, send, paste
 
     var id: Self { self }
 }
 
 enum MoneyWay {
     case bankDeposit, wallet, fliqName
-    case bank(VerifiedAccount), person(String), toWallet(String), toBank, saved
+    case bank(VerifiedAccount), person(String?), toWallet(String?), toBank, saved
 }
 
 struct MoneyChoiceCard: View {
@@ -43,15 +43,15 @@ struct MoneyChoiceCard: View {
                 .font(.system(size: 24, weight: .bold))
                 .tracking(-0.4)
                 .padding(.top, 16)
-            Text(choice == .add ? "It lands in your balance as dollars." : "Paste it. We work out the rest.")
+            Text(subtitle)
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 6)
             Group {
-                if choice == .send {
+                if choice == .paste {
                     SendBox(api: api, saved: saved, onPick: onPick)
                 } else {
-                    VStack(spacing: 0) { addRows }
+                    VStack(spacing: 0) { rows }
                         .fliqGlass(RoundedRectangle(cornerRadius: 24))
                 }
             }
@@ -70,6 +70,32 @@ struct MoneyChoiceCard: View {
                     withAnimation(.snappy(duration: 0.2)) { pull = 0 }
                 }
         )
+    }
+
+    private var subtitle: String {
+        switch choice {
+        case .add: "It lands in your balance as dollars."
+        case .send: "How do you want to send it?"
+        case .paste: "Paste an account number. We find the bank."
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        if choice == .send { sendRows } else { addRows }
+    }
+
+    @ViewBuilder private var sendRows: some View {
+        SheetRow(title: "To a bank account", detail: "Bank or mobile money, new or saved", grouped: true, action: { onPick(.toBank) }) {
+            Icon("building.columns", size: 24)
+        }
+        SheetDivider()
+        SheetRow(title: "To a fliq user", detail: "Instant, no fee", grouped: true, action: { onPick(.person(nil)) }) {
+            NEARMark(size: 22)
+        }
+        SheetDivider()
+        SheetRow(title: "To a wallet", detail: "Any stablecoin wallet or exchange", grouped: true, action: { onPick(.toWallet(nil)) }) {
+            Icon("wallet.bifold", size: 24)
+        }
     }
 
     @ViewBuilder private var addRows: some View {
