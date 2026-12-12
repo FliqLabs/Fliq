@@ -84,9 +84,9 @@ struct RootView: View {
         .sensoryFeedback(.success, trigger: environment.arrival) { _, now in now != nil }
         // Nothing to set up before a send: a passkey sign-in just now adds this iPhone quietly, and Send does it otherwise.
         .task { await SigningAccess(recovery: environment.recovery, passkey: .signedIn).addThisIPhoneAfterSignIn() }
-        // Home softens behind a money sheet, so the choice in front is all there is to read.
+        // Home softens behind a money sheet. It clears at once on close: fading it out read as the app hanging.
         .blur(radius: sheet == nil ? 0 : 12)
-        .animation(.easeOut(duration: 0.25), value: sheet)
+        .animation(sheet == nil ? nil : .easeOut(duration: 0.25), value: sheet)
         .sheet(item: $sheet) { sheet in
             content(of: sheet)
                 .presentationDragIndicator(.visible)
