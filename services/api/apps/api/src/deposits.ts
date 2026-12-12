@@ -74,6 +74,9 @@ const FINAL: ReadonlySet<DepositState> = new Set(["landed", "refunded", "failed"
 
 export interface DepositDeps {
   client: OneClickClient | undefined;
+  // FLIQ_NEAR_DEPOSITS_PAUSED (docs/adr/0002): while true, no new top-up address is handed out. Deposits already
+  // reserved keep being followed to the vault.
+  paused?: () => boolean;
   // The vault contract receives every top-up; the message names whose balance it credits.
   vaultAccount: string;
   usdcContract: string;
@@ -404,6 +407,7 @@ export function createDeposits(deps: DepositDeps) {
   }
 
   async function create(tx: Db, userId: string, input: DepositInput) {
+    if (deps.paused?.()) throw new ApiError(503, "route_unavailable", "Adding money this way is paused right now.");
     const account = await vaultAccountOf(tx, userId);
     if (input.chain === "near") throw invalidRequest(`Send USDC on NEAR straight to ${account}; there is no address to reserve.`);
     const picked = await route(input.token, input.chain);

@@ -52,6 +52,7 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
   let mockUrl: string;
   let app: ReturnType<typeof buildApp>;
   let deposits: ReturnType<typeof createDeposits>;
+  let paused = false;
 
   beforeAll(async () => {
     const mock = createOneClickMock({ now, processingAfterMs: 200, settleAfterMs: 600 });
@@ -83,6 +84,7 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
     };
     deposits = createDeposits({
       client,
+      paused: () => paused,
       arrivals: {
         solana: async ({ address }) => {
           // Long enough for two readers of one deposit to both be holding a sighting.
@@ -206,6 +208,16 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
     expect(tron.statusCode).toBe(400);
     expect(tron.json().error.message).toContain("110.00 USDT");
     expect((await reserve(user.headers, `b-${suffix}`, { token: "usdc", chain: "bitcoin", amount: "5" })).statusCode).toBe(400);
+  });
+
+  it("hands out no new address while deposits are paused, and does again once unpaused", async () => {
+    const user = await holder("paused");
+    paused = true;
+    const refused = await reserve(user.headers, `p-${suffix}`, { token: "usdc", chain: "solana", amount: "200" });
+    expect(refused.statusCode).toBe(503);
+    expect(refused.json().error.message).toContain("paused");
+    paused = false;
+    expect((await reserve(user.headers, `p2-${suffix}`, { token: "usdc", chain: "solana", amount: "200" })).statusCode).toBe(201);
   });
 
   it("reserves one address per key, follows it from seen to landed and credits the vault and its mirror", async () => {

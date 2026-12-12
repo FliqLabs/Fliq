@@ -26,6 +26,8 @@ tags:
     description: Public health of services and providers
   - name: vault
     description: The user's vault balance
+  - name: money
+    description: The user's dollar wallet (USDC on Solana), behind FLIQ_SOLANA_WALLETS
   - name: deposits
     description: Topping up the vault from other chains through NEAR Intents
   - name: sends
@@ -268,6 +270,14 @@ paths:
       operationId: listRecipients
       summary: The user's saved recipients, newest first
       tags: [recipients]
+      parameters:
+        - name: plain
+          in: query
+          required: false
+          description: Accepted for the web client. Every recipient already carries bank_name and currency.
+          schema:
+            type: string
+            enum: ["1"]
       responses:
         "200":
           description: Saved recipients. Account numbers are never returned in full.
@@ -449,6 +459,202 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/StatusReport"
+  /balance:
+    get:
+      operationId: getDollarBalance
+      summary: The user's balance in dollars
+      description: Exists only when FLIQ_SOLANA_WALLETS is on.
+      tags: [money]
+      responses:
+        "200":
+          description: Dollars free to spend
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarBalance"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /topups/bank:
+    post:
+      operationId: createBankTopUp
+      summary: Add dollars by paying naira from a bank
+      description: >-
+        Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set. Opens a Paycrest on-ramp order that
+        turns naira into USDC on Solana, paid into the user's wallet. Pay the exact naira to the account returned
+        before pay_by. Up to 50,000 naira. The first top-up needs kyc; later ones reuse it. Failed naira is refunded
+        to refund_recipient_id, or to the user's own saved account.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BankTopUpRequest"
+      responses:
+        "201":
+          description: The account to pay and how much
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankTopUp"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /topups/{topUpId}:
+    get:
+      operationId: getBankTopUp
+      summary: Where a bank top-up is
+      tags: [money]
+      parameters:
+        - name: topUpId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The top-up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BankTopUp"
+        "404":
+          $ref: "#/components/responses/Error"
+  /money/wallet:
+    get:
+      operationId: getMoneyWallet
+      summary: The user's dollar wallet
+      description: >-
+        Exists only when FLIQ_SOLANA_WALLETS is on. The wallet is made at passkey signup and only the user's
+        passkey can move money out of it. can_receive is false until fliq has opened the wallet's USDC account.
+      tags: [money]
+      responses:
+        "200":
+          description: The wallet and its balance in dollars
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneyWallet"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /sends/dollars:
+    post:
+      operationId: draftDollarSend
+      summary: Draft a dollar send to a fliq person or a saved bank account
+      description: >-
+        To a person it moves dollars to their wallet. To a recipient_id it opens a Paycrest cash-out and drafts the
+        transfer that funds it; fee_usd is Paycrest's fee on top. approval.body is the exact request the device
+        stamps with the passkey. Nothing moves until it is approved. A draft that is never approved moves nothing.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DollarSendRequest"
+      responses:
+        "201":
+          description: Drafted, waiting for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarSendDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /sends/{sendId}/approve:
+    post:
+      operationId: approveDollarSend
+      summary: Approve a drafted dollar send with the passkey's stamp
+      description: >-
+        Only the stamp is sent: the API relays the body it drafted, so the device cannot change what is sent. The
+        daily limit is checked here. Approving again returns the send as it stands.
+      tags: [money]
+      parameters:
+        - name: sendId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoneySendStamp"
+      responses:
+        "200":
+          description: Sending, done, or failed with nothing moved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarSendApproval"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /money/sends/{sendId}:
+    get:
+      operationId: getMoneySend
+      summary: Where a dollar send is, with its Solana signature once known
+      tags: [money]
+      parameters:
+        - name: sendId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The send
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneySend"
+        "404":
+          $ref: "#/components/responses/Error"
+  /money/cash-outs/{cashOutId}:
+    get:
+      operationId: getMoneyCashOut
+      summary: Where a cash-out is
+      tags: [money]
+      parameters:
+        - name: cashOutId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The cash-out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneyCashOut"
+        "404":
+          $ref: "#/components/responses/Error"
   /vault:
     get:
       operationId: getVaultBalance
@@ -952,6 +1158,96 @@ paths:
                 $ref: "#/components/schemas/AgentChange"
         "404":
           $ref: "#/components/responses/Error"
+  /agents/{agentId}/wallet-signer:
+    parameters:
+      - name: agentId
+        in: path
+        required: true
+        description: The agent's NEAR account
+        schema:
+          type: string
+    post:
+      operationId: startAgentWalletSigner
+      summary: Let an agent send dollars from the wallet, up to a cap per payment
+      description: >-
+        Exists only when FLIQ_SOLANA_WALLETS is on. Makes the agent a Turnkey user whose only power is USDC
+        transfers from this wallet up to per_payment_usd. Two passkey approvals follow: approval.body is the next
+        request to stamp. Calling again returns the signer as it stands.
+      tags: [agents]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentWalletSignerRequest"
+      responses:
+        "200":
+          description: The signer and the next step to approve
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWalletSigner"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /agents/{agentId}/wallet-signer/approve:
+    parameters:
+      - name: agentId
+        in: path
+        required: true
+        description: The agent's NEAR account
+        schema:
+          type: string
+    post:
+      operationId: approveAgentWalletSigner
+      summary: Approve the signer's pending step with the passkey's stamp
+      tags: [agents]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoneySendStamp"
+      responses:
+        "200":
+          description: The signer after the step
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWalletSigner"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+  /agents/{agentId}/wallet-signer/revoke:
+    parameters:
+      - name: agentId
+        in: path
+        required: true
+        description: The agent's NEAR account
+        schema:
+          type: string
+    post:
+      operationId: revokeAgentWalletSigner
+      summary: Take away the agent's power to send dollars
+      description: Deleting the agent's Turnkey user also needs the passkey; approve it like any other step.
+      tags: [agents]
+      responses:
+        "200":
+          description: The signer, revoked or waiting for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentWalletSigner"
+        "404":
+          $ref: "#/components/responses/Error"
   /agent:
     get:
       operationId: getAgentSelf
@@ -1409,6 +1705,33 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Setup"
+  /people/find:
+    get:
+      operationId: findPeople
+      summary: Find fliq people to send dollars to
+      description: >-
+        Exists only when FLIQ_SOLANA_WALLETS is on. Matches the start of a fliq name or part of a display name. An
+        email matches only in full and is never returned. 30 searches a minute.
+      tags: [money]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: A fliq name (with or without @), a display name, or a full email
+          schema:
+            type: string
+            minLength: 2
+      responses:
+        "200":
+          description: Up to 10 people
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PersonMatchList"
+        "400":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/Error"
   /people/recent:
     get:
       operationId: listRecentPeople
@@ -2527,6 +2850,264 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    DollarBalance:
+      type: object
+      required: [usd, on_the_way_usd, home]
+      properties:
+        usd:
+          type: string
+          description: Dollars free to spend, as a decimal string
+        on_the_way_usd:
+          type: string
+          description: Dollars on their way in from bank top-ups whose naira has arrived
+        home:
+          description: The user's home currency and its rate, or null when there is none or no rate
+          oneOf:
+            - type: object
+              required: [currency, rate]
+              properties:
+                currency:
+                  type: string
+                  enum: [NGN, KES]
+                rate:
+                  type: string
+            - type: "null"
+    BankTopUpRequest:
+      type: object
+      required: [naira]
+      properties:
+        naira:
+          type: string
+          description: Naira to pay in, as a decimal string, at most "50000.00"
+        refund_recipient_id:
+          type: string
+          description: A saved account in the user's own name for refunds. Defaults to the user's own account.
+        kyc:
+          type: object
+          description: Needed on the first top-up only. Kept encrypted for later ones.
+          required: [full_name, birth_date]
+          properties:
+            full_name:
+              type: string
+            birth_date:
+              type: string
+              format: date
+            bvn:
+              type: string
+              pattern: "^[0-9]{11}$"
+            nin:
+              type: string
+              pattern: "^[0-9]{11}$"
+    BankTopUp:
+      type: object
+      required: [topup_id, naira, usd, bank_name, account_number, account_name, pay_by]
+      properties:
+        topup_id:
+          type: string
+        naira:
+          type: string
+          description: The exact naira to pay
+        usd:
+          type: string
+          description: Dollars that arrive in the wallet
+        bank_name:
+          type: string
+        account_number:
+          type: string
+        account_name:
+          type: string
+        pay_by:
+          type: string
+          format: date-time
+        state:
+          type: string
+          enum: [created, paid_in, delivered, refunding, refunded, expired, failed]
+    PersonMatch:
+      type: object
+      required: [handle, display_name, photo_url]
+      properties:
+        handle:
+          type: string
+          description: The fliq name, without the account suffix
+        display_name:
+          type: [string, "null"]
+        photo_url:
+          type: [string, "null"]
+    PersonMatchList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PersonMatch"
+    AgentWalletSignerRequest:
+      type: object
+      required: [per_payment_usd]
+      properties:
+        per_payment_usd:
+          type: string
+          description: The most the agent may send in one payment, in dollars
+    AgentWalletSigner:
+      type: object
+      required: [agent_id, state, approval]
+      properties:
+        agent_id:
+          type: string
+        state:
+          type: string
+          enum: [user_pending, policy_pending, active, revoke_pending, revoked]
+        approval:
+          oneOf:
+            - $ref: "#/components/schemas/DollarSendApprovalRequest"
+            - type: "null"
+    DollarSendRequest:
+      type: object
+      required: [to, usd]
+      properties:
+        to:
+          oneOf:
+            - type: object
+              required: [person]
+              properties:
+                person:
+                  type: string
+                  description: A fliq name
+            - type: object
+              required: [recipient_id]
+              properties:
+                recipient_id:
+                  type: string
+                  description: A saved Nigerian bank account
+        usd:
+          type: string
+          description: Dollars as a decimal string, such as "10.00"
+    DollarSendApprovalRequest:
+      type: object
+      required: [body, rp_id, credential_ids]
+      properties:
+        body:
+          type: string
+          description: The exact Turnkey request to stamp. One changed byte invalidates the stamp.
+        rp_id:
+          type: string
+        credential_ids:
+          type: array
+          items:
+            type: string
+    DollarSendDraft:
+      type: object
+      required: [send_id, to_name, usd, fee_usd, receive, approval]
+      properties:
+        send_id:
+          type: string
+        to_name:
+          type: string
+        usd:
+          type: string
+        fee_usd:
+          type: string
+        receive:
+          type: object
+          required: [amount, currency]
+          properties:
+            amount:
+              type: string
+            currency:
+              type: string
+              enum: [USD, NGN, KES]
+        approval:
+          $ref: "#/components/schemas/DollarSendApprovalRequest"
+    DollarSendApproval:
+      type: object
+      required: [send_id, state]
+      properties:
+        send_id:
+          type: string
+        state:
+          type: string
+          enum: [sending, done, failed]
+    MoneyWallet:
+      type: object
+      required: [address, balance, can_receive]
+      properties:
+        address:
+          type: string
+          description: The wallet's Solana address. Clients do not show it as a chain address.
+        balance:
+          type: string
+          description: Dollars (USDC) as a decimal string
+        can_receive:
+          type: boolean
+    MoneySendStamp:
+      type: object
+      required: [stamp]
+      properties:
+        stamp:
+          type: string
+          description: The X-Stamp-WebAuthn value the passkey produced over sign.body
+    MoneySendSign:
+      type: object
+      required: [body]
+      properties:
+        body:
+          type: string
+          description: The exact Turnkey request to stamp. One changed byte invalidates the stamp.
+    MoneySend:
+      type: object
+      required: [send_id, kind, to, amount, state, signature, sign, created_at]
+      properties:
+        send_id:
+          type: string
+        kind:
+          type: string
+          enum: [send, cash_out]
+        to:
+          type: string
+        amount:
+          type: string
+        state:
+          type: string
+          enum: [prepared, submitted, confirmed, failed]
+        signature:
+          type: [string, "null"]
+          description: The Solana transaction signature, once it is known
+        sign:
+          oneOf:
+            - $ref: "#/components/schemas/MoneySendSign"
+            - type: "null"
+        created_at:
+          type: string
+          format: date-time
+    MoneyCashOut:
+      type: object
+      required: [cash_out_id, state, amount, total, currency, amount_out_minor, rate, fiat_reference, valid_until, created_at]
+      properties:
+        cash_out_id:
+          type: string
+        state:
+          type: string
+          enum: [created, authorized, funding, with_provider, paying_out, settled, refunding, refunded, failed, expired]
+        amount:
+          type: string
+        total:
+          type: string
+          description: Dollars that leave the wallet, the amount plus Paycrest's fee
+        currency:
+          type: string
+        amount_out_minor:
+          type: string
+          description: What the bank account receives, in kobo
+        rate:
+          type: string
+        fiat_reference:
+          type: [string, "null"]
+        valid_until:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
     Health:
       type: object
       required: [status, version]
@@ -4501,6 +5082,13 @@ components:
         default:
           type: boolean
           description: Where cash-outs go
+        bank_name:
+          type: string
+          description: The bank's name, the same as bank.name
+        currency:
+          type: string
+          enum: [NGN, KES, GHS, IDR, PHP]
+          description: The currency the account is paid in
     RecipientList:
       type: object
       required: [items]

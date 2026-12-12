@@ -1,0 +1,620 @@
+import type { SolanaCashOut, SolanaSend, SolanaWallet } from "@prisma/client";
+import { decrypt } from "../../../packages/db/src/crypto.js";
+import { newId } from "../../../packages/db/src/ids.js";
+import type { OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
+import {
+  SolanaError,
+  TurnkeyError,
+  USDC_DECIMALS,
+  type PasskeyAttestation,
+  type Wallet,
+  type WalletService,
+} from "../../../packages/wallet/index.js";
+import { SOL_SEND_TYPE } from "../../../packages/wallet/turnkey.js";
+import type { Config } from "./config.js";
+import type { Db, Unit } from "./db.js";
+import { formatUnits, parseUnits } from "./deposits.js";
+import { ApiError, conflict, invalidRequest, notFound } from "./errors.js";
+import { holdSpend, releaseSpend } from "./limits.js";
+import { fullName } from "./people.js";
+
+export interface SolanaWalletDeps {
+  config: Config;
+  wallets: WalletService;
+  // Writes each new Turnkey wallet in its own transaction, so a signup that rolls back leaves a visible claim.
+  unit: Unit;
+  // The off-ramp for cash-outs. Absent means cash-outs answer route_unavailable.
+  cashOut?: ProviderAdapter;
+  now?: () => Date;
+}
+
+// A claim with no wallet attached this long after Turnkey made it belongs to a signup that did not finish.
+export const ORPHAN_AFTER_MS = 10 * 60_000;
+// How long fliq waits for an account-opening transaction to land before sending another.
+const OPEN_RETRY_MS = 2 * 60_000;
+const HOME_CURRENCIES = ["NGN", "KES"] as const;
+export type HomeRate = (currency: (typeof HOME_CURRENCIES)[number]) => Promise<string>;
+
+export type SolanaWallets = ReturnType<typeof createSolanaWallets>;
+
+// The web and app name who is paid, never an address: a fliq person, or a saved bank account to cash out to.
+export type DraftInput = { to: { person: string } | { recipient_id: string }; usd: string };
+type Draft = {
+  send: SolanaSend;
+  toName: string;
+  feeUnits: bigint;
+  receive: { amount: string; currency: string };
+};
+
+const NIGERIA = { country: "NG", currency: "NGN", payoutType: "bank" } as const;
+const SOURCE = { asset: "USDC", chain: "solana" } as const;
+// Paycrest's amountToTransfer is the amount plus its fees. More than this over what the user asked for is refused,
+// so a wrong quote can never ask the user to sign for much more than they meant.
+const MAX_FEE_BPS = 1_000n;
+const FINAL_SENDS = ["confirmed", "failed"];
+const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
+const holdRef = (sendId: string) => `solana:${sendId}`;
+const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
+
+export function createSolanaWallets({
+  config,
+  wallets,
+  unit: record,
+  cashOut,
+  now = () => new Date(),
+}: SolanaWalletDeps) {
+  async function claimNew(userId: string, credential: unknown) {
+    const attestation = attestationFrom(credential);
+    const created = await call(() => wallets.createWallet({ userId, attestation }));
+    return record((tx) =>
+      tx.solanaWalletClaim.create({
+        data: {
+          id: newId("swc"),
+          userId,
+          subOrganizationId: created.subOrganizationId,
+          walletId: created.walletId,
+          address: created.address,
+        },
+      }),
+    );
+  }
+
+  async function openOne(unit: Unit, wallet: SolanaWallet): Promise<"ready" | "sent" | "skipped"> {
+    if (await wallets.usdcAccountReady(toWallet(wallet))) {
+      await unit((tx) =>
+        tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountReady: true } }),
+      );
+      return "ready";
+    }
+    if (!(await wallets.feePayerAddress())) return "skipped";
+    const tried = wallet.usdcAccountTried?.getTime() ?? 0;
+    if (now().getTime() - tried < OPEN_RETRY_MS) return "skipped";
+    // The try is stored first, so a send that fails is not retried before OPEN_RETRY_MS.
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountTried: now() } }),
+    );
+    const signature = await wallets.openUsdcAccount(toWallet(wallet));
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountTx: signature } }),
+    );
+    return "sent";
+  }
+
+  async function home(currency: string, homeRate: HomeRate | undefined) {
+    const code = HOME_CURRENCIES.find((item) => item === currency.toUpperCase());
+    if (!code || !homeRate) return null;
+    const rate = await homeRate(code).catch(() => null);
+    return rate ? { currency: code, rate } : null;
+  }
+
+  async function walletOf(tx: Db, userId: string): Promise<SolanaWallet> {
+    const row = await tx.solanaWallet.findUnique({ where: { userId } });
+    if (!row) throw notFound("This account has no wallet yet.");
+    return row;
+  }
+
+  async function spendable(wallet: Wallet, units: bigint): Promise<void> {
+    const balance = await call(() => wallets.getBalance(wallet));
+    if (balance < units) throw new ApiError(422, "insufficient_balance", `You have $${dollars(balance)}.`);
+  }
+
+  async function prepare(wallet: SolanaWallet, to: string, units: bigint, memo: string | undefined) {
+    const prepared = await call(() =>
+      wallets.prepareUsdcTransfer({ from: toWallet(wallet), to, units, memo }),
+    );
+    const body = JSON.stringify({
+      type: SOL_SEND_TYPE,
+      timestampMs: String(now().getTime()),
+      organizationId: wallet.subOrganizationId,
+      parameters: {
+        unsignedTransaction: prepared.unsignedTransaction,
+        signWiths: prepared.signWiths,
+        sponsor: true,
+        caip2: prepared.caip2,
+        recentBlockhash: prepared.recentBlockhash,
+      },
+    });
+    return { body, lastValidBlockHeight: prepared.lastValidBlockHeight };
+  }
+
+  async function refresh(unit: Unit, send: SolanaSend): Promise<SolanaSend> {
+    if (send.state !== "submitted" || !send.turnkeyStatusId) return send;
+    const wallet = await unit((tx) => walletOf(tx, send.userId));
+    const status = await call(() => wallets.sendStatus(toWallet(wallet), send.turnkeyStatusId as string));
+    const state =
+      status.status === "INCLUDED" ? "confirmed" : status.status === "FAILED" ? "failed" : "submitted";
+    if (state === "submitted") return send;
+    return unit(async (tx) => {
+      if (state === "failed") {
+        await releaseSpend(tx, holdRef(send.id));
+        if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "failed");
+      }
+      return tx.solanaSend.update({
+        where: { id: send.id },
+        data: { state, signature: status.signature, error: status.error },
+      });
+    });
+  }
+
+  async function sendToPerson(unit: Unit, userId: string, name: string, units: bigint): Promise<Draft> {
+    const { wallet, person } = await unit(async (tx) => {
+      const person = await tx.user.findUnique({ where: { nearAccount: fullName(name, config) } });
+      return {
+        wallet: await walletOf(tx, userId),
+        person: person
+          ? { user: person, wallet: await tx.solanaWallet.findUnique({ where: { userId: person.id } }) }
+          : null,
+      };
+    });
+    if (!person) throw notFound("No one on fliq has that name.");
+    if (person.user.id === userId) throw invalidRequest("That is you.");
+    if (!person.wallet?.usdcAccountReady) throw invalidRequest("They cannot receive dollars yet.");
+    await spendable(toWallet(wallet), units);
+    const { body, lastValidBlockHeight } = await prepare(wallet, person.wallet.address, units, undefined);
+    const send = await unit((tx) =>
+      tx.solanaSend.create({
+        data: {
+          id: newId("sos"),
+          userId,
+          kind: "send",
+          toAddress: person.wallet!.address,
+          units,
+          activityBody: body,
+          lastValidBlockHeight,
+        },
+      }),
+    );
+    return {
+      send,
+      toName: person.user.displayName ?? name,
+      feeUnits: 0n,
+      receive: { amount: dollars(units), currency: "USD" },
+    };
+  }
+
+  async function cashOutTo(unit: Unit, userId: string, recipientId: string, units: bigint): Promise<Draft> {
+    if (!cashOut) throw new ApiError(503, "route_unavailable", "Cash-out is not available right now.");
+    const { wallet, recipient } = await unit(async (tx) => ({
+      wallet: await walletOf(tx, userId),
+      recipient: await tx.recipient.findFirst({ where: { id: recipientId, userId, deletedAt: null } }),
+    }));
+    if (!recipient) throw notFound("No such recipient.");
+    await spendable(toWallet(wallet), units);
+
+    const cashOutId = newId("coo");
+    const accountName = decrypt(recipient.nameCipher, config.dataKey);
+    const quote = await call(() =>
+      cashOut.quote({
+        quoteId: newId("q"),
+        corridor: NIGERIA,
+        source: SOURCE,
+        amount: { side: "send", units },
+      }),
+    );
+    const order = await call(() =>
+      cashOut.createOrder({
+        payoutId: cashOutId,
+        quote,
+        corridor: NIGERIA,
+        source: SOURCE,
+        recipient: {
+          institutionCode: recipient.institutionCode,
+          accountNumber: decrypt(recipient.accountCipher, config.dataKey),
+          accountName,
+        },
+        refundAddress: wallet.address,
+      }),
+    );
+    const funding = order.funding;
+    if (funding.kind !== "deposit_address" || funding.chain !== "solana")
+      throw new ApiError(502, "provider_rejected", "The provider asked to be paid another way.");
+    if (!funding.validUntil)
+      throw new ApiError(502, "provider_rejected", "The provider gave no deadline for this cash-out.");
+    if (funding.units < units || funding.units > units + (units * MAX_FEE_BPS) / 10_000n)
+      throw new ApiError(502, "provider_rejected", "The provider asked for an unexpected amount.");
+    await spendable(toWallet(wallet), funding.units);
+    const { body, lastValidBlockHeight } = await prepare(
+      wallet,
+      funding.address,
+      funding.units,
+      funding.memo,
+    );
+    const validUntil = funding.validUntil;
+
+    const send = await unit(async (tx) => {
+      await tx.solanaCashOut.create({
+        data: {
+          id: cashOutId,
+          userId,
+          recipientId: recipient.id,
+          provider: cashOut.id,
+          providerOrderId: order.providerOrderId,
+          currency: NIGERIA.currency,
+          amountUnits: units,
+          amountOutMinor: quote.receiveMinorUnits,
+          rate: quote.rate,
+          receiveAddress: funding.address,
+          transferUnits: funding.units,
+          memo: funding.memo ?? null,
+          validUntil,
+        },
+      });
+      return tx.solanaSend.create({
+        data: {
+          id: newId("sos"),
+          userId,
+          kind: "cash_out",
+          toAddress: funding.address,
+          units: funding.units,
+          memo: funding.memo ?? null,
+          activityBody: body,
+          lastValidBlockHeight,
+          cashOutId,
+        },
+      });
+    });
+    return {
+      send,
+      toName: accountName,
+      feeUnits: funding.units - units,
+      receive: { amount: formatUnits(quote.receiveMinorUnits, 2), currency: NIGERIA.currency },
+    };
+  }
+
+  return {
+    // Runs inside the signup transaction, so a wallet Turnkey refuses to create fails the signup and it can be retried.
+    async provision(tx: Db, userId: string, credential: unknown): Promise<SolanaWallet> {
+      const existing = await tx.solanaWallet.findUnique({ where: { userId } });
+      if (existing) return existing;
+      const claim =
+        (await tx.solanaWalletClaim.findFirst({
+          where: { userId, attachedAt: null },
+          orderBy: { createdAt: "desc" },
+        })) ?? (await claimNew(userId, credential));
+      await tx.solanaWalletClaim.update({ where: { id: claim.id }, data: { attachedAt: now() } });
+      return tx.solanaWallet.create({
+        data: {
+          id: newId("sow"),
+          userId,
+          subOrganizationId: claim.subOrganizationId,
+          walletId: claim.walletId,
+          address: claim.address,
+        },
+      });
+    },
+
+    // Best effort right after signup; the sweep below keeps trying until the account exists.
+    async openAccount(unit: Unit, userId: string): Promise<void> {
+      const wallet = await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }));
+      if (wallet && !wallet.usdcAccountReady) await openOne(unit, wallet).catch(() => undefined);
+    },
+
+    // Marks wallets whose USDC account now exists, opens the rest through fliq's fee payer, and counts the claims
+    // of signups that never finished.
+    async sweep(unit: Unit): Promise<{ ready: number; opened: number; orphans: number }> {
+      const waiting = await unit((tx) =>
+        tx.solanaWallet.findMany({
+          where: { usdcAccountReady: false },
+          orderBy: { createdAt: "asc" },
+          take: 50,
+        }),
+      );
+      let ready = 0;
+      let opened = 0;
+      for (const wallet of waiting) {
+        const outcome = await openOne(unit, wallet).catch(() => "skipped" as const);
+        if (outcome === "ready") ready += 1;
+        if (outcome === "sent") opened += 1;
+      }
+      const orphans = await unit((tx) =>
+        tx.solanaWalletClaim.count({
+          where: { attachedAt: null, createdAt: { lt: new Date(now().getTime() - ORPHAN_AFTER_MS) } },
+        }),
+      );
+      return { ready, opened, orphans };
+    },
+
+    async getWallet(unit: Unit, userId: string) {
+      const wallet = await unit((tx) => walletOf(tx, userId));
+      const balance = await call(() => wallets.getBalance(toWallet(wallet)));
+      return {
+        address: wallet.address,
+        balance: dollars(balance),
+        can_receive: wallet.usdcAccountReady,
+      };
+    },
+
+    // homeRate gives the rate shown next to the dollars; absent or failing means home is null.
+    async balance(unit: Unit, userId: string, homeRate?: HomeRate) {
+      const { wallet, user, arriving } = await unit(async (tx) => ({
+        wallet: await walletOf(tx, userId),
+        user: await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { homeCurrency: true } }),
+        arriving: await tx.solanaTopUp.aggregate({
+          where: { userId, state: "paid_in" },
+          _sum: { usdUnits: true },
+        }),
+      }));
+      const units = await call(() => wallets.getBalance(toWallet(wallet)));
+      return {
+        usd: dollars(units),
+        on_the_way_usd: dollars(arriving._sum.usdUnits ?? 0n),
+        home: await home(user.homeCurrency, homeRate),
+      };
+    },
+
+    async draft(unit: Unit, userId: string, input: DraftInput) {
+      const units = amountOf(input.usd);
+      const to = input.to as { person?: unknown; recipient_id?: unknown };
+      const draft =
+        typeof to.person === "string"
+          ? await sendToPerson(unit, userId, to.person, units)
+          : typeof to.recipient_id === "string"
+            ? await cashOutTo(unit, userId, to.recipient_id, units)
+            : null;
+      if (!draft) throw invalidRequest("to must name a person or a recipient_id.");
+      const credentials = await unit((tx) =>
+        tx.passkeyCredential.findMany({ where: { userId }, select: { credentialId: true } }),
+      );
+      return {
+        send_id: draft.send.id,
+        to_name: draft.toName,
+        usd: dollars(units),
+        fee_usd: dollars(draft.feeUnits),
+        receive: draft.receive,
+        approval: {
+          body: draft.send.activityBody,
+          rp_id: config.rpId,
+          credential_ids: credentials.map((credential) => credential.credentialId),
+        },
+      };
+    },
+
+    // Only the stamp comes from the device: the body is the one stored at prepare, so nothing else can be relayed.
+    async approve(unit: Unit, userId: string, sendId: string, stamp: string) {
+      const send = await unit((tx) => tx.solanaSend.findFirst({ where: { id: sendId, userId } }));
+      if (!send) throw notFound("No such send.");
+      if (send.state !== "prepared") return approvalView(await refresh(unit, send));
+      if (!stamp) throw invalidRequest("stamp is required.");
+      const wallet = await unit(async (tx) => {
+        await holdSpend(tx, userId, holdRef(send.id), send.units, now());
+        if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "authorized");
+        return walletOf(tx, userId);
+      });
+      try {
+        const { sendTransactionStatusId } = await wallets.sendSponsored(toWallet(wallet), {
+          body: send.activityBody,
+          stamp: { header: "X-Stamp-WebAuthn", value: stamp },
+        });
+        const submitted = await unit(async (tx) => {
+          if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "funding");
+          return tx.solanaSend.update({
+            where: { id: send.id },
+            data: { state: "submitted", turnkeyStatusId: sendTransactionStatusId, submittedAt: now() },
+          });
+        });
+        return approvalView(submitted);
+      } catch (error) {
+        await unit(async (tx) => {
+          await releaseSpend(tx, holdRef(send.id));
+          if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "failed");
+          await tx.solanaSend.update({
+            where: { id: send.id },
+            data: { state: "failed", error: error instanceof Error ? error.message : "relay failed" },
+          });
+        });
+        throw asApiError(error);
+      }
+    },
+
+    async getSend(unit: Unit, userId: string, sendId: string) {
+      const send = await unit((tx) => tx.solanaSend.findFirst({ where: { id: sendId, userId } }));
+      if (!send) throw notFound("No such send.");
+      return sendView(await refresh(unit, send));
+    },
+
+    async getCashOut(unit: Unit, userId: string, cashOutId: string) {
+      const row = await unit((tx) => tx.solanaCashOut.findFirst({ where: { id: cashOutId, userId } }));
+      if (!row) throw notFound("No such cash-out.");
+      return cashOutView(row);
+    },
+  };
+}
+
+// The order is found by its provider id; Paycrest also echoes our cash-out id as the reference.
+export async function applyCashOutStatus(
+  tx: Db,
+  signal: {
+    provider: string;
+    eventId: string;
+    providerOrderId?: string;
+    reference?: string;
+    order: OrderStatus;
+  },
+): Promise<string | null> {
+  const row = await tx.solanaCashOut.findFirst({
+    where: {
+      provider: signal.provider,
+      OR: [
+        ...(signal.providerOrderId ? [{ providerOrderId: signal.providerOrderId }] : []),
+        ...(signal.reference ? [{ id: signal.reference }] : []),
+      ],
+    },
+  });
+  if (!row) return null;
+  const target = cashOutTarget(signal.order);
+  if (!target) return "ignored";
+  const fresh = await tx.inbox.createMany({
+    data: [{ consumer: signal.provider, messageId: signal.eventId }],
+    skipDuplicates: true,
+  });
+  if (fresh.count === 0) return "duplicate";
+  const fiatReference = signal.order.status === "paid" ? signal.order.fiatReference : undefined;
+  return (await moveCashOut(tx, row.id, target, fiatReference)) ? "advanced" : "ignored";
+}
+
+// Paycrest delivers the naira at "validated", which the adapter already reads as paid (docs/adr/0002).
+function cashOutTarget(order: OrderStatus): string | null {
+  switch (order.status) {
+    case "awaiting_deposit":
+      return null;
+    case "deposit_received":
+      return "with_provider";
+    case "processing":
+      return "paying_out";
+    case "paid":
+      return "settled";
+    case "refunding":
+      return "refunding";
+    case "refunded":
+      return "refunded";
+    case "failed":
+      return order.code === "deposit_expired" ? "expired" : "failed";
+  }
+}
+
+const ORDER = ["created", "authorized", "funding", "with_provider", "paying_out", "settled"];
+
+async function moveCashOut(tx: Db, id: string, target: string, fiatReference?: string): Promise<boolean> {
+  const row = await tx.solanaCashOut.findUniqueOrThrow({ where: { id } });
+  if (FINAL_CASH_OUTS.includes(row.state)) return false;
+  // A late or repeated event never moves a cash-out back along the happy path.
+  if (ORDER.includes(target) && ORDER.indexOf(target) <= ORDER.indexOf(row.state)) return false;
+  // Only a cash-out still waiting for its USDC can expire.
+  if (target === "expired" && !["created", "authorized", "funding"].includes(row.state)) return false;
+  await tx.solanaCashOut.update({
+    where: { id },
+    data: { state: target, ...(fiatReference ? { fiatReference } : {}) },
+  });
+  return true;
+}
+
+function amountOf(amount: string): bigint {
+  const units = typeof amount === "string" ? parseUnits(amount, USDC_DECIMALS) : null;
+  if (units === null || units <= 0n) throw invalidRequest('amount must be a dollar amount such as "10.00".');
+  return units;
+}
+
+export const toWallet = (row: Pick<SolanaWallet, "subOrganizationId" | "walletId" | "address">): Wallet => ({
+  subOrganizationId: row.subOrganizationId,
+  walletId: row.walletId,
+  address: row.address,
+});
+
+// The web shows three states: on its way, done, or failed and nothing moved.
+function approvalView(send: SolanaSend) {
+  const state = send.state === "confirmed" ? "done" : send.state === "failed" ? "failed" : "sending";
+  return { send_id: send.id, state };
+}
+
+function sendView(send: SolanaSend) {
+  return {
+    send_id: send.id,
+    kind: send.kind,
+    to: send.toAddress,
+    amount: dollars(send.units),
+    state: send.state,
+    signature: send.signature,
+    // The device stamps this exact string with the passkey and returns only the stamp.
+    sign: FINAL_SENDS.includes(send.state) || send.state === "submitted" ? null : { body: send.activityBody },
+    created_at: send.createdAt.toISOString(),
+  };
+}
+
+function cashOutView(row: SolanaCashOut) {
+  return {
+    cash_out_id: row.id,
+    state: row.state,
+    amount: dollars(row.amountUnits),
+    total: dollars(row.transferUnits),
+    currency: row.currency,
+    amount_out_minor: row.amountOutMinor.toString(),
+    rate: row.rate,
+    fiat_reference: row.fiatReference,
+    valid_until: row.validUntil.toISOString(),
+    created_at: row.createdAt.toISOString(),
+  };
+}
+
+// The WebAuthn registration response, as the browser or the iPhone returns it, in Turnkey's attestation shape.
+export function attestationFrom(credential: unknown): PasskeyAttestation {
+  const value = credential as {
+    id?: unknown;
+    response?: { attestationObject?: unknown; clientDataJSON?: unknown; transports?: unknown };
+  } | null;
+  const id = value?.id;
+  const attestationObject = value?.response?.attestationObject;
+  const clientDataJson = value?.response?.clientDataJSON;
+  if (typeof id !== "string" || typeof attestationObject !== "string" || typeof clientDataJson !== "string")
+    throw invalidRequest("The passkey response is incomplete.");
+  let challenge: unknown;
+  try {
+    challenge = JSON.parse(Buffer.from(clientDataJson, "base64url").toString("utf8")).challenge;
+  } catch {
+    challenge = undefined;
+  }
+  if (typeof challenge !== "string") throw invalidRequest("The passkey response has no challenge.");
+  const transports = Array.isArray(value?.response?.transports)
+    ? (value.response.transports as unknown[])
+    : [];
+  return {
+    authenticatorName: "fliq passkey",
+    challenge,
+    credentialId: id,
+    clientDataJson,
+    attestationObject,
+    transports: transports
+      .filter((item): item is string => typeof item === "string")
+      .map((item) => `AUTHENTICATOR_TRANSPORT_${item.toUpperCase()}`),
+  };
+}
+
+export async function call<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    throw asApiError(error);
+  }
+}
+
+function asApiError(error: unknown): unknown {
+  if (error instanceof ApiError) return error;
+  if (error instanceof SolanaError) {
+    if (error.code === "invalid_address") return invalidRequest("That is not a valid wallet address.");
+    if (error.code === "no_usdc_account") return invalidRequest("That wallet cannot receive dollars yet.");
+    if (error.code === "invalid_amount") return invalidRequest("The amount must be above zero.");
+    return new ApiError(
+      503,
+      "chain_unavailable",
+      "Your balance cannot be read right now. Try again shortly.",
+    );
+  }
+  if (error instanceof TurnkeyError) {
+    if (error.status === 400 || error.status === 403) return conflict("The wallet refused this request.");
+    return new ApiError(
+      503,
+      "chain_unavailable",
+      "Your wallet is not reachable right now. Try again shortly.",
+    );
+  }
+  return error;
+}

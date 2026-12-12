@@ -11,6 +11,8 @@ import type {
 } from "../../../packages/providers/types.js";
 import type { Db, Unit } from "./db.js";
 import type { Reply } from "./idempotency.js";
+import { applyCashOutStatus } from "./solana-wallet.js";
+import { applyTopUpStatus } from "./solana-topups.js";
 
 export interface WebhookDeps {
   unit: Unit;
@@ -149,7 +151,18 @@ export function createWebhookHandler({ unit, adapters, dataKey }: WebhookDeps) {
       });
       // The provider can call back before our create-order transaction commits. 503 is the answer every provider
       // retries; some (Bitnob) treat a 404 as final and never send the event again.
-      if (!payout) return { status: 503, body: { error: { code: "unavailable", message: "Unknown order. Retry later." } } };
+      if (!payout) {
+        const signal = {
+          provider: adapter.id,
+          eventId: event.eventId,
+          ...(event.providerOrderId ? { providerOrderId: event.providerOrderId } : {}),
+          ...(event.reference ? { reference: event.reference } : {}),
+          order: event.order,
+        };
+        const solanaOrder = (await applyCashOutStatus(tx, signal)) ?? (await applyTopUpStatus(tx, signal));
+        if (solanaOrder) return ok(solanaOrder);
+        return { status: 503, body: { error: { code: "unavailable", message: "Unknown order. Retry later." } } };
+      }
 
       const outcome = await applyOrderStatus(tx, { payoutId: payout.id, provider: adapter.id, eventId: event.eventId, order: event.order, cause: `${adapter.id}_webhook` });
       await tx.inboundEvent.updateMany({

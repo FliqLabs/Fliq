@@ -1,7 +1,7 @@
 import { decrypt, encrypt, keyedHash } from "../../../packages/db/src/crypto.js";
 import { newId } from "../../../packages/db/src/ids.js";
 import { ProviderError } from "../../../packages/providers/errors.js";
-import type { Country, ProviderAdapter } from "../../../packages/providers/types.js";
+import type { Country, FiatCurrency, ProviderAdapter } from "../../../packages/providers/types.js";
 import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
 import { ApiError, invalidRequest, notFound } from "./errors.js";
@@ -80,6 +80,8 @@ async function lookupOnce(adapter: ProviderAdapter, check: Parameters<ProviderAd
   }
 }
 
+const CURRENCY: Record<Country, FiatCurrency> = { NG: "NGN", KE: "KES", GH: "GHS", ID: "IDR", PH: "PHP" };
+
 function view(config: Config, recipient: { id: string; institutionCode: string; accountCipher: Uint8Array; nameCipher: Uint8Array; createdAt: Date; own: boolean; isDefault: boolean }) {
   return {
     recipient_id: recipient.id,
@@ -88,6 +90,8 @@ function view(config: Config, recipient: { id: string; institutionCode: string; 
     account_last4: decrypt(recipient.accountCipher, config.dataKey).slice(-4),
     // So an app paying it later pays in the right currency. Nigerian unless the institution says otherwise.
     country: (findInstitution(recipient.institutionCode)?.country ?? "NG").toLowerCase(),
+    bank_name: institutionName(recipient.institutionCode),
+    currency: CURRENCY[findInstitution(recipient.institutionCode)?.country ?? "NG"],
     created_at: recipient.createdAt.toISOString(),
     own: recipient.own,
     default: recipient.isDefault,

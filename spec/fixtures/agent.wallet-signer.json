@@ -1,0 +1,9 @@
+{
+  "agent_id": "claude-frank.fliq.near",
+  "state": "user_pending",
+  "approval": {
+    "body": "{\"type\":\"ACTIVITY_TYPE_CREATE_USERS_V4\",\"timestampMs\":\"1797030000000\",\"organizationId\":\"00000000-0000-0000-0000-000000000000\",\"parameters\":{\"users\":[{\"userName\":\"fliq agent Claude\",\"apiKeys\":[{\"apiKeyName\":\"fliq agent Claude\",\"publicKey\":\"020000000000000000000000000000000000000000000000000000000000000000\",\"curveType\":\"API_KEY_CURVE_P256\"}],\"authenticators\":[],\"oauthProviders\":[]}]}}",
+    "rp_id": "fliq.cash",
+    "credential_ids": ["AAAAAAAAAAAAAAAAAAAAAA"]
+  }
+}
