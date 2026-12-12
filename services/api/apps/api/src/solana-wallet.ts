@@ -381,6 +381,7 @@ export function createSolanaWallets({
         usd: dollars(units),
         fee_usd: dollars(draft.feeUnits),
         receive: draft.receive,
+        cash_out_id: draft.send.cashOutId ?? null,
         approval: {
           body: draft.send.activityBody,
           rp_id: config.rpId,

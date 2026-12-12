@@ -3016,6 +3016,9 @@ components:
             currency:
               type: string
               enum: [USD, NGN, KES]
+        cash_out_id:
+          type: [string, "null"]
+          description: For a send to a bank account, the cash-out to follow with GET /money/cash-outs/{cashOutId}. Null for a send to a person.
         approval:
           $ref: "#/components/schemas/DollarSendApprovalRequest"
     DollarSendApproval:
