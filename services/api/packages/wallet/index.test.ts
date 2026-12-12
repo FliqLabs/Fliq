@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createWalletService, walletConfigFrom } from "./index";
+import { USDC_MINT, createWalletService, walletConfigFrom } from "./index";
 import type { TurnkeyClient } from "./turnkey";
 
 const env = {
@@ -69,9 +69,7 @@ describe("wallet service", () => {
     });
     expect(body.parameters.condition).toContain("solana.tx.spl_transfers.count() == 1");
     expect(body.parameters.condition).toContain(`t.owner == '${wallet.address}'`);
-    expect(body.parameters.condition).toContain(
-      "t.token_mint == 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'",
-    );
+    expect(body.parameters.condition).toContain(`t.token_mint == '${USDC_MINT}'`);
     expect(body.parameters.condition).toContain("t.amount <= 25000000");
   });
 
