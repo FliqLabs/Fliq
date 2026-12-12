@@ -18,8 +18,7 @@ struct SendBox: View {
     var body: some View {
         VStack(spacing: 12) {
             field
-            VStack(spacing: 0) { result }
-                .fliqGlass(RoundedRectangle(cornerRadius: 24))
+            SendMatch(target: target, lookup: lookup, onPick: onPick)
         }
         .animation(.snappy(duration: 0.25), value: target)
         .animation(.snappy(duration: 0.25), value: lookup.state)
@@ -60,6 +59,19 @@ struct SendBox: View {
         .padding(.trailing, 12)
         .frame(height: 58)
         .fliqGlass(Capsule())
+    }
+
+}
+
+/// What a typed or pasted send target turned out to be, as one card of rows to tap.
+struct SendMatch: View {
+    let target: SendTarget
+    let lookup: BankLookup
+    let onPick: (MoneyWay) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) { result }
+            .fliqGlass(RoundedRectangle(cornerRadius: 24))
     }
 
     @ViewBuilder private var result: some View {

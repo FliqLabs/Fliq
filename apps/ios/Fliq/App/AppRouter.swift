@@ -1,6 +1,7 @@
 import Observation
 
 enum AppRoute: Hashable {
+    case send
     case payNew
     case payPerson
     case payAmount

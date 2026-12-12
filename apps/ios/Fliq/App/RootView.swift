@@ -44,13 +44,13 @@ struct RootView: View {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { open(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) })
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) })
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,
                         onBack: { withAnimation(SwipeReveal.settle) { showsRecipients = false } },
                         onAdd: { sheet = .addRecipient },
-                        onSend: { sheet = .send },
+                        onSend: { router.push(.send) },
                         onPay: pay
                     )
                 }
@@ -382,6 +382,14 @@ struct RootView: View {
                     }
                 }
             }
+        case .send:
+            SendView(
+                api: environment.api,
+                saved: environment.accounts.saved + [environment.accounts.own].compactMap { $0 },
+                onPick: pick,
+                onWallet: startWithdraw(to:),
+                onManage: { environment.router.push(.settingsAccounts) }
+            )
         case .agents: AgentsView(store: environment.agents)
         case .settings: SettingsView()
         case .settingsAccounts: AccountsView(onAdd: { environment.router.push(.settingsAddAccount) })
@@ -421,7 +429,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
         }
     }
 
