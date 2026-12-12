@@ -77,6 +77,10 @@ import {
   type DepositToken,
 } from "./deposits.js";
 import { withIdempotency } from "./idempotency.js";
+import type { DraftInput, HomeRate, SolanaWallets } from "./solana-wallet.js";
+import type { SolanaTopUps, TopUpInput } from "./solana-topups.js";
+import type { AgentSigners } from "./solana-agents.js";
+import { createPeopleFinder } from "./solana-people.js";
 import { createRefunds, type Refunds } from "./refunds.js";
 import { exportPayoutsCsv, parsePayoutFilter, type PayoutQuery } from "./payout-history.js";
 import { parseDays, usageReport } from "./usage.js";
@@ -145,6 +149,12 @@ export interface HandlerDeps {
   now?: () => Date;
   // Resolves webhook hostnames when an endpoint is saved. Tests replace it; production uses the system resolver.
   webhookResolve?: Resolve;
+  // Set only when FLIQ_SOLANA_WALLETS is on: signup makes a passkey wallet and the money endpoints exist.
+  solana?: SolanaWallets;
+  // Naira in, dollars out to the user's wallet. Set with solana when a Paycrest key exists.
+  solanaTopUps?: SolanaTopUps;
+  // Turnkey users that let an agent send dollars within its cap. Set with solana.
+  agentSigners?: AgentSigners;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -179,6 +189,9 @@ export function createHandlers({
   nearRpc,
   now = () => new Date(),
   webhookResolve,
+  solana,
+  solanaTopUps,
+  agentSigners,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
@@ -209,11 +222,30 @@ export function createHandlers({
     keyEnvironment: config.keyEnvironment,
     now: now(),
   });
+  const registerWithWallet = async (challengeId: string, credential: unknown) => {
+    const outcome = await unit(async (tx) => {
+      const outcome = await finishRegistration(tx, config, challengeId, credential);
+      if (solana && "value" in outcome) await solana.provision(tx, outcome.value.user.user_id, credential);
+      return outcome;
+    });
+    if (solana && "value" in outcome) await solana.openAccount(unit, outcome.value.user.user_id);
+    return outcome;
+  };
   const keyId = (request: FastifyRequest) => (request.params as { keyId: string }).keyId;
   const endpointId = (request: FastifyRequest) => (request.params as { endpointId: string }).endpointId;
   const deliveryId = (request: FastifyRequest) => (request.params as { deliveryId: string }).deliveryId;
 
   return {
+    ...(solana
+      ? moneyHandlers({
+          solana,
+          unit,
+          findPeople: createPeopleFinder(config),
+          homeRate: async (currency) => String((await rates("usdc", currency.toLowerCase() as "ngn" | "kes")).rate),
+          ...(solanaTopUps ? { topUps: solanaTopUps } : {}),
+          ...(agentSigners ? { agentSigners } : {}),
+        })
+      : {}),
     getPaidNairaRate: paidNairaRate,
     getRate: async (request) => {
       const { token, currency } = request.params as { token: string; currency: string };
@@ -252,7 +284,7 @@ export function createHandlers({
         status: 201,
         body: await signedIn(
           request,
-          settle(await unit((tx) => finishRegistration(tx, config, challenge_id, credential))),
+          settle(await registerWithWallet(challenge_id, credential)),
         ),
       };
     },
@@ -901,5 +933,81 @@ export function createHandlers({
         status: 201,
         body: await createWorkspace(tx, auth(request).userId, body<any>(request)),
       })),
+  };
+}
+
+interface MoneyDeps {
+  solana: SolanaWallets;
+  unit: Unit;
+  findPeople: ReturnType<typeof createPeopleFinder>;
+  homeRate: HomeRate;
+  topUps?: SolanaTopUps;
+  agentSigners?: AgentSigners;
+}
+
+function moneyHandlers({ solana, unit, findPeople, homeRate, topUps, agentSigners }: MoneyDeps): Record<string, Handler> {
+  const userId = (request: FastifyRequest) => auth(request).userId;
+  const param = (request: FastifyRequest, name: string) => (request.params as Record<string, string>)[name] as string;
+  return {
+    ...(topUps
+      ? {
+          createBankTopUp: async (request: FastifyRequest) => ({
+            status: 201,
+            body: await topUps.create(unit, userId(request), body<TopUpInput>(request)),
+          }),
+          getBankTopUp: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await topUps.get(unit, userId(request), param(request, "topUpId")),
+          }),
+        }
+      : {}),
+    ...(agentSigners
+      ? {
+          startAgentWalletSigner: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await agentSigners.start(
+              unit,
+              userId(request),
+              param(request, "agentId"),
+              body<{ per_payment_usd: string }>(request).per_payment_usd,
+            ),
+          }),
+          approveAgentWalletSigner: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await agentSigners.approve(
+              unit,
+              userId(request),
+              param(request, "agentId"),
+              body<{ stamp: string }>(request).stamp,
+            ),
+          }),
+          revokeAgentWalletSigner: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await agentSigners.revoke(unit, userId(request), param(request, "agentId")),
+          }),
+        }
+      : {}),
+    findPeople: async (request) => ({
+      status: 200,
+      body: await unit((tx) => findPeople(tx, userId(request), (request.query as { q?: string }).q)),
+    }),
+    getDollarBalance: async (request) => ({ status: 200, body: await solana.balance(unit, userId(request), homeRate) }),
+    getMoneyWallet: async (request) => ({ status: 200, body: await solana.getWallet(unit, userId(request)) }),
+    draftDollarSend: async (request) => ({
+      status: 201,
+      body: await solana.draft(unit, userId(request), body<DraftInput>(request)),
+    }),
+    approveDollarSend: async (request) => ({
+      status: 200,
+      body: await solana.approve(unit, userId(request), param(request, "sendId"), body<{ stamp: string }>(request).stamp),
+    }),
+    getMoneySend: async (request) => ({
+      status: 200,
+      body: await solana.getSend(unit, userId(request), param(request, "sendId")),
+    }),
+    getMoneyCashOut: async (request) => ({
+      status: 200,
+      body: await solana.getCashOut(unit, userId(request), param(request, "cashOutId")),
+    }),
   };
 }

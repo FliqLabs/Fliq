@@ -23,6 +23,27 @@ export interface Config {
   payLinkBase: string;
   // Decision 12: sandbox and production are separate deployments, so each issues and accepts one key environment.
   keyEnvironment: "test" | "live";
+  // Refactor flags (docs/adr/0002). Both default off, so production behaves exactly as before until they are set.
+  features: Features;
+}
+
+export interface Features {
+  // FLIQ_SOLANA_WALLETS: new signups get a Turnkey passkey wallet holding USDC on Solana.
+  solanaWallets: boolean;
+  // FLIQ_NEAR_DEPOSITS_PAUSED: stop offering new NEAR, 1Click and cross-chain top-up addresses.
+  nearDepositsPaused: boolean;
+}
+
+// Only an explicit "1", "true", "yes" or "on" turns a flag on; anything else, including a typo, leaves it off.
+export function flag(value: string | undefined): boolean {
+  return ["1", "true", "yes", "on"].includes((value ?? "").trim().toLowerCase());
+}
+
+export function featuresFrom(env: NodeJS.ProcessEnv): Features {
+  return {
+    solanaWallets: flag(env.FLIQ_SOLANA_WALLETS),
+    nearDepositsPaused: flag(env.FLIQ_NEAR_DEPOSITS_PAUSED),
+  };
 }
 
 function required(env: NodeJS.ProcessEnv, name: string): string {
@@ -53,5 +74,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     resendApiKey: env.RESEND_API_KEY || undefined,
     payLinkBase: (env.PAY_LINK_BASE_URL ?? "https://pay.fliq.money").replace(/\/+$/, ""),
     keyEnvironment: env.FLIQ_ENV === "production" ? "live" : "test",
+    features: featuresFrom(env),
   };
 }

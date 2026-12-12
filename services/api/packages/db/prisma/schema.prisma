@@ -1066,3 +1066,166 @@ model WalletSend {
   @@map("wallet_sends")
   @@schema("core")
 }
+
+// A user's Solana wallet: a Turnkey sub-organisation whose only root user is their passkey (docs/adr/0002).
+model SolanaWallet {
+  id                String   @id @db.Text
+  userId            String   @unique @map("user_id") @db.Text
+  subOrganizationId String   @unique @map("sub_organization_id") @db.Text
+  walletId          String   @map("wallet_id") @db.Text
+  address           String   @unique @db.Text
+  // False until fliq's fee payer has created the wallet's USDC account; nothing can be received before that.
+  usdcAccountReady  Boolean   @default(false) @map("usdc_account_ready")
+  // The last transaction fliq sent to open that account, and when; a job retries until the account exists.
+  usdcAccountTx     String?   @map("usdc_account_tx") @db.Text
+  usdcAccountTried  DateTime? @map("usdc_account_tried") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([usdcAccountReady])
+  @@map("solana_wallets")
+  @@schema("core")
+}
+
+// A USDC transfer out of a user's Solana wallet, prepared by the API and stamped by the user's passkey.
+model SolanaSend {
+  id                   String    @id @db.Text
+  userId               String    @map("user_id") @db.Text
+  // send or cash_out.
+  kind                 String    @db.Text
+  toAddress            String    @map("to_address") @db.Text
+  units                BigInt
+  memo                 String?   @db.Text
+  // The exact Turnkey request the passkey stamps; one changed byte invalidates the stamp.
+  activityBody         String    @map("activity_body") @db.Text
+  lastValidBlockHeight BigInt    @map("last_valid_block_height")
+  // prepared, submitted, confirmed or failed.
+  state                String    @default("prepared") @db.Text
+  turnkeyStatusId      String?   @map("turnkey_status_id") @db.Text
+  signature            String?   @db.Text
+  error                String?   @db.Text
+  cashOutId            String?   @unique @map("cash_out_id") @db.Text
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  submittedAt          DateTime? @map("submitted_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@index([state, createdAt])
+  @@map("solana_sends")
+  @@schema("core")
+}
+
+// A cash-out paid straight from a user's Solana wallet to a Paycrest order. States follow docs/adr/0002:
+// created, authorized, funding, with_provider, paying_out, settled; refunding, refunded; failed, expired.
+model SolanaCashOut {
+  id              String    @id @db.Text
+  userId          String    @map("user_id") @db.Text
+  recipientId     String    @map("recipient_id") @db.Text
+  provider        String    @db.Text
+  providerOrderId String    @unique @map("provider_order_id") @db.Text
+  currency        String    @db.Text
+  amountUnits     BigInt    @map("amount_units")
+  amountOutMinor  BigInt    @map("amount_out_minor")
+  rate            String    @db.Text
+  receiveAddress  String    @map("receive_address") @db.Text
+  transferUnits   BigInt    @map("transfer_units")
+  memo            String?   @db.Text
+  validUntil      DateTime  @map("valid_until") @db.Timestamptz(6)
+  state           String    @default("created") @db.Text
+  fiatReference   String?   @map("fiat_reference") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@map("solana_cash_outs")
+  @@schema("core")
+}
+
+// Every Turnkey wallet fliq creates, written in its own transaction the moment Turnkey answers. If the signup that
+// asked for it rolls back, the row stays with no attachedAt, so no wallet is ever orphaned unseen; a retry for the
+// same user reuses it instead of making another.
+model SolanaWalletClaim {
+  id                String    @id @db.Text
+  userId            String    @map("user_id") @db.Text
+  subOrganizationId String    @unique @map("sub_organization_id") @db.Text
+  walletId          String    @map("wallet_id") @db.Text
+  address           String    @unique @db.Text
+  attachedAt        DateTime? @map("attached_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId])
+  @@index([attachedAt, createdAt])
+  @@map("solana_wallet_claims")
+  @@schema("core")
+}
+
+// A Paycrest v2 on-ramp: the user pays naira into the provider's account and USDC lands in their wallet.
+// States: created, paid_in, delivered; refunding, refunded; expired, failed.
+model SolanaTopUp {
+  id              String   @id @db.Text
+  userId          String   @map("user_id") @db.Text
+  provider        String   @db.Text
+  providerOrderId String   @unique @map("provider_order_id") @db.Text
+  nairaMinor      BigInt   @map("naira_minor")
+  usdUnits        BigInt   @map("usd_units")
+  rate            String   @db.Text
+  bankName        String   @map("bank_name") @db.Text
+  accountNumber   String   @map("account_number") @db.Text
+  accountName     String   @map("account_name") @db.Text
+  payBy           DateTime @map("pay_by") @db.Timestamptz(6)
+  state           String   @default("created") @db.Text
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([userId, createdAt])
+  @@index([state, createdAt])
+  @@map("solana_top_ups")
+  @@schema("core")
+}
+
+// What Paycrest needs from the person paying naira in. Sealed with the data key; never returned to clients.
+model KycProfile {
+  userId          String   @id @map("user_id") @db.Text
+  fullNameCipher  Bytes    @map("full_name_cipher")
+  birthDateCipher Bytes    @map("birth_date_cipher")
+  idTypeCipher    Bytes    @map("id_type_cipher")
+  idNumberCipher  Bytes    @map("id_number_cipher")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("kyc_profiles")
+  @@schema("core")
+}
+
+// An agent's signer on its owner's Solana wallet. The owner's passkey approves each step; fliq holds the agent's
+// API key sealed with the data key. States: user_pending, policy_pending, active, revoke_pending, revoked.
+model AgentSolanaSigner {
+  agentId          String   @id @map("agent_id") @db.Text
+  userId           String   @map("user_id") @db.Text
+  publicKey        String   @map("public_key") @db.Text
+  privateKeyCipher Bytes    @map("private_key_cipher")
+  capUnits         BigInt   @map("cap_units")
+  turnkeyUserId    String?  @map("turnkey_user_id") @db.Text
+  policyId         String?  @map("policy_id") @db.Text
+  state            String   @default("user_pending") @db.Text
+  // The exact Turnkey request the owner's passkey stamps next.
+  pendingBody      String?  @map("pending_body") @db.Text
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([userId])
+  @@map("agent_solana_signers")
+  @@schema("core")
+}
+
+// One row per holder paid by the one-time vault migration, so a rerun never pays anyone twice.
+model VaultMigrationPayment {
+  userId    String   @id @map("user_id") @db.Text
+  address   String   @db.Text
+  units     BigInt
+  planHash  String   @map("plan_hash") @db.Text
+  signature String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("vault_migration_payments")
+  @@schema("core")
+}

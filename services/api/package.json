@@ -20,13 +20,17 @@
     "mcp:keygen": "tsx apps/mcp/src/keygen.ts",
     "dev:oneclick-mock": "tsx packages/chains/oneclick/server.ts",
     "vault:testnet": "tsx --env-file=.env scripts/vault-testnet.ts",
-    "ledger:drift": "tsx --env-file=.env scripts/ledger-drift.ts"
+    "ledger:drift": "tsx --env-file=.env scripts/ledger-drift.ts",
+    "vault:migration-plan": "tsx --env-file=.env scripts/vault-migration-plan.ts",
+    "vault:migration-run": "tsx --env-file=.env scripts/vault-migration-run.ts"
   },
   "dependencies": {
     "@fliq/spec": "workspace:*",
     "@prisma/client": "6.19.3",
     "@sentry/node": "11.12.0",
     "@simplewebauthn/server": "13.3.3",
+    "@solana-program/token": "0.18.0",
+    "@solana/kit": "8.6.0",
     "borsh": "2.0.0",
     "fastify": "5.12.8",
     "ioredis": "5.8.2",

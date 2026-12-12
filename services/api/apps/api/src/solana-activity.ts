@@ -1,0 +1,183 @@
+import { decrypt } from "../../../packages/db/src/crypto.js";
+import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
+import type { ActivityItem } from "./activity.js";
+import type { Config } from "./config.js";
+import type { Db } from "./db.js";
+import { formatUnits } from "./deposits.js";
+
+const party = (name: string, institution: string | null = null): ActivityItem["party"] => ({
+  name,
+  near_account: null,
+  institution,
+  account_last4: null,
+  photo_url: null,
+});
+
+const item = (
+  id: string,
+  kind: ActivityItem["kind"],
+  status: ActivityItem["status"],
+  at: Date,
+  who: ActivityItem["party"],
+  units: bigint,
+  extra: Partial<ActivityItem> = {},
+): ActivityItem => ({
+  activity_id: `act_${id}`,
+  kind,
+  status,
+  at: at.toISOString(),
+  party: who,
+  provider: null,
+  agent: null,
+  local: null,
+  usd: formatUnits(units, USDC_DECIMALS),
+  token: null,
+  seconds: null,
+  reason: null,
+  ref_id: id,
+  tx_hash: null,
+  ...extra,
+});
+
+// A draft nobody approved, and a top-up nobody paid, are not money, so neither is listed (see #360).
+const SEND_STATUS: Record<string, ActivityItem["status"]> = {
+  submitted: "pending",
+  confirmed: "sent",
+  failed: "failed",
+};
+const CASH_OUT_STATUS: Record<string, ActivityItem["status"]> = {
+  authorized: "pending",
+  funding: "pending",
+  with_provider: "pending",
+  paying_out: "pending",
+  refunding: "pending",
+  settled: "paid",
+  refunded: "refunded",
+  failed: "failed",
+  expired: "expired",
+};
+const TOP_UP_STATUS: Record<string, ActivityItem["status"]> = {
+  paid_in: "pending",
+  refunding: "pending",
+  delivered: "received",
+  refunded: "refunded",
+  failed: "failed",
+};
+
+export async function solanaActivity(
+  tx: Db,
+  config: Config,
+  userId: string,
+  before: Date | null,
+  take: number,
+): Promise<ActivityItem[]> {
+  const wallet = await tx.solanaWallet.findUnique({ where: { userId } });
+  if (!wallet) return [];
+  const when = before ? { createdAt: { lte: before } } : {};
+  const [sent, received, cashOuts, topUps] = await Promise.all([
+    tx.solanaSend.findMany({
+      where: { userId, kind: "send", state: { in: Object.keys(SEND_STATUS) }, ...when },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+    tx.solanaSend.findMany({
+      where: { toAddress: wallet.address, kind: "send", state: { in: ["submitted", "confirmed"] }, ...when },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+    tx.solanaCashOut.findMany({
+      where: { userId, state: { in: Object.keys(CASH_OUT_STATUS) }, ...when },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+    tx.solanaTopUp.findMany({
+      where: { userId, state: { in: Object.keys(TOP_UP_STATUS) }, ...when },
+      orderBy: { createdAt: "desc" },
+      take,
+    }),
+  ]);
+
+  const names = await namesFor(tx, [
+    ...sent.map((row) => ({ address: row.toAddress })),
+    ...received.map((row) => ({ userId: row.userId })),
+  ]);
+  const recipients = await tx.recipient.findMany({
+    where: { id: { in: cashOuts.map((row) => row.recipientId) } },
+  });
+
+  return [
+    ...sent.map((row) =>
+      item(
+        row.id,
+        "transfer_out",
+        SEND_STATUS[row.state] as ActivityItem["status"],
+        row.createdAt,
+        party(names.byAddress.get(row.toAddress) ?? "someone"),
+        row.units,
+      ),
+    ),
+    ...received.map((row) =>
+      item(
+        `${row.id}_in`,
+        "transfer_in",
+        row.state === "confirmed" ? "received" : "pending",
+        row.createdAt,
+        party(names.byUser.get(row.userId) ?? "someone"),
+        row.units,
+      ),
+    ),
+    ...cashOuts.map((row) => {
+      const recipient = recipients.find((candidate) => candidate.id === row.recipientId);
+      return item(
+        row.id,
+        "payout",
+        CASH_OUT_STATUS[row.state] as ActivityItem["status"],
+        row.createdAt,
+        party(
+          recipient ? decrypt(recipient.nameCipher, config.dataKey) : "your bank",
+          recipient?.institutionCode ?? null,
+        ),
+        row.amountUnits,
+        {
+          provider: row.provider,
+          local: { amount: formatUnits(row.amountOutMinor, 2), currency: row.currency },
+        },
+      );
+    }),
+    ...topUps.map((row) =>
+      item(
+        row.id,
+        "deposit",
+        TOP_UP_STATUS[row.state] as ActivityItem["status"],
+        row.createdAt,
+        party("From your bank"),
+        row.usdUnits,
+        {
+          provider: row.provider,
+          local: { amount: formatUnits(row.nairaMinor, 2), currency: "NGN" },
+        },
+      ),
+    ),
+  ];
+}
+
+async function namesFor(tx: Db, parties: ({ address: string } | { userId: string })[]) {
+  const addresses = parties.flatMap((entry) => ("address" in entry ? [entry.address] : []));
+  const userIds = parties.flatMap((entry) => ("userId" in entry ? [entry.userId] : []));
+  const wallets = await tx.solanaWallet.findMany({ where: { address: { in: addresses } } });
+  const users = await tx.user.findMany({
+    where: { id: { in: [...userIds, ...wallets.map((wallet) => wallet.userId)] } },
+    select: { id: true, displayName: true, nearAccount: true },
+  });
+  const nameOf = (id: string) => {
+    const user = users.find((candidate) => candidate.id === id);
+    return user?.displayName ?? user?.nearAccount?.split(".")[0] ?? null;
+  };
+  const byUser = new Map(userIds.flatMap((id) => (nameOf(id) ? [[id, nameOf(id) as string]] : [])));
+  const byAddress = new Map(
+    wallets.flatMap((wallet) =>
+      nameOf(wallet.userId) ? [[wallet.address, nameOf(wallet.userId) as string]] : [],
+    ),
+  );
+  return { byUser, byAddress };
+}
