@@ -390,6 +390,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       usd: "20.00",
       fee_usd: "0.00",
       receive: { amount: "20.00", currency: "USD" },
+      cash_out_id: null,
     });
     expect(body.approval).toMatchObject({ rp_id: config.rpId, credential_ids: [`cred-payer-${suffix}`] });
     expect(JSON.parse(body.approval.body)).toMatchObject({
@@ -492,6 +493,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       memo: "pc-memo",
     });
     const cashOutId = send.cashOutId as string;
+    expect(body.cash_out_id).toBe(cashOutId);
 
     expect(
       (await call(user.access, "POST", `/sends/${body.send_id}/approve`, { stamp: "s" })).json().state,

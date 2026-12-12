@@ -2039,6 +2039,8 @@ export interface components {
                 /** @enum {string} */
                 currency: "USD" | "NGN" | "KES";
             };
+            /** @description For a send to a bank account, the cash-out to follow with GET /money/cash-outs/{cashOutId}. Null for a send to a person. */
+            cash_out_id?: string | null;
             approval: components["schemas"]["DollarSendApprovalRequest"];
         };
         DollarSendApproval: {
