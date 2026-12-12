@@ -22,7 +22,7 @@ final class SavedWalletsTests: XCTestCase {
     // MARK: WalletBook
 
     func testSyncListsTheFixtureWalletsMostRecentlySentToFirst() async {
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(FixtureClient())
         await book.sync()
         XCTAssertEqual(book.saved.map(\.label), ["Tunde's Binance", "Kemi on Base", "Ada's Trust Wallet", "My Phantom"])
@@ -40,7 +40,7 @@ final class SavedWalletsTests: XCTestCase {
     }
 
     func testSavingTheSameAddressTwiceRenamesItAndASendMovesItToTheTop() async throws {
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(FixtureClient())
         await book.sync()
 
@@ -55,7 +55,7 @@ final class SavedWalletsTests: XCTestCase {
 
     func testRenameAndDeleteAreKeptOnTheServer() async throws {
         let api = FixtureClient()
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(api)
         await book.sync()
         let phantomWallet = try XCTUnwrap(book.wallet(chain: "solana", address: phantom))
@@ -63,14 +63,14 @@ final class SavedWalletsTests: XCTestCase {
         try await book.rename(phantomWallet, to: "Phantom")
         try await book.remove(try XCTUnwrap(book.wallet(chain: "tron", address: tron)))
 
-        let fresh = WalletBook(keychain: nil, recents: recents())
+        let fresh = WalletBook(keychain: nil)
         fresh.connect(api)
         await fresh.sync()
         XCTAssertEqual(fresh.saved.map(\.label), ["Tunde's Binance", "Kemi on Base", "Phantom"])
     }
 
     func testARefusedRenamePutsTheOldNameBack() async {
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(FixtureClient())
         await book.sync()
         let ghost = wallet("wal_gone", created: 0)
@@ -80,18 +80,6 @@ final class SavedWalletsTests: XCTestCase {
         } catch {}
         XCTAssertEqual(book.saved.count, 4)
         XCTAssertNil(book.saved.first { $0.label == "Nope" })
-    }
-
-    func testNEARWalletsSentBeforeButNotSavedAreOfferedForNaming() async throws {
-        let sent = recents()
-        sent.record("amaka.near")
-        sent.record("tobi.fliq.near")
-        let book = WalletBook(keychain: nil, recents: sent)
-        book.connect(FixtureClient())
-        XCTAssertEqual(book.sentBefore.map(\.address), ["tobi.fliq.near", "amaka.near"])
-
-        try await book.save(SavedWalletInput(label: "Tobi", chain: "near", address: "tobi.fliq.near"))
-        XCTAssertEqual(book.sentBefore.map(\.address), ["amaka.near"])
     }
 
     // MARK: Addresses
@@ -123,27 +111,6 @@ final class SavedWalletsTests: XCTestCase {
         XCTAssertEqual(WalletChain.guess(solana), .solana)
     }
 
-    func testTheFormNeedsANameAndAnAddressAndAPastedAddressPicksItsNetwork() {
-        var form = WalletForm()
-        XCTAssertFalse(form.canSave)
-        form.address = tron
-        XCTAssertEqual(form.chain, .tron)
-        form.label = "  "
-        XCTAssertFalse(form.canSave)
-        form.label = String(repeating: "a", count: 41)
-        XCTAssertEqual(form.labelProblem, "Keep the name to 40 characters.")
-        form.label = " Ada's Trust Wallet "
-        XCTAssertTrue(form.canSave)
-        XCTAssertEqual(form.input, SavedWalletInput(label: "Ada's Trust Wallet", chain: "tron", address: tron, token: "usdt"))
-
-        form.chain = .bnb
-        form.address = base
-        XCTAssertEqual(form.chain, .bnb, "An 0x address fits Base and BNB Chain, so the picked one stays")
-        form.address = "Amaka.near"
-        XCTAssertEqual(form.chain, .near)
-        XCTAssertEqual(form.input.address, "amaka.near")
-    }
-
     // MARK: Recipients
 
     func testTheFilterSplitsBanksFromStablecoins() {
@@ -171,7 +138,7 @@ final class SavedWalletsTests: XCTestCase {
     // MARK: Send flow
 
     func testASavedWalletOpensTheSendWithItsNetworkAndAddressFilledIn() async throws {
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(FixtureClient())
         await book.sync()
         let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), sends: FixtureSendsAPI(), vault: VaultStore(balance: TokenAmount(baseUnits: 50_000_000)), recents: recents(), wallets: book)
@@ -186,7 +153,7 @@ final class SavedWalletsTests: XCTestCase {
     }
 
     func testAfterASendToAnUnsavedAddressTheAppOffersToSaveItOnce() async throws {
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(FixtureClient())
         await book.sync()
         let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), sends: FixtureSendsAPI(), vault: VaultStore(balance: TokenAmount(baseUnits: 50_000_000)), recents: recents(), wallets: book)
@@ -213,7 +180,7 @@ final class SavedWalletsTests: XCTestCase {
     }
 
     func testNoOfferAfterASendToASavedWallet() async throws {
-        let book = WalletBook(keychain: nil, recents: recents())
+        let book = WalletBook(keychain: nil)
         book.connect(FixtureClient())
         await book.sync()
         let flow = WithdrawFlow(withdrawals: FixtureWithdrawals(), sends: FixtureSendsAPI(), vault: VaultStore(balance: TokenAmount(baseUnits: 50_000_000)), recents: recents(), wallets: book)

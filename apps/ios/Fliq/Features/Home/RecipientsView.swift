@@ -15,8 +15,6 @@ struct RecipientsView: View {
     @State private var search = ""
     @State private var isSearching = false
     @State private var appeared = false
-    @State private var choosingWhatToAdd = false
-    @State private var draft: WalletDraft?
     @State private var renaming: SavedWallet?
     @State private var newLabel = ""
     @State private var deleting: SavedWallet?
@@ -41,17 +39,6 @@ struct RecipientsView: View {
         .task(id: isShown) {
             guard isShown || people.isEmpty else { return }
             if let loaded = try? await environment.api.recentPeople().items { people = loaded }
-        }
-        .confirmationDialog("Add", isPresented: $choosingWhatToAdd, titleVisibility: .hidden) {
-            Button("Bank account") { onAdd() }
-            Button("Stablecoin wallet") { draft = WalletDraft() }
-        }
-        .sheet(item: $draft) { draft in
-            AddWalletView(draft: draft) { self.draft = nil }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
         }
         .alert("Rename wallet", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $newLabel)
@@ -131,7 +118,7 @@ struct RecipientsView: View {
                 .foregroundStyle(Theme.textPrimary)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
-            Button { tap { choosingWhatToAdd = true } } label: {
+            Button { tap(onAdd) } label: {
                 IconLabel("Add", icon: "plus", size: 16)
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(.black)
@@ -140,7 +127,7 @@ struct RecipientsView: View {
                     .background(.white, in: Capsule())
             }
             .buttonStyle(.pressable)
-            .accessibilityLabel("Add a recipient")
+            .accessibilityLabel("Add a bank account")
             .accessibilityIdentifier("recipients.add")
         }
         .padding(.leading, 20)
@@ -247,7 +234,6 @@ struct RecipientsView: View {
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.top, 32)
                     }
-                    if filter != .banks, search.isEmpty, !environment.wallets.sentBefore.isEmpty { sentBefore }
                 }
                 .padding(.top, 8)
                 .padding(.bottom, 40)
@@ -269,39 +255,6 @@ struct RecipientsView: View {
         case .all: "No one yet"
         case .banks: "No bank accounts yet"
         case .stablecoins: "No saved wallets yet"
-        }
-    }
-
-    /// Wallets this iPhone sent to without naming them. A name makes them a saved wallet, on every device.
-    private var sentBefore: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Sent before, not saved")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.horizontal, 20)
-                .padding(.top, 24)
-                .padding(.bottom, 4)
-            ForEach(environment.wallets.sentBefore) { entry in
-                HStack(spacing: 14) {
-                    ChainBadge(chain: .near, size: 46)
-                    Text(WalletAddress.short(entry.address, on: WalletChain.near.rawValue))
-                        .font(.system(size: 15, design: .monospaced))
-                        .foregroundStyle(Theme.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Button("Name it") { tap { draft = WalletDraft(chain: .near, address: entry.address) } }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, 14)
-                        .frame(height: 32)
-                        .background(Theme.surfaceRaised, in: Capsule())
-                        .buttonStyle(.pressable)
-                        .accessibilityLabel("Name the wallet \(entry.address)")
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
-            }
         }
     }
 
