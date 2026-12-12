@@ -10,7 +10,6 @@ struct HomeView: View {
     var onOpenPayout: (String) -> Void = { _ in }
     var onAddMoney: () -> Void = {}
     var onSend: () -> Void = {}
-    var onPay: (RecentRecipient) -> Void = { _ in }
     @State private var selected: ActivityLine?
     /// Remembered on this iPhone, so the balance stays hidden after the app is closed.
     @AppStorage("home.hidesBalance") private var hidesBalance = false
@@ -29,8 +28,8 @@ struct HomeView: View {
                         actions
                             .padding(.horizontal, 20)
                             .padding(.top, 24)
-                        HomePeopleRow(onPay: onPay, onNew: onSend)
-                            .padding(.top, 22)
+                        HomeCards(history: activity?.history ?? [], onCashOut: onSend)
+                            .padding(.top, 28)
                         Spacer(minLength: 24)
                     }
                     .frame(minHeight: max(0, proxy.size.height - Self.recentPeek))
