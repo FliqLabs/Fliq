@@ -1,11 +1,13 @@
 name: CI
 
 on:
+  # Editing a PR's title or description no longer reruns every job; pr-title.yml checks the title on its own.
   pull_request:
-    types: [opened, synchronize, reopened, edited, labeled, unlabeled, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
   merge_group:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
@@ -67,35 +69,6 @@ jobs:
             ios:
               - apps/ios/**
               - spec/fixtures/**
-
-  pr-title:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: amannn/action-semantic-pull-request@v5
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          types: |
-            feat
-            fix
-            refactor
-            test
-            docs
-            chore
-            ci
-            perf
-          scopes: |
-            ios
-            web
-            api
-            contract
-            spec
-            analytics
-            docs
-            ci
-            repo
-          requireScope: true
 
   secrets:
     runs-on: ubuntu-latest
@@ -177,7 +150,11 @@ jobs:
 
   ios:
     needs: changes
-    if: needs.changes.outputs.ios == 'true' && needs.changes.outputs.ios_ready == 'true'
+    # The macOS runner is the costly one: skipped on draft PRs, run once a PR is ready, on main, or by hand.
+    if: >-
+      needs.changes.outputs.ios_ready == 'true' &&
+      github.event.pull_request.draft != true &&
+      (needs.changes.outputs.ios == 'true' || github.event_name == 'workflow_dispatch')
     runs-on: macos-15
     defaults:
       run:
@@ -209,7 +186,7 @@ jobs:
 
   ci-gate:
     if: always()
-    needs: [changes, pr-title, secrets, spec, api, web, contract, ios]
+    needs: [changes, secrets, spec, api, web, contract, ios]
     runs-on: ubuntu-latest
     steps:
       - name: All required jobs passed or were skipped
