@@ -52,8 +52,48 @@ function BankDetails({ topUp }: { topUp: BankTopUp }) {
   );
 }
 
+function Choices({ rate, onBank }: { rate: number | null; onBank: () => void }) {
+  return (
+    <section className="card">
+      <div className="rows">
+        <button type="button" className="row" onClick={onBank}>
+          <Icon name="bank" size={20} />
+          <div className="t">
+            <b>From my bank</b>
+            <span className="muted">Transfer naira from any Nigerian bank. Most people use this.</span>
+          </div>
+          {rate && (
+            <div className="r num" style={{ textAlign: "right" }}>
+              <b>{formatMoney(rate, "NGN")}</b>
+              <div className="muted" style={{ fontSize: 12 }}>
+                per $1
+              </div>
+            </div>
+          )}
+          <Icon name="chevR" size={16} />
+        </button>
+        <button type="button" className="row" disabled>
+          <Icon name="share" size={20} />
+          <div className="t">
+            <b>Ask someone to pay me</b>
+            <span className="muted">Share a link they can pay by bank. Coming soon.</span>
+          </div>
+        </button>
+        <button type="button" className="row" disabled>
+          <Icon name="globe" size={20} />
+          <div className="t">
+            <b>From a crypto wallet</b>
+            <span className="muted">For people who already use crypto. Coming soon.</span>
+          </div>
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function DollarAdd() {
   const balance = useDollarBalance();
+  const [byBank, setByBank] = useState(false);
   const [naira, setNaira] = useState("");
   const amount = Number(naira || 0);
   const rate = balance.data?.home?.currency === "NGN" ? Number(balance.data.home.rate) : null;
@@ -65,10 +105,12 @@ export function DollarAdd() {
       <div className="head">
         <div>
           <h1>Add money</h1>
-          <p>Pay by bank transfer. It arrives as dollars.</p>
+          <p>It shows up in your balance as dollars.</p>
         </div>
       </div>
-      {topUp.data ? (
+      {!byBank ? (
+        <Choices rate={rate} onBank={() => setByBank(true)} />
+      ) : topUp.data ? (
         <BankDetails topUp={topUp.data} />
       ) : (
         <section className="card pad stack">

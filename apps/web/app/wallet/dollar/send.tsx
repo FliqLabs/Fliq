@@ -10,9 +10,10 @@ import { dollarMode } from "../../lib/dollar-flag";
 import { dollars } from "../../lib/dollar-words";
 import { formatMoney } from "../../lib/money";
 import { approveWithPasskey } from "../../lib/passkey-stamp";
+import { subtitle, threadHref, usePeople } from "./people";
 import { dollarKeys, useDollarBalance, useSavedBanks } from "./queries";
 
-type Mode = "person" | "bank";
+type Mode = "person" | "bank" | "me";
 type Target = { to: SendTo; name: string };
 
 function PersonPicker({ onPick }: { onPick: (target: Target) => void }) {
@@ -26,7 +27,7 @@ function PersonPicker({ onPick }: { onPick: (target: Target) => void }) {
   return (
     <div className="stack">
       <div className="field">
-        <label htmlFor="send-person">Name, @handle or email</label>
+        <label htmlFor="send-person">Name, @username or phone</label>
         <input
           className="inp"
           id="send-person"
@@ -93,7 +94,7 @@ function BankPicker({ onPick }: { onPick: (target: Target) => void }) {
   );
 }
 
-function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void }) {
+export function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void }) {
   const queryClient = useQueryClient();
   const approve = useMutation({
     mutationFn: async () => {
@@ -131,6 +132,10 @@ function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void }) {
             <b>{local}</b>
           </dd>
         </div>
+        <div>
+          <dt>Arrives</dt>
+          <dd>{draft.receive.currency === "USD" ? "Right away" : "Usually under a minute"}</dd>
+        </div>
       </dl>
       {approve.isError && <Notice tone="bad">{approve.error.message}</Notice>}
       <button
@@ -146,6 +151,49 @@ function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void }) {
   );
 }
 
+function Start({ onPick, onMode }: { onPick: (target: Target) => void; onMode: (mode: Mode) => void }) {
+  const { people } = usePeople();
+  const before = people?.slice(0, 5) ?? [];
+  return (
+    <div className="stack">
+      <PersonPicker onPick={onPick} />
+      {before.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          <span className="flabel">Sent to before</span>
+          <div className="rows" style={{ padding: 0 }}>
+            {before.map((person) => (
+              <Link key={person.key} className="row" href={threadHref(person)}>
+                <Avatar name={person.name} size="sm" />
+                <div className="t">
+                  <b>{person.name}</b>
+                  <span className="muted">{subtitle(person)}</span>
+                </div>
+                <Icon name="chevR" size={16} />
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="tiles">
+        <button type="button" className="tile" onClick={() => onMode("bank")}>
+          <Icon name="bank" size={20} />
+          <div>
+            <b>To a bank account</b>
+            <span>Pay anyone&apos;s bank in naira</span>
+          </div>
+        </button>
+        <button type="button" className="tile" onClick={() => onMode("me")}>
+          <Icon name="down" size={20} />
+          <div>
+            <b>Cash out to me</b>
+            <span>To my own bank</span>
+          </div>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function DollarSend({ start }: { start: Mode | null }) {
   const balance = useDollarBalance();
   const [mode, setMode] = useState<Mode | null>(start);
@@ -157,7 +205,8 @@ export function DollarSend({ start }: { start: Mode | null }) {
   const tooMuch = available != null && amount > available;
   const draft = useMutation({ mutationFn: () => dollarApi.draftSend(target!.to, amount.toFixed(2)) });
 
-  const title = mode === "bank" ? "Cash out" : "Send";
+  const title =
+    mode === "me" ? "Cash out to my bank" : mode === "bank" ? "Send to a bank account" : "Send money";
 
   if (sent) {
     return (
@@ -166,7 +215,7 @@ export function DollarSend({ start }: { start: Mode | null }) {
           <Icon name="check" size={28} />
           <h1 style={{ margin: 0 }}>Sent to {target?.name}</h1>
           <p className="muted" style={{ margin: 0 }}>
-            {mode === "bank"
+            {mode === "bank" || mode === "me"
               ? "The bank usually shows it in under a minute."
               : "It's already in their balance."}
           </p>
@@ -187,18 +236,7 @@ export function DollarSend({ start }: { start: Mode | null }) {
         </div>
       </div>
       <section className="card pad stack">
-        {!mode && (
-          <div className="stack">
-            <button type="button" className="btn line lg block" onClick={() => setMode("person")}>
-              <Icon name="user" size={18} />
-              To someone on fliq
-            </button>
-            <button type="button" className="btn line lg block" onClick={() => setMode("bank")}>
-              <Icon name="bank" size={18} />
-              To a bank account
-            </button>
-          </div>
-        )}
+        {!mode && !target && <Start onPick={setTarget} onMode={setMode} />}
         {mode &&
           !target &&
           (mode === "person" ? <PersonPicker onPick={setTarget} /> : <BankPicker onPick={setTarget} />)}

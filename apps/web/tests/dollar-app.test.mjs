@@ -5,6 +5,7 @@ import test from "node:test";
 import { dollarModeFrom } from "../app/lib/dollar-flag.ts";
 import { CRYPTO_WORDS, dollars, plainActivity } from "../app/lib/dollar-words.ts";
 import { base64url, stampChallenge, stampFrom } from "../app/lib/passkey-stamp.ts";
+import { againAmount, bubbleStatus, counterparts, quickAmounts, thread } from "../app/lib/dollar-threads.ts";
 
 test("the dollar app is off unless the flag says on or mock", () => {
   assert.equal(dollarModeFrom(undefined), "off");
@@ -90,6 +91,12 @@ test("no activity wording ever names a chain, token or address", () => {
   }
 });
 
+// The one place crypto is named on purpose: the last, opt-in Add money choice for people who already use it.
+const ALLOWED_CRYPTO_COPY = new Set([
+  "From a crypto wallet",
+  "For people who already use crypto. Coming soon.",
+]);
+
 test("the dollar screens show no crypto words", () => {
   const dir = new URL("../app/wallet/dollar/", import.meta.url);
   for (const file of readdirSync(dir).filter((name) => name.endsWith(".tsx"))) {
@@ -99,6 +106,66 @@ test("the dollar screens show no crypto words", () => {
       ...source.matchAll(/`([^`]*\s[^`]*)`/g),
     ].map((match) => match[1].replace(/\$\{[^}]*\}/g, " "));
     assert.ok(shown.length > 0, `${file} has no visible text to check`);
-    for (const text of shown) assert.doesNotMatch(text, CRYPTO_WORDS, `${file}: "${text.trim()}"`);
+    for (const text of shown) {
+      if (ALLOWED_CRYPTO_COPY.has(text.trim())) continue;
+      assert.doesNotMatch(text, CRYPTO_WORDS, `${file}: "${text.trim()}"`);
+    }
   }
+});
+
+const item = (id, minutes, kind, name, usd, status = "sent", institution = null) => ({
+  activity_id: id,
+  at: new Date(Date.UTC(2026, 11, 12, 10, minutes)).toISOString(),
+  kind,
+  status,
+  party: { name, institution },
+  usd,
+});
+
+test("activity groups into one thread per person or bank account, newest first", () => {
+  const items = [
+    item("a", 1, "transfer_out", "@Tolu", "20.00"),
+    item("b", 5, "transfer_in", "@tolu", "5.00", "received"),
+    item("c", 3, "payout", "Ada Obi", "40.00", "paid", "GTBank"),
+    item("d", 2, "deposit", "From your bank", "100.00", "received"),
+    item("e", 4, "payout", "Ada Obi", "10.00", "paid", "OPay"),
+  ];
+  const people = counterparts(items);
+  assert.deepEqual(
+    people.map((person) => [person.key, person.count]),
+    [
+      ["person:tolu", 2],
+      ["bank:Ada Obi|OPay", 1],
+      ["bank:Ada Obi|GTBank", 1],
+    ],
+  );
+  assert.equal(people[0].name, "Tolu");
+  const bubbles = thread(items, "person:tolu");
+  assert.deepEqual(
+    bubbles.map((bubble) => [bubble.id, bubble.mine]),
+    [
+      ["a", true],
+      ["b", false],
+    ],
+  );
+  assert.equal(bubbleStatus(bubbles[0]), "Delivered");
+  assert.equal(bubbleStatus(bubbles[1]), "Received");
+});
+
+test("send again offers the last amount that went through, never one that failed or came in", () => {
+  const items = [
+    item("a", 1, "transfer_out", "@ada", "20.00"),
+    item("b", 2, "transfer_out", "@ada", "35.5", "failed"),
+    item("c", 3, "transfer_in", "@ada", "99.00", "received"),
+  ];
+  assert.equal(againAmount(thread(items, "person:ada")), "20.00");
+  assert.equal(againAmount([]), null);
+  assert.deepEqual(quickAmounts("20.00"), [
+    { usd: "20.00", again: true },
+    { usd: "5.00", again: false },
+    { usd: "10.00", again: false },
+    { usd: "50.00", again: false },
+  ]);
+  assert.equal(quickAmounts(null).length, 4);
+  assert.ok(quickAmounts("12.00").every((quick, index) => index === 0 || !quick.again));
 });

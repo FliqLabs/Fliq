@@ -4,5 +4,5 @@ import { DollarSend } from "../dollar/send";
 
 export default function CashOutPage() {
   if (!dollarAppOn) notFound();
-  return <DollarSend start="bank" />;
+  return <DollarSend start="me" />;
 }

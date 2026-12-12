@@ -6,6 +6,7 @@ import { Icon } from "../../components/app/icons";
 import { BigMoney } from "../../components/app/ui";
 import { formatMoney } from "../../lib/money";
 import { DollarActivityRows } from "./activity-list";
+import { PeopleRow } from "./people";
 import { useDollarActivity, useDollarBalance } from "./queries";
 
 function Balance() {
@@ -56,20 +57,7 @@ function Balance() {
                   : " "}
         </div>
       </div>
-      <div className="acts3">
-        <Link className="btn ink lg" href="/wallet/add">
-          <Icon name="plus" size={18} />
-          Add money
-        </Link>
-        <Link className="btn line lg" href="/wallet/send">
-          <Icon name="send" size={18} />
-          Send
-        </Link>
-        <Link className="btn line lg" href="/wallet/cash-out">
-          <Icon name="bank" size={18} />
-          Cash out
-        </Link>
-      </div>
+      <TopActions />
     </section>
   );
 }
@@ -90,17 +78,30 @@ function Recent() {
   );
 }
 
+function TopActions() {
+  return (
+    <div className="acts3">
+      <Link className="btn ink lg" href="/wallet/add">
+        <Icon name="plus" size={18} />
+        Add money
+      </Link>
+      <Link className="btn line lg" href="/wallet/send">
+        <Icon name="send" size={18} />
+        Send
+      </Link>
+    </div>
+  );
+}
+
 export function DollarHome() {
   return (
     <div className="page">
       <div className="head">
-        <div>
-          <h1>Your dollar account</h1>
-          <p>Keep dollars. Send naira to any bank in seconds. Only your Face ID moves your money.</p>
-        </div>
+        <h1>Home</h1>
       </div>
       <div className="stack">
         <Balance />
+        <PeopleRow />
         <Recent />
       </div>
     </div>

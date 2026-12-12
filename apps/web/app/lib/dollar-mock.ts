@@ -46,6 +46,30 @@ const ACTIVITY: DollarActivityItem[] = [
     party: { name: "From your bank", institution: null },
     usd: "69.93",
   },
+  {
+    activity_id: "act_demo_4",
+    at: ago(60 * 26),
+    kind: "transfer_out",
+    status: "sent",
+    party: { name: "@tolu", institution: null },
+    usd: "20.00",
+  },
+  {
+    activity_id: "act_demo_5",
+    at: ago(60 * 24 * 6),
+    kind: "payout",
+    status: "paid",
+    party: { name: "Ada Obi", institution: "GTBank" },
+    usd: "40.00",
+  },
+  {
+    activity_id: "act_demo_6",
+    at: ago(60 * 24 * 9),
+    kind: "transfer_out",
+    status: "sent",
+    party: { name: "@musa", institution: null },
+    usd: "10.00",
+  },
 ];
 
 function draftId() {
