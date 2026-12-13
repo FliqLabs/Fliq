@@ -161,12 +161,12 @@ export function ProofHero() {
         <h1
           className={`${display.className} text-[clamp(40px,7vw,84px)] leading-[0.95] font-black tracking-[-0.05em] text-[#fafaf7] uppercase`}
         >
-          Dollars in.
+          Money fluent
           <br />
-          Your bank account out.
+          in every currency
         </h1>
         <p className="mx-auto mt-6 max-w-[480px] text-base leading-7 text-zinc-400 md:text-lg">
-          Hold dollars. Send them to any Nigerian bank, and see exactly what arrives before you pay.
+          Move money across borders without the complexity.
         </p>
         <div className="mt-8 flex flex-wrap justify-center gap-2.5">
           <MarketingActionLink href="/dashboard">Get started</MarketingActionLink>
