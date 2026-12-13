@@ -76,18 +76,36 @@ function Phone({
   className?: string;
 }) {
   return (
-    <div
-      className={`relative w-full shrink-0 overflow-hidden rounded-[38px] border border-[#2f2f2f] bg-black p-[7px] shadow-[0_30px_80px_-30px_rgba(165,148,255,0.35)] ${className}`}
-    >
-      <Image
-        src={screen.src}
-        alt={screen.alt}
-        width={screenWidth}
-        height={screen.height}
-        priority={priority}
-        sizes={sizes}
-        className="h-auto w-full rounded-[31px]"
+    <div className={`relative w-full shrink-0 self-start ${className}`}>
+      <span
+        aria-hidden="true"
+        className="absolute top-[18%] -left-[3px] h-[7%] w-[3px] rounded-l-sm bg-[#2a2a2a]"
       />
+      <span
+        aria-hidden="true"
+        className="absolute top-[27%] -left-[3px] h-[7%] w-[3px] rounded-l-sm bg-[#2a2a2a]"
+      />
+      <span
+        aria-hidden="true"
+        className="absolute top-[22%] -right-[3px] h-[11%] w-[3px] rounded-r-sm bg-[#2a2a2a]"
+      />
+      <div className="relative overflow-hidden rounded-[17%/8%] border border-[#3a3a3a] bg-black p-[3.2%] shadow-[0_30px_80px_-30px_rgba(165,148,255,0.35),inset_0_0_0_2px_#111]">
+        <div className="relative overflow-hidden rounded-[13%/6%]">
+          <Image
+            src={screen.src}
+            alt={screen.alt}
+            width={screenWidth}
+            height={screen.height}
+            priority={priority}
+            sizes={sizes}
+            className="block h-auto w-full"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-[1.6%] left-1/2 h-[3.6%] w-[31%] -translate-x-1/2 rounded-full bg-black"
+          />
+        </div>
+      </div>
     </div>
   );
 }
@@ -137,7 +155,7 @@ function Tile({
       <p className="mt-3 max-w-sm text-[15px] leading-6 text-zinc-400">{body}</p>
       {children}
       {shots.length > 0 && (
-        <div className="mt-10 flex h-[330px] w-full justify-center gap-4 lg:mt-12 lg:h-[400px]">
+        <div className="mt-10 flex h-[340px] w-full items-start justify-center gap-4 lg:mt-12 lg:h-[420px]">
           {shots.map((screen, index) => (
             <Phone
               key={screen.src}
