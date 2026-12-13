@@ -17,8 +17,7 @@ export function LiveRate({ className = "" }: { className?: string }) {
     retry: false,
   });
   const rate = query.data;
-  const value =
-    rate && corridor ? moneyFormatter(corridor).format(rate.rate) : query.isPending ? "-" : "Unavailable";
+  const value = rate && corridor ? moneyFormatter(corridor).format(rate.rate) : null;
 
   return (
     <Link href="/rates" className={`group ${className}`}>
@@ -30,7 +29,13 @@ export function LiveRate({ className = "" }: { className?: string }) {
         Live now
       </p>
       <p className="mt-6 text-sm text-zinc-400">1 USDC lands in a Nigerian bank account as</p>
-      <p className="mt-2 text-5xl font-semibold tracking-tight tabular-nums lg:text-6xl">{value}</p>
+      {value ? (
+        <p className="mt-2 text-5xl font-semibold tracking-tight tabular-nums lg:text-6xl">{value}</p>
+      ) : (
+        <p className="mt-4 text-lg font-medium text-zinc-300">
+          {query.isPending ? "Checking providers" : "Open the live rates"}
+        </p>
+      )}
       <p className="mx-auto mt-5 max-w-xs text-sm leading-6 text-zinc-400">
         {rate
           ? rate.providers_quoting === 1
