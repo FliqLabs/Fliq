@@ -413,10 +413,10 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
         data: {
           id,
           userId,
-          institutionCode: "GTBINGLA",
+          institutionCode: "058",
           accountCipher: encrypt("0123456789", config.dataKey),
           nameCipher: encrypt("Tobi A.", config.dataKey),
-          lookupHash: keyedHash(`GTBINGLA:0123456789:${id}`, config.hashKey),
+          lookupHash: keyedHash(`058:0123456789:${id}`, config.hashKey),
           savedAt: START,
         },
       }),
