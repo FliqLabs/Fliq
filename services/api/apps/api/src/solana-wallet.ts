@@ -350,7 +350,7 @@ export function createSolanaWallets({
         wallet: await walletOf(tx, userId),
         user: await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { homeCurrency: true } }),
         arriving: await tx.solanaTopUp.aggregate({
-          where: { userId, state: "paid_in" },
+          where: { userId, state: { in: ["paid_in", "bridging", "bridge_failed"] } },
           _sum: { usdUnits: true },
         }),
       }));

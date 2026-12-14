@@ -305,7 +305,7 @@ export interface paths {
         put?: never;
         /**
          * Add dollars by paying naira from a bank
-         * @description Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set. Opens a Paycrest on-ramp order that turns naira into USDC on Solana, paid into the user's wallet. Pay the exact naira to the account returned before pay_by. Up to 50,000 naira. The first top-up needs kyc; later ones reuse it. Failed naira is refunded to refund_recipient_id, or to the user's own saved account.
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set; answers 503 route_unavailable until the Base hop (FLIQ_BASE_HOP_KEY) is set too. Opens a Paycrest on-ramp order that turns naira into USDC on Base, which fliq brings to the user's Solana wallet with Circle CCTP. usd is what lands after Circle's fees, rounded down to the cent. Pay the exact naira to the account returned before pay_by. Up to 5,000,000 naira. The first top-up needs kyc; later ones reuse it. Failed naira is refunded to refund_recipient_id, or to the user's own saved account. While the dollars cross to Solana, GET /topups/{topUpId} keeps showing paid_in.
          */
         post: operations["createBankTopUp"];
         delete?: never;
@@ -2014,7 +2014,7 @@ export interface components {
             } | null;
         };
         BankTopUpRequest: {
-            /** @description Naira to pay in, as a decimal string, at most "50000.00" */
+            /** @description Naira to pay in, as a decimal string, at most "5000000.00" */
             naira: string;
             /** @description A saved account in the user's own name for refunds. Defaults to the user's own account. */
             refund_recipient_id?: string;

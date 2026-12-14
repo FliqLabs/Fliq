@@ -12,6 +12,9 @@ import { DEFAULT_VELOCITY } from "../apps/api/src/payouts.js";
 import { sandboxAdapters } from "../apps/api/src/sandbox.js";
 import { attestationFrom, createSolanaWallets } from "../apps/api/src/solana-wallet.js";
 import { createSolanaTopUps } from "../apps/api/src/solana-topups.js";
+import { createTopUpBridge } from "../apps/api/src/topup-bridge.js";
+import type { Burn, BaseHop, Iris, ReceiptStatus } from "../packages/chains/base/index.js";
+import { getBase58Decoder } from "@solana/kit";
 import { createAgentSigners } from "../apps/api/src/solana-agents.js";
 import type { OnrampRequest } from "../packages/providers/paycrest/onramp.js";
 import { ProviderError } from "../packages/providers/errors.js";
@@ -20,6 +23,7 @@ import { encrypt, keyedHash } from "../packages/db/src/crypto.js";
 import { DEFAULT_ROUTING_CONFIG, NO_SIGNALS } from "../packages/domain/routing.js";
 import type { OrderStatus, ProviderAdapter } from "../packages/providers/types.js";
 import {
+  usdcAccountOf,
   TurnkeyError,
   type StampedRequest,
   type Wallet,
@@ -238,6 +242,50 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     },
   };
 
+  const HOP = `0x${suffix.padStart(40, "0")}`;
+  const hopState = { usdc: 0n, allowance: 0n, chainNonce: 0, signed: 0 };
+  const approvals: bigint[] = [];
+  const signedBurns: { burn: Burn; nonce: number; hash: string; raw: `0x${string}` }[] = [];
+  const broadcasts: `0x${string}`[] = [];
+  const receipts = new Map<string, ReceiptStatus>();
+  const hop: BaseHop = {
+    address: HOP,
+    usdcBalance: async () => hopState.usdc,
+    allowance: async () => hopState.allowance,
+    approve: async (units) => {
+      approvals.push(units);
+      hopState.allowance = units;
+    },
+    nonce: async () => hopState.chainNonce,
+    signBurn: async (burn, nonce) => {
+      hopState.signed += 1;
+      const hash = `0x${suffix}${hopState.signed.toString(16).padStart(56, "0")}` as `0x${string}`;
+      const raw = `0xfeed${hopState.signed}` as const;
+      signedBurns.push({ burn, nonce, hash, raw });
+      return { hash, raw };
+    },
+    broadcast: async (raw) => void broadcasts.push(raw),
+    receipt: async (hash) => receipts.get(hash) ?? "pending",
+  };
+  const forwards = new Map<string, { forwardState: string; mintTx: string | null }>();
+  const iris: Iris = {
+    fees: async () => ({
+      fast: { finality: 1000, minimumFeeBps: 1.3, forwardFeeHigh: 84_596n },
+      standard: { finality: 2000, minimumFeeBps: 0, forwardFeeHigh: 84_596n },
+    }),
+    fastAllowance: async () => 54_635_455n,
+    forward: async (hash) => forwards.get(hash) ?? null,
+  };
+  const bridgeLog: string[] = [];
+  let clockOffsetMs = 0;
+  const bridgeDeps = {
+    hop,
+    iris,
+    now: () => new Date(Date.now() + clockOffsetMs),
+    log: (message: string) => void bridgeLog.push(message),
+  };
+  const bridge = createTopUpBridge(bridgeDeps);
+
   const FEE = 340_000n;
   const orders: string[] = [];
   const paycrest = {
@@ -284,7 +332,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     now,
   };
   const solana = createSolanaWallets({ config, wallets, unit, cashOut: paycrest, now });
-  const solanaTopUps = createSolanaTopUps({ config, onramp, now });
+  const solanaTopUps = createSolanaTopUps({ config, onramp, bridge, now });
   const agentSigners = createAgentSigners({ config, wallets });
   const app = buildApp({
     config,
@@ -663,8 +711,28 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     }
   });
 
-  it("tops up from a bank: KYC once, refund to the user's own account, capped at 50,000 naira", async () => {
-    const user = await holder("topup", 0n);
+  async function bridgeable(label: string) {
+    const user = await holder(label, 0n);
+    const address = getBase58Decoder().decode(randomBytes(32));
+    await unit((tx) => tx.solanaWallet.update({ where: { userId: user.userId }, data: { address } }));
+    return { ...user, address };
+  }
+
+  async function paidToHop(access: string) {
+    const topUp = (await call(access, "POST", "/topups/bank", { naira: "13763.20" })).json();
+    const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+    await webhook(orderId, "payment_order.deposited", { status: "deposit_received" });
+    expect((await webhook(orderId, "payment_order.settled", { status: "paid" })).json().outcome).toBe(
+      "advanced",
+    );
+    return { topUp, orderId };
+  }
+
+  const stored = (topUpId: string) =>
+    unit((tx) => tx.solanaTopUp.findUniqueOrThrow({ where: { id: topUpId } }));
+
+  it("tops up from a bank: KYC once, refund to the user's own account, capped at 5,000,000 naira", async () => {
+    const user = await bridgeable("topup");
     const noKyc = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
     expect(noKyc.json().error.code).toBe("kyc_required");
 
@@ -673,15 +741,17 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(noRefund.json().error.code).toBe("refund_account_required");
 
     await savedBank(user.userId);
-    const over = await call(user.access, "POST", "/topups/bank", { naira: "50000.01" });
+    const over = await call(user.access, "POST", "/topups/bank", { naira: "5000000.01" });
     expect(over.statusCode).toBe(400);
+    expect(over.json().error.message).toBe("The most you can add at once is ₦5,000,000.");
 
     const reply = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
     expect(reply.statusCode, "KYC given once is kept").toBe(201);
     const topUp = reply.json();
+    // 10 USDC to the hop, less at most 0.0016 CCTP and 0.0846 forwarding, rounded down to the cent.
     expect(topUp).toMatchObject({
       naira: "13763.20",
-      usd: "10.00",
+      usd: "9.91",
       bank_name: "GTBank",
       account_number: "0123456789",
       account_name: "PAYCREST",
@@ -689,7 +759,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(onrampOrders.at(-1)).toMatchObject({
       reference: topUp.topup_id,
       nairaMinor: 1_376_320n,
-      solanaAddress: user.address,
+      recipient: { address: HOP, network: "base" },
       refundAccount: { institutionCode: "GTBINGLA", accountNumber: "0123456789", accountName: "Tobi A." },
       kyc: {
         fullName: "Tobi Adebayo",
@@ -697,20 +767,20 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
         idDocument: { type: "BVN", number: "12345678901" },
       },
     });
-    const stored = await unit((tx) => tx.kycProfile.findUniqueOrThrow({ where: { userId: user.userId } }));
-    expect(Buffer.from(stored.idNumberCipher).toString("utf8")).not.toContain("12345678901");
+    const kycRow = await unit((tx) => tx.kycProfile.findUniqueOrThrow({ where: { userId: user.userId } }));
+    expect(Buffer.from(kycRow.idNumberCipher).toString("utf8")).not.toContain("12345678901");
 
     const orderId = `onramp-${suffix}-${onrampOrders.length}`;
     expect(
       (await webhook(orderId, "payment_order.deposited", { status: "deposit_received" })).json().outcome,
     ).toBe("advanced");
-    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("10.00");
+    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("9.91");
     const activity = (await call(user.access, "GET", "/activity")).json().items;
     expect(activity).toContainEqual(
       expect.objectContaining({
         kind: "deposit",
         status: "pending",
-        usd: "10.00",
+        usd: "9.91",
         local: { amount: "13763.20", currency: "NGN" },
       }),
     );
@@ -718,8 +788,12 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect((await webhook(orderId, "payment_order.settled", { status: "paid" })).json().outcome).toBe(
       "advanced",
     );
-    expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("delivered");
-    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("0.00");
+    expect(
+      (await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state,
+      "the user sees the dollars on their way while fliq bridges them",
+    ).toBe("paid_in");
+    expect((await stored(topUp.topup_id)).state).toBe("bridging");
+    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("9.91");
 
     onrampRefuses = true;
     try {
@@ -745,6 +819,158 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", nin: "12345678901" },
     });
     expect(reply.json().error.code).toBe("cannot_receive_yet");
+  });
+
+  it("bridges a top-up Paycrest paid to the Base hop: one burn to the user's USDC account, then delivered", async () => {
+    const user = await bridgeable("bridge");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 1_000n * DOLLAR;
+    hopState.allowance = 0n;
+    const tokenAccount = await usdcAccountOf(user.address);
+    const mine = () => signedBurns.filter((signed) => signed.burn.tokenAccount === tokenAccount);
+    const { topUp, orderId } = await paidToHop(user.access);
+    expect((await webhook(orderId, "payment_order.settled", { status: "paid" })).json().outcome).toBe(
+      "duplicate",
+    );
+
+    await Promise.all([bridge.advance(unit), bridge.advance(unit)]);
+    expect(mine(), "two sweeps at once burn once").toHaveLength(1);
+    const burn = mine()[0]!;
+    expect(burn.burn).toEqual({
+      amount: 10n * DOLLAR,
+      tokenAccount,
+      maxFee: 1_560n + 84_596n,
+      finality: 1000,
+    });
+    expect(approvals.at(-1), "the hop approves TokenMessengerV2 once, for many top-ups").toBe(
+      100_000n * DOLLAR,
+    );
+    const row = await stored(topUp.topup_id);
+    expect(broadcasts.filter((raw) => raw === row.bridgeRawTx)).toHaveLength(1);
+    expect(row).toMatchObject({
+      state: "bridging",
+      bridgeTxHash: burn.hash,
+      bridgeHop: HOP,
+      bridgeMaxFee: 86_156n,
+    });
+
+    expect(
+      (await webhook(orderId, "payment_order.validated", { status: "paid" })).json().outcome,
+      "another paid event changes nothing",
+    ).toBe("ignored");
+    await bridge.advance(unit);
+    expect(mine(), "an unmined burn is sent again, never signed again").toHaveLength(1);
+    expect(broadcasts.filter((raw) => raw === row.bridgeRawTx)).toHaveLength(2);
+
+    receipts.set(burn.hash, "success");
+    forwards.set(burn.hash, { forwardState: "PENDING", mintTx: null });
+    await bridge.advance(unit);
+    expect((await stored(topUp.topup_id)).state).toBe("bridging");
+    expect((await stored(topUp.topup_id)).bridgeBurnedAt).not.toBeNull();
+
+    forwards.set(burn.hash, { forwardState: "COMPLETE", mintTx: "5mintSig" });
+    await bridge.advance(unit);
+    expect(await stored(topUp.topup_id)).toMatchObject({ state: "delivered", mintSignature: "5mintSig" });
+    expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("delivered");
+    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("0.00");
+    expect(mine()).toHaveLength(1);
+  });
+
+  it("burns once when two API processes bridge the same top-up", async () => {
+    const user = await bridgeable("twoproc");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 1_000n * DOLLAR;
+    const tokenAccount = await usdcAccountOf(user.address);
+    const { topUp } = await paidToHop(user.access);
+    const other = createTopUpBridge(bridgeDeps);
+    await Promise.all([bridge.advance(unit), other.advance(unit)]);
+    const row = await stored(topUp.topup_id);
+    const raws = signedBurns
+      .filter((signed) => signed.burn.tokenAccount === tokenAccount)
+      .map((signed) => signed.raw);
+    expect(
+      broadcasts.filter((raw) => raws.includes(raw)),
+      "only the burn that was recorded is sent",
+    ).toEqual([row.bridgeRawTx]);
+    receipts.set(row.bridgeTxHash!, "success");
+    forwards.set(row.bridgeTxHash!, { forwardState: "COMPLETE", mintTx: null });
+    await other.advance(unit);
+    expect((await stored(topUp.topup_id)).state).toBe("delivered");
+  });
+
+  it("leaves a top-up for ops when the hop is short of USDC, and never burns for it", async () => {
+    const user = await bridgeable("short");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 0n;
+    const tokenAccount = await usdcAccountOf(user.address);
+    const { topUp } = await paidToHop(user.access);
+    await bridge.advance(unit);
+    expect(await stored(topUp.topup_id)).toMatchObject({
+      state: "bridging",
+      bridgeError: "hop_short",
+      bridgeTxHash: null,
+    });
+
+    clockOffsetMs = 16 * 60_000;
+    try {
+      await bridge.advance(unit);
+    } finally {
+      clockOffsetMs = 0;
+    }
+    expect(await stored(topUp.topup_id)).toMatchObject({ state: "bridge_failed", bridgeError: "hop_short" });
+    expect(bridgeLog.at(-1)).toContain(`${topUp.topup_id} bridge_failed (hop_short)`);
+    expect(signedBurns.filter((signed) => signed.burn.tokenAccount === tokenAccount)).toEqual([]);
+    expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("paid_in");
+    expect((await call(user.access, "GET", "/balance")).json().on_the_way_usd).toBe("9.91");
+  });
+
+  it("marks a burn that reverted on Base for ops", async () => {
+    const user = await bridgeable("revert");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 1_000n * DOLLAR;
+    const { topUp } = await paidToHop(user.access);
+    await bridge.advance(unit);
+    const row = await stored(topUp.topup_id);
+    receipts.set(row.bridgeTxHash!, "reverted");
+    await bridge.advance(unit);
+    expect(await stored(topUp.topup_id)).toMatchObject({
+      state: "bridge_failed",
+      bridgeError: "burn_reverted",
+    });
+  });
+
+  it("opens no order when the Base hop is not configured", async () => {
+    const user = await bridgeable("nohop");
+    await savedBank(user.userId);
+    const orders = onrampOrders.length;
+    const withoutHop = createSolanaTopUps({ config, onramp, now });
+    await expect(
+      withoutHop.create(unit, user.userId, {
+        naira: "13763.20",
+        kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", bvn: "12345678901" },
+      }),
+    ).rejects.toMatchObject({ status: 503, code: "route_unavailable" });
+    expect(onrampOrders.length).toBe(orders);
   });
 
   it("finds fliq people by name, and by email only in full and without showing it", async () => {
