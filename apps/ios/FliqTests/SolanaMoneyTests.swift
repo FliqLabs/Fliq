@@ -64,7 +64,7 @@ final class SolanaMoneyTests: XCTestCase {
         await model.start()
         XCTAssertEqual(model.stage, .identity)
 
-        model.identity = TopUpIdentity(fullName: "Ada Obi", birthDate: Date(timeIntervalSince1970: 0), document: .nin, number: "00000000000")
+        model.identity = TopUpIdentity(firstName: "Ada", lastName: "Obi", birthDate: Date(timeIntervalSince1970: 0), document: .nin, number: "00000000000")
         await model.confirmIdentity()
         XCTAssertEqual(model.stage, .paying)
         XCTAssertEqual(model.topUp?.accountNumber, "0000000000")
@@ -81,7 +81,7 @@ final class SolanaMoneyTests: XCTestCase {
         _ = model.type("60000")
         XCTAssertNil(model.naira)
         XCTAssertNotNil(model.amountNote)
-        XCTAssertFalse(TopUpIdentity(fullName: "Ada", birthDate: .now, document: .bvn, number: "00000000000").isComplete)
+        XCTAssertFalse(TopUpIdentity(firstName: "Ada", lastName: "", birthDate: .now, document: .bvn, number: "00000000000").isComplete)
     }
 }
 

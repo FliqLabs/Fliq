@@ -15,7 +15,7 @@ final class WalletCardsTests: XCTestCase {
         await environment.refreshKyc()
         XCTAssertEqual(environment.kyc, .required)
 
-        try await api.saveKyc(TopUpIdentity(fullName: "Tobi Adebayo", birthDate: .distantPast, document: .nin, number: "12345678901"))
+        try await api.saveKyc(TopUpIdentity(firstName: "Tobi", lastName: "Adebayo", birthDate: .distantPast, document: .nin, number: "12345678901"))
         await environment.refreshKyc()
         XCTAssertEqual(environment.kyc, .done)
     }
@@ -39,14 +39,43 @@ final class WalletCardsTests: XCTestCase {
         XCTAssertEqual(environment.kyc, .required, "Asked next, on the card")
     }
 
-    func testTheIdentityNeedsTwoNamesAndElevenDigits() {
+    func testTheIdentityNeedsBothNamesAndElevenDigits() {
         var identity = TopUpIdentity.blank
-        identity.fullName = "Tobi"
+        identity.firstName = "Tobi"
         identity.number = "12345678901"
         XCTAssertFalse(identity.isComplete)
-        identity.fullName = "Tobi Adebayo"
+        identity.lastName = " Adebayo "
         XCTAssertTrue(identity.isComplete)
+        XCTAssertEqual(identity.fullName, "Tobi Adebayo")
         identity.number = "1234"
         XCTAssertFalse(identity.isComplete)
+    }
+
+    func testTheMoveWalksThroughItsStepsAndEndsOnTheWallet() async {
+        let environment = AppEnvironment(api: FixtureClient(), dollarAPI: FixtureDollarAPI(hasWallet: false), rail: .vault)
+        var seen: [MoveDollarsModel.Step?] = []
+        let model = MoveDollarsModel(register: { _ in (Data("{}".utf8), nil) })
+        XCTAssertEqual(model.state(of: .faceID), .waiting)
+        let run = Task { await model.run(environment) }
+        while !model.isDone {
+            if seen.last != model.step { seen.append(model.step) }
+            await Task.yield()
+        }
+        await run.value
+        XCTAssertEqual(seen.compactMap { $0 }.first, .faceID)
+        XCTAssertTrue(seen.contains(.wallet), "The wallet step shows while it is made")
+        XCTAssertEqual(MoveDollarsModel.Step.allCases.map(model.state(of:)), [.done, .done, .done])
+        XCTAssertEqual(environment.rail, .dollar)
+        XCTAssertNil(model.problem)
+    }
+
+    func testCancellingFaceIDLeavesTheSheetAsItWas() async {
+        let environment = AppEnvironment(api: FixtureClient(), dollarAPI: FixtureDollarAPI(hasWallet: false), rail: .vault)
+        let model = MoveDollarsModel(register: { _ in throw PasskeyError.cancelled })
+        await model.run(environment)
+        XCTAssertNil(model.step)
+        XCTAssertFalse(model.isDone)
+        XCTAssertNil(model.problem)
+        XCTAssertEqual(environment.rail, .vault)
     }
 }

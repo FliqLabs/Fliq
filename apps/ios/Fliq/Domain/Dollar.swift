@@ -84,13 +84,20 @@ struct TopUpIdentity: Sendable, Equatable {
         case bvn, nin
     }
 
-    var fullName: String
+    var firstName: String
+    var lastName: String
     var birthDate: Date
     var document: Document
     var number: String
 
+    /// As the bank has it: first name, then last name.
+    var fullName: String {
+        [firstName, lastName].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     var isComplete: Bool {
-        fullName.split(separator: " ").count >= 2 && number.count == 11 && number.allSatisfy(\.isNumber)
+        !firstName.trimmingCharacters(in: .whitespaces).isEmpty && !lastName.trimmingCharacters(in: .whitespaces).isEmpty
+            && number.count == 11 && number.allSatisfy(\.isNumber)
     }
 }
 

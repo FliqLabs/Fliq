@@ -13,6 +13,7 @@ struct HomeView: View {
     var onGetPaid: () -> Void = {}
     var onSendToBank: () -> Void = {}
     @State private var selected: ActivityLine?
+    @Environment(AppEnvironment.self) private var environment
     /// Remembered on this iPhone, so the balance stays hidden after the app is closed.
     @AppStorage("home.hidesBalance") private var hidesBalance = false
     /// Dollars, or a local currency at the live payout rate. Remembered on this iPhone.
@@ -123,7 +124,7 @@ struct HomeView: View {
     private var balance: some View {
         VStack(spacing: 10) {
             Button { hidesBalance.toggle() } label: {
-                IconLabel("Vault balance", icon: hidesBalance ? "eye.slash" : "eye")
+                IconLabel(environment.rail == .dollar ? "Balance" : "Vault balance", icon: hidesBalance ? "eye.slash" : "eye")
                     .labelStyle(TrailingIconLabelStyle())
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)

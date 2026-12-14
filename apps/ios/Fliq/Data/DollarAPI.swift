@@ -79,7 +79,7 @@ struct HTTPDollarAPI: DollarAPI {
 
     private static func kyc(_ identity: TopUpIdentity) -> TopUp.Kyc {
         TopUp.Kyc(
-            fullName: identity.fullName.trimmingCharacters(in: .whitespaces),
+            fullName: identity.fullName,
             birthDate: day.string(from: identity.birthDate),
             bvn: identity.document == .bvn ? identity.number : nil,
             nin: identity.document == .nin ? identity.number : nil
@@ -121,6 +121,7 @@ actor FixtureDollarAPI: DollarAPI {
     }
 
     func createWallet(challengeId: String, credential: Data) async throws -> MoneyWallet {
+        try await Task.sleep(for: .seconds(1.5))
         hasWallet = true
         return MoneyWallet(address: "demo-wallet", balance: usd.decimalString, canReceive: true)
     }
