@@ -546,6 +546,95 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+    post:
+      operationId: createMoneyWallet
+      summary: Give an existing account a dollar wallet
+      description: >-
+        For accounts made before dollar wallets. Send the passkey made from /money/wallet/options. It becomes the
+        account's sign-in passkey too, because the phone replaces the old one with it. 409 when the account already
+        has a wallet. Exists only when FLIQ_SOLANA_WALLETS is on.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasskeyCredential"
+      responses:
+        "201":
+          description: The new wallet
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MoneyWallet"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /money/wallet/options:
+    post:
+      operationId: startMoneyWallet
+      summary: Start making the passkey for an existing account's dollar wallet
+      description: >-
+        WebAuthn creation options for the signed-in account. 409 when the account already has a wallet. Exists only
+        when FLIQ_SOLANA_WALLETS is on.
+      tags: [money]
+      responses:
+        "200":
+          description: WebAuthn creation options and the challenge to sign
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeyOptions"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /kyc:
+    get:
+      operationId: getKyc
+      summary: Whether the user has given their identity details for naira top-ups
+      description: Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set.
+      tags: [money]
+      responses:
+        "200":
+          description: required until the details are saved, then done
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KycStatus"
+        "404":
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: saveKyc
+      summary: Save the user's identity details for naira top-ups
+      description: >-
+        Kept encrypted and sent to Paycrest with each bank top-up. Saving again replaces them. Exists only when
+        FLIQ_SOLANA_WALLETS is on and a Paycrest key is set.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/KycDetails"
+      responses:
+        "200":
+          description: Saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KycStatus"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
   /sends/dollars:
     post:
       operationId: draftDollarSend
@@ -2898,6 +2987,29 @@ components:
             nin:
               type: string
               pattern: "^[0-9]{11}$"
+    KycDetails:
+      type: object
+      description: Full name as the bank has it, date of birth (18 or over) and one of BVN or NIN.
+      required: [full_name, birth_date]
+      properties:
+        full_name:
+          type: string
+        birth_date:
+          type: string
+          format: date
+        bvn:
+          type: string
+          pattern: "^[0-9]{11}$"
+        nin:
+          type: string
+          pattern: "^[0-9]{11}$"
+    KycStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [required, done]
     BankTopUp:
       type: object
       required: [topup_id, naira, usd, bank_name, account_number, account_name, pay_by]

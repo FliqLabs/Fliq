@@ -77,6 +77,8 @@
   "wallet.saved.json": "SavedWallet",
   "wallets.list.json": "SavedWalletList",
   "money.wallet.json": "MoneyWallet",
+  "kyc.required.json": "KycStatus",
+  "kyc.done.json": "KycStatus",
   "money.send.prepared.json": "MoneySend",
   "dollar.balance.json": "DollarBalance",
   "dollar.send.draft.json": "DollarSendDraft",

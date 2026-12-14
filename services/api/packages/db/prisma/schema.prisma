@@ -333,6 +333,7 @@ model DeadLetter {
 enum ChallengePurpose {
   register
   login
+  wallet
 
   @@schema("auth")
 }
