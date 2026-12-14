@@ -464,12 +464,6 @@ struct FliqNameCardView: View {
                         .font(.system(size: 24, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
-                    Text("From a crypto wallet: \(name)")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Theme.textTertiary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
-                        .textSelection(.enabled)
                 }
             }
             .padding(24)
