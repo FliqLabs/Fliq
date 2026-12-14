@@ -258,7 +258,7 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
           },
         }),
       );
-      const result = activity.result?.createSubOrganizationResultV9 as
+      const result = activity.result?.createSubOrganizationResultV8 as
         | { subOrganizationId?: string; wallet?: { walletId?: string; addresses?: string[] } }
         | undefined;
       const address = result?.wallet?.addresses?.[0];
