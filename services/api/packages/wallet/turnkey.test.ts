@@ -121,9 +121,11 @@ describe("Turnkey client", () => {
           id: "act-1",
           status: "ACTIVITY_STATUS_COMPLETED",
           result: {
-            createSubOrganizationResultV9: {
+            // The shape Turnkey answered on mainnet on 14 Dec 2026 for a V8 activity.
+            createSubOrganizationResultV8: {
               subOrganizationId: SUB_ORG,
               wallet: { walletId: "w-1", addresses: ["SoLAddr"] },
+              rootUserIds: ["root-1"],
             },
           },
         },
