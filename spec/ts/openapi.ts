@@ -344,6 +344,54 @@ export interface paths {
          */
         get: operations["getMoneyWallet"];
         put?: never;
+        /**
+         * Give an existing account a dollar wallet
+         * @description For accounts made before dollar wallets. Send the passkey made from /money/wallet/options. It becomes the account's sign-in passkey too, because the phone replaces the old one with it. 409 when the account already has a wallet. Exists only when FLIQ_SOLANA_WALLETS is on.
+         */
+        post: operations["createMoneyWallet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/money/wallet/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start making the passkey for an existing account's dollar wallet
+         * @description WebAuthn creation options for the signed-in account. 409 when the account already has a wallet. Exists only when FLIQ_SOLANA_WALLETS is on.
+         */
+        post: operations["startMoneyWallet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/kyc": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whether the user has given their identity details for naira top-ups
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set.
+         */
+        get: operations["getKyc"];
+        /**
+         * Save the user's identity details for naira top-ups
+         * @description Kept encrypted and sent to Paycrest with each bank top-up. Saving again replaces them. Exists only when FLIQ_SOLANA_WALLETS is on and a Paycrest key is set.
+         */
+        put: operations["saveKyc"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1978,6 +2026,18 @@ export interface components {
                 bvn?: string;
                 nin?: string;
             };
+        };
+        /** @description Full name as the bank has it, date of birth (18 or over) and one of BVN or NIN. */
+        KycDetails: {
+            full_name: string;
+            /** Format: date */
+            birth_date: string;
+            bvn?: string;
+            nin?: string;
+        };
+        KycStatus: {
+            /** @enum {string} */
+            status: "required" | "done";
         };
         BankTopUp: {
             topup_id: string;
@@ -4100,6 +4160,104 @@ export interface operations {
             };
             404: components["responses"]["Error"];
             503: components["responses"]["Error"];
+        };
+    };
+    createMoneyWallet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCredential"];
+            };
+        };
+        responses: {
+            /** @description The new wallet */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MoneyWallet"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    startMoneyWallet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description WebAuthn creation options and the challenge to sign */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyOptions"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    getKyc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description required until the details are saved, then done */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycStatus"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    saveKyc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["KycDetails"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KycStatus"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
         };
     };
     draftDollarSend: {

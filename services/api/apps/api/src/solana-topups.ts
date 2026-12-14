@@ -10,11 +10,15 @@ import type { Db, Unit } from "./db.js";
 import { formatUnits, parseUnits } from "./deposits.js";
 import { ApiError, invalidRequest, notFound } from "./errors.js";
 
+export type KycInput = { full_name: string; birth_date: string; bvn?: string; nin?: string };
+
 export type TopUpInput = {
   naira: string;
   refund_recipient_id?: string;
-  kyc?: { full_name: string; birth_date: string; bvn?: string; nin?: string };
+  kyc?: KycInput;
 };
+
+export type KycStatus = { status: "required" | "done" };
 
 // The same cap as bank top-ups through Paj (#311).
 export const MAX_TOPUP_NAIRA_MINOR = 5_000_000n;
@@ -27,18 +31,20 @@ export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnra
   const { config, onramp } = deps;
   const now = deps.now ?? (() => new Date());
 
+  async function saveKyc(tx: Db, userId: string, given: KycInput): Promise<OnrampKyc> {
+    const kyc = checkedKyc(given);
+    const sealed = {
+      fullNameCipher: encrypt(kyc.fullName, config.dataKey),
+      birthDateCipher: encrypt(kyc.birthDate, config.dataKey),
+      idTypeCipher: encrypt(kyc.idDocument.type, config.dataKey),
+      idNumberCipher: encrypt(kyc.idDocument.number, config.dataKey),
+    };
+    await tx.kycProfile.upsert({ where: { userId }, create: { userId, ...sealed }, update: sealed });
+    return kyc;
+  }
+
   async function kycFor(tx: Db, userId: string, given: TopUpInput["kyc"]): Promise<OnrampKyc> {
-    if (given) {
-      const kyc = checkedKyc(given);
-      const sealed = {
-        fullNameCipher: encrypt(kyc.fullName, config.dataKey),
-        birthDateCipher: encrypt(kyc.birthDate, config.dataKey),
-        idTypeCipher: encrypt(kyc.idDocument.type, config.dataKey),
-        idNumberCipher: encrypt(kyc.idDocument.number, config.dataKey),
-      };
-      await tx.kycProfile.upsert({ where: { userId }, create: { userId, ...sealed }, update: sealed });
-      return kyc;
-    }
+    if (given) return saveKyc(tx, userId, given);
     const profile = await tx.kycProfile.findUnique({ where: { userId } });
     if (!profile)
       throw new ApiError(
@@ -74,6 +80,18 @@ export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnra
   }
 
   return {
+    async kycStatus(unit: Unit, userId: string): Promise<KycStatus> {
+      const profile = await unit((tx) =>
+        tx.kycProfile.findUnique({ where: { userId }, select: { userId: true } }),
+      );
+      return { status: profile ? "done" : "required" };
+    },
+
+    async saveKyc(unit: Unit, userId: string, input: KycInput): Promise<KycStatus> {
+      await unit((tx) => saveKyc(tx, userId, input ?? ({} as KycInput)));
+      return { status: "done" };
+    },
+
     async create(unit: Unit, userId: string, input: TopUpInput) {
       if (!onramp)
         throw new ApiError(503, "route_unavailable", "Adding money from a bank is not available right now.");

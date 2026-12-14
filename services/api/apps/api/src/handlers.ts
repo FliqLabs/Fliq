@@ -51,7 +51,14 @@ import { registerLiveActivity, type LiveActivityInput } from "./live-activities.
 import { verifyAccessToken } from "./auth/tokens.js";
 import type { Handler } from "./app.js";
 import { createEmailLink, verifyEmailLink, type EmailSender } from "./auth/email-links.js";
-import { finishLogin, finishRegistration, startLogin, startRegistration } from "./auth/passkeys.js";
+import {
+  finishLogin,
+  finishRegistration,
+  finishWalletPasskey,
+  startLogin,
+  startRegistration,
+  startWalletPasskey,
+} from "./auth/passkeys.js";
 import { revokeFamily, rotateSession, toUserView } from "./auth/sessions.js";
 import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
@@ -78,7 +85,7 @@ import {
 } from "./deposits.js";
 import { withIdempotency } from "./idempotency.js";
 import type { DraftInput, HomeRate, SolanaWallets } from "./solana-wallet.js";
-import type { SolanaTopUps, TopUpInput } from "./solana-topups.js";
+import type { KycInput, SolanaTopUps, TopUpInput } from "./solana-topups.js";
 import type { AgentSigners } from "./solana-agents.js";
 import { createPeopleFinder } from "./solana-people.js";
 import { createRefunds, type Refunds } from "./refunds.js";
@@ -231,11 +238,39 @@ export function createHandlers({
     if (solana && "value" in outcome) await solana.openAccount(unit, outcome.value.user.user_id);
     return outcome;
   };
+  const walletForExistingAccount = async (
+    wallets: SolanaWallets,
+    userId: string,
+    challengeId: string,
+    credential: unknown,
+  ) => {
+    await unit(async (tx) => {
+      await finishWalletPasskey(tx, config, userId, challengeId, credential);
+      await wallets.provision(tx, userId, credential);
+    });
+    await wallets.openAccount(unit, userId);
+    return wallets.getWallet(unit, userId);
+  };
   const keyId = (request: FastifyRequest) => (request.params as { keyId: string }).keyId;
   const endpointId = (request: FastifyRequest) => (request.params as { endpointId: string }).endpointId;
   const deliveryId = (request: FastifyRequest) => (request.params as { deliveryId: string }).deliveryId;
 
   return {
+    ...(solana
+      ? {
+          startMoneyWallet: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await unit((tx) => startWalletPasskey(tx, config, auth(request).userId)),
+          }),
+          createMoneyWallet: async (request: FastifyRequest) => {
+            const { challenge_id, credential } = body<{ challenge_id: string; credential: unknown }>(request);
+            return {
+              status: 201,
+              body: await walletForExistingAccount(solana, auth(request).userId, challenge_id, credential),
+            };
+          },
+        }
+      : {}),
     ...(solana
       ? moneyHandlers({
           solana,
@@ -954,6 +989,14 @@ function moneyHandlers({ solana, unit, findPeople, homeRate, topUps, agentSigner
           createBankTopUp: async (request: FastifyRequest) => ({
             status: 201,
             body: await topUps.create(unit, userId(request), body<TopUpInput>(request)),
+          }),
+          getKyc: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await topUps.kycStatus(unit, userId(request)),
+          }),
+          saveKyc: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await topUps.saveKyc(unit, userId(request), body<KycInput>(request)),
           }),
           getBankTopUp: async (request: FastifyRequest) => ({
             status: 200,

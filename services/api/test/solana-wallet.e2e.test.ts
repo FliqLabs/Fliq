@@ -1,4 +1,5 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { isoBase64URL, isoCBOR } from "@simplewebauthn/server/helpers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MockVault } from "../packages/chains/vault/index.js";
 import { MockProvisioner } from "../apps/api/src/accounts.js";
@@ -24,6 +25,51 @@ import {
   type Wallet,
   type WalletService,
 } from "../packages/wallet/index.js";
+
+// A WebAuthn registration with "none" attestation, as a phone sends it, for the given creation options.
+function noneAttestation(options: { challenge: string }, rpId: string, origin: string) {
+  const credentialId = randomBytes(16);
+  const coseKey = new Map<number, number | Uint8Array>([
+    [1, 2],
+    [3, -7],
+    [-1, 1],
+    [-2, randomBytes(32)],
+    [-3, randomBytes(32)],
+  ]);
+  const counter = Buffer.alloc(4);
+  const idLength = Buffer.alloc(2);
+  idLength.writeUInt16BE(credentialId.length);
+  const authData = Buffer.concat([
+    createHash("sha256").update(rpId).digest(),
+    Buffer.from([0x45]),
+    counter,
+    Buffer.alloc(16),
+    idLength,
+    credentialId,
+    Buffer.from(isoCBOR.encode(coseKey)),
+  ]);
+  const clientData = JSON.stringify({ type: "webauthn.create", challenge: options.challenge, origin });
+  const id = isoBase64URL.fromBuffer(credentialId);
+  return {
+    id,
+    rawId: id,
+    type: "public-key",
+    response: {
+      clientDataJSON: isoBase64URL.fromUTF8String(clientData),
+      attestationObject: isoBase64URL.fromBuffer(
+        isoCBOR.encode(
+          new Map<string, unknown>([
+            ["fmt", "none"],
+            ["attStmt", new Map()],
+            ["authData", authData],
+          ]) as never,
+        ),
+      ),
+      transports: ["internal"],
+    },
+    clientExtensionResults: {},
+  };
+}
 
 // Throwaway local database only; Prisma loads .env, which may point at a shared one.
 const enabled =
@@ -833,5 +879,72 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       (await call(stranger.access, "POST", `/agents/${agentId}/wallet-signer`, { per_payment_usd: "5" }))
         .statusCode,
     ).toBe(404);
+  });
+
+  it("keeps identity details once, encrypted, and says whether they are done", async () => {
+    const user = await holder("kyc", 0n);
+    expect((await call(user.access, "GET", "/kyc")).json()).toEqual({ status: "required" });
+    const bad = await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi",
+      birth_date: "1990-01-01",
+      bvn: "1",
+    });
+    expect(bad.statusCode).toBe(400);
+    expect((await call(user.access, "GET", "/kyc")).json().status).toBe("required");
+
+    const saved = await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      nin: "12345678901",
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({ status: "done" });
+    expect((await call(user.access, "GET", "/kyc")).json()).toEqual({ status: "done" });
+    const stored = await unit((tx) => tx.kycProfile.findUniqueOrThrow({ where: { userId: user.userId } }));
+    expect(Buffer.from(stored.idNumberCipher).toString("utf8")).not.toContain("12345678901");
+
+    await savedBank(user.userId);
+    const topUp = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+    expect(topUp.statusCode, "a top-up reuses the saved details").toBe(201);
+    expect(onrampOrders.at(-1)?.kyc.idDocument).toEqual({ type: "nationalID", number: "12345678901" });
+  });
+
+  it("gives an account made before dollar wallets a wallet with a new passkey that also signs in", async () => {
+    const { access, userId } = await signedUp("move");
+    const origin = config.origins[0] as string;
+    const options = (await call(access, "POST", "/money/wallet/options")).json();
+    expect(isoBase64URL.toUTF8String(options.options.user.id)).toBe(userId);
+
+    const garbage = await call(access, "POST", "/money/wallet", {
+      challenge_id: options.challenge_id,
+      credential: { id: "x" },
+    });
+    expect(garbage.statusCode).toBe(400);
+    expect(await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }))).toBeNull();
+
+    const other = await signedUp("move-other");
+    const fresh = (await call(access, "POST", "/money/wallet/options")).json();
+    const stolen = await call(other.access, "POST", "/money/wallet", {
+      challenge_id: fresh.challenge_id,
+      credential: noneAttestation(fresh.options, config.rpId, origin),
+    });
+    expect(stolen.statusCode, "a challenge works only for the account that asked").toBe(401);
+
+    const next = (await call(access, "POST", "/money/wallet/options")).json();
+    const credential = noneAttestation(next.options, config.rpId, origin);
+    const reply = await call(access, "POST", "/money/wallet", {
+      challenge_id: next.challenge_id,
+      credential,
+    });
+    expect(reply.statusCode).toBe(201);
+    const wallet = await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId } }));
+    expect(reply.json()).toMatchObject({ address: wallet.address, balance: "0.00" });
+    expect(created.at(-1)).toBe(userId);
+    const passkey = await unit((tx) =>
+      tx.passkeyCredential.findUnique({ where: { credentialId: credential.id } }),
+    );
+    expect(passkey?.userId, "the new passkey signs in to the same account").toBe(userId);
+
+    expect((await call(access, "POST", "/money/wallet/options")).statusCode).toBe(409);
   });
 });
