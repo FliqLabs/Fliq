@@ -5,6 +5,7 @@ import { ProviderError } from "../../../packages/providers/errors.js";
 import type { OnrampKyc, PaycrestOnramp } from "../../../packages/providers/paycrest/onramp.js";
 import type { OrderStatus } from "../../../packages/providers/types.js";
 import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
+import { findInstitution } from "../../../packages/providers/institutions/translate.js";
 import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
 import type { TopUpBridge } from "./topup-bridge.js";
@@ -79,8 +80,16 @@ export function createSolanaTopUps(deps: {
       if (recipientId) throw notFound("No such saved recipient.");
       throw new ApiError(422, "refund_account_required", "Save your own bank account first, for refunds.");
     }
+    // Saved banks keep fliq's code (the NIP code, such as 058); Paycrest wants its own (GTBINGLA).
+    const institutionCode = findInstitution(row.institutionCode)?.providers.paycrest;
+    if (!institutionCode)
+      throw new ApiError(
+        422,
+        "refund_account_required",
+        "Our naira partner can't send refunds to that bank. Save your own account at another bank.",
+      );
     return {
-      institutionCode: row.institutionCode,
+      institutionCode,
       accountNumber: decrypt(row.accountCipher, config.dataKey),
       accountName: decrypt(row.nameCipher, config.dataKey),
     };
