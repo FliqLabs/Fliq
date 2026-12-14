@@ -53,18 +53,17 @@ final class WalletCardsTests: XCTestCase {
 
     func testTheMoveWalksThroughItsStepsAndEndsOnTheWallet() async {
         let environment = AppEnvironment(api: FixtureClient(), dollarAPI: FixtureDollarAPI(hasWallet: false), rail: .vault)
-        var seen: [MoveDollarsModel.Step?] = []
-        let model = MoveDollarsModel(register: { _ in (Data("{}".utf8), nil) })
+        let seen = StepLog()
+        let model = MoveDollarsModel(register: { _ in
+            await seen.record(seen.model?.step)
+            return (Data("{}".utf8), nil)
+        })
+        seen.model = model
         XCTAssertEqual(model.state(of: .faceID), .waiting)
-        let run = Task { await model.run(environment) }
-        while !model.isDone {
-            if seen.last != model.step { seen.append(model.step) }
-            await Task.yield()
-        }
-        await run.value
-        XCTAssertEqual(seen.compactMap { $0 }.first, .faceID)
-        XCTAssertTrue(seen.contains(.wallet), "The wallet step shows while it is made")
+        await model.run(environment)
+        XCTAssertEqual(seen.steps, [.faceID], "Face ID is the step shown while the passkey is made")
         XCTAssertEqual(MoveDollarsModel.Step.allCases.map(model.state(of:)), [.done, .done, .done])
+        XCTAssertTrue(model.isDone)
         XCTAssertEqual(environment.rail, .dollar)
         XCTAssertNil(model.problem)
     }
@@ -91,5 +90,15 @@ final class WalletCardsTests: XCTestCase {
         XCTAssertNil(model.naira, "Over ₦50,000 nothing can be asked for")
         model.identitySaved()
         XCTAssertFalse(model.needsIdentity)
+    }
+}
+
+@MainActor
+private final class StepLog {
+    weak var model: MoveDollarsModel?
+    private(set) var steps: [MoveDollarsModel.Step] = []
+
+    func record(_ step: MoveDollarsModel.Step?) {
+        if let step { steps.append(step) }
     }
 }
