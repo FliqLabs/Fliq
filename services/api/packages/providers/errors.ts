@@ -69,7 +69,13 @@ export function providerReason(body: string): string | undefined {
     const value = record[key];
     if (typeof value === "string" && value) parts.push(value);
   }
-  const fields = Array.isArray(record.data) ? record.data : Array.isArray(record.errors) ? record.errors : [];
+  // Paycrest v2 sends field errors as a list, or as one object such as { field: "Source", message: "..." }.
+  const listed = Array.isArray(record.data)
+    ? record.data
+    : Array.isArray(record.errors)
+      ? record.errors
+      : null;
+  const fields = listed ?? (record.data && typeof record.data === "object" ? [record.data] : []);
   for (const field of fields.slice(0, 3)) {
     if (field && typeof field === "object") {
       const { field: name, message } = field as Record<string, unknown>;
@@ -77,6 +83,10 @@ export function providerReason(body: string): string | undefined {
     }
   }
   if (parts.length === 0) return undefined;
-  const line = parts.join("; ").replace(/\d{6,}/g, "[number]").replace(/\s+/g, " ").trim();
+  const line = parts
+    .join("; ")
+    .replace(/\d{6,}/g, "[number]")
+    .replace(/\s+/g, " ")
+    .trim();
   return line.length > MAX_REASON ? `${line.slice(0, MAX_REASON)}...` : line;
 }
