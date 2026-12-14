@@ -10,13 +10,27 @@ struct HomeCards: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var page = 0
 
-    enum Page: Int, CaseIterable { case month, getPaid, cashOut }
+    enum Page: Int, CaseIterable { case move, verify, month, getPaid, cashOut }
+
+    enum Sheet: String, Identifiable {
+        case move, verify
+        var id: String { rawValue }
+    }
+
+    @State private var sheet: Sheet?
 
     static let height: CGFloat = 184
     static let dwell: Duration = .seconds(5)
 
     private var pages: [Page] {
-        Page.allCases.filter { $0 != .getPaid || environment.profile.name != nil }
+        Page.allCases.filter { page in
+            switch page {
+            case .move: environment.dollarAPI != nil && environment.rail == .vault
+            case .verify: environment.rail == .dollar && environment.kyc == .required
+            case .getPaid: environment.profile.name != nil
+            case .month, .cashOut: true
+            }
+        }
     }
 
     var body: some View {
@@ -43,6 +57,28 @@ struct HomeCards: View {
             .animation(.snappy(duration: 0.2), value: page)
             .accessibilityHidden(true)
         }
+        .task(id: environment.rail) { await environment.refreshKyc() }
+        .sheet(item: $sheet) { sheet in
+            Group {
+                switch sheet {
+                case .move: MoveDollarsSheet(balance: environment.vault.balance).presentationDetents([.medium])
+                case .verify:
+                    if let api = environment.dollarAPI {
+                        VerifyIdentitySheet(api: api, onSaved: environment.kycSaved).presentationDetents([.large])
+                    }
+                }
+            }
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+            .presentationBackground(Color(hex: 0x161616))
+        }
+        .onAppear { showFirst(of: pages) }
+        .onChange(of: pages) { _, now in showFirst(of: now) }
+    }
+
+    /// The move and verify cards come and go with the account, so the page shown must still be one of the cards.
+    private func showFirst(of now: [Page]) {
+        if !now.contains(where: { $0.rawValue == page }) { page = now.first?.rawValue ?? Page.month.rawValue }
     }
 
     @ViewBuilder
@@ -51,6 +87,8 @@ struct HomeCards: View {
         case .month: MonthCard(history: history)
         case .getPaid: if let name = environment.profile.name { tappable(GetPaidCard(name: name), action: onGetPaid) }
         case .cashOut: tappable(CashOutCard(rate: rate), action: onSend)
+        case .move: tappable(MoveDollarsCard(balance: environment.vault.balance)) { sheet = .move }
+        case .verify: tappable(VerifyIdentityCard()) { sheet = .verify }
         }
     }
 
@@ -245,6 +283,12 @@ private struct MonthBars: View {
         let high = max(0, totals.max() ?? 0)
         guard high > low else { return totals.map { _ in floor } }
         return totals.map { floor + (1 - floor) * ($0 - low) / (high - low) }
+    }
+}
+
+extension View {
+    func homeCard(tint: Color, strength: Double = 0.28) -> some View {
+        modifier(HomeCardStyle(tint: tint, strength: strength))
     }
 }
 

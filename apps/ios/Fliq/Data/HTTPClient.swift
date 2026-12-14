@@ -58,6 +58,13 @@ struct HTTPClient: FliqAPI {
         try await send("POST", "auth/passkeys/\(purpose.rawValue)/options")
     }
 
+    /// Posts a passkey response as the WebAuthn JSON the API verifies, next to the challenge it answers.
+    func sendPasskey<Response: Decodable>(_ path: String, challengeId: String, credential: Data) async throws -> Response {
+        let response = try JSONSerialization.jsonObject(with: credential)
+        let body = try JSONSerialization.data(withJSONObject: ["challenge_id": challengeId, "credential": response])
+        return try await send("POST", path, body: PreEncoded(data: body))
+    }
+
     func finishPasskey(_ purpose: PasskeyPurpose, challengeId: String, credential: Data) async throws -> User {
         let response = try JSONSerialization.jsonObject(with: credential)
         let body = try JSONSerialization.data(withJSONObject: ["challenge_id": challengeId, "credential": response])

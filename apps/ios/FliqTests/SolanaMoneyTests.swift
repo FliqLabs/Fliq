@@ -131,4 +131,12 @@ private actor RecordingDollarAPI: DollarAPI {
     func cashOut(id: String) async throws -> MoneyCashOut {
         MoneyCashOut(cashOutId: id, state: "paying_out", fiatReference: nil)
     }
+
+    func kycStatus() async throws -> KycStatus { needsIdentity ? .required : .done }
+
+    func saveKyc(_ identity: TopUpIdentity) async throws {}
+
+    func walletOptions() async throws -> PasskeyOptions { throw APIError.unexpected(status: 409) }
+
+    func createWallet(challengeId: String, credential: Data) async throws -> MoneyWallet { try await wallet() }
 }

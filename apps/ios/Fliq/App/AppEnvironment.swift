@@ -34,6 +34,8 @@ final class AppEnvironment {
     /// Where this account's money lives. Read from the server after sign-in and kept, so launch starts on the right one.
     private(set) var rail: MoneyRail
     @ObservationIgnored private var railChecked = false
+    /// Whether the partner has this person's identity details. Nil until read, and on the NEAR vault.
+    private(set) var kyc: KycStatus?
     @ObservationIgnored private let dollarStamp: @Sendable (DollarApproval) async throws -> String
     let withdrawals: any Withdrawals
     /// Nil when no Cloudinary preset is configured: the photo then stays on this iPhone.
@@ -269,6 +271,22 @@ final class AppEnvironment {
         rail.store()
     }
 
+    func refreshKyc() async {
+        guard rail == .dollar, let dollarAPI, let status = try? await dollarAPI.kycStatus() else { return }
+        kyc = status
+    }
+
+    func kycSaved() {
+        kyc = .done
+    }
+
+    /// Once the account has its dollar wallet, its money is read from there.
+    func movedToDollarWallet() async {
+        await checkRail()
+        await refreshVault()
+        await refreshKyc()
+    }
+
     /// Loads the account's history. Fixture builds keep Activity to what this device did, as the UI tests expect,
     /// unless `--sample-activity` asks for the fixture history.
     func refreshActivity() async {
@@ -323,6 +341,9 @@ final class AppEnvironment {
         if arguments.contains("--onboarded") { profile.completeOnboarding(name: nil, displayName: nil) }
         let accounts = AccountBook(keychain: nil)
         if arguments.contains("--sample-recipients") { seedRecipients(accounts) }
+        // `--wallet-cards` shows the Home cards for moving to a dollar wallet; with `--dollar-wallet`, the one for KYC.
+        let onDollarWallet = arguments.contains("--dollar-wallet")
+        let walletCards = onDollarWallet || arguments.contains("--wallet-cards")
         return AppEnvironment(
             api: FixtureClient(bundle: bundle), profile: profile, activity: ActivityStore(defaults: defaults), vault: VaultStore(balance: TokenAmount(baseUnits: arguments.contains("--funded") ? 100_000_000 : 0)),
             recovery: FixtureAccountRecovery(
@@ -331,7 +352,9 @@ final class AppEnvironment {
             accounts: accounts,
             wallets: WalletBook(keychain: nil),
             walletTopUp: FixtureWalletTopUp(refund: arguments.contains("--refund") ? Refund.sample : nil),
-            preferences: Preferences(defaults: defaults), biometrics: AlwaysApprove(), lock: uiTestingLock(arguments, defaults: defaults)
+            preferences: Preferences(defaults: defaults), biometrics: AlwaysApprove(), lock: uiTestingLock(arguments, defaults: defaults),
+            dollarAPI: walletCards ? FixtureDollarAPI(hasWallet: onDollarWallet) : nil,
+            rail: onDollarWallet ? .dollar : .vault
         )
     }
 

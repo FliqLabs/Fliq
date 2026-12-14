@@ -24,6 +24,10 @@ struct HTTPDollarAPI: DollarAPI {
         let kyc: Kyc?
     }
 
+    private struct KycReply: Decodable {
+        let status: KycStatus
+    }
+
     private static let day: DateFormatter = {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
@@ -53,15 +57,33 @@ struct HTTPDollarAPI: DollarAPI {
     }
 
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp {
-        let kyc = identity.map {
-            TopUp.Kyc(
-                fullName: $0.fullName.trimmingCharacters(in: .whitespaces),
-                birthDate: Self.day.string(from: $0.birthDate),
-                bvn: $0.document == .bvn ? $0.number : nil,
-                nin: $0.document == .nin ? $0.number : nil
-            )
-        }
-        return try await client.send("POST", "topups/bank", body: TopUp(naira: String(naira), kyc: kyc))
+        try await client.send("POST", "topups/bank", body: TopUp(naira: String(naira), kyc: identity.map(Self.kyc)))
+    }
+
+    func kycStatus() async throws -> KycStatus {
+        let reply: KycReply = try await client.send("GET", "kyc")
+        return reply.status
+    }
+
+    func saveKyc(_ identity: TopUpIdentity) async throws {
+        let _: KycReply = try await client.send("PUT", "kyc", body: Self.kyc(identity))
+    }
+
+    func walletOptions() async throws -> PasskeyOptions {
+        try await client.send("POST", "money/wallet/options")
+    }
+
+    func createWallet(challengeId: String, credential: Data) async throws -> MoneyWallet {
+        try await client.sendPasskey("money/wallet", challengeId: challengeId, credential: credential)
+    }
+
+    private static func kyc(_ identity: TopUpIdentity) -> TopUp.Kyc {
+        TopUp.Kyc(
+            fullName: identity.fullName.trimmingCharacters(in: .whitespaces),
+            birthDate: day.string(from: identity.birthDate),
+            bvn: identity.document == .bvn ? identity.number : nil,
+            nin: identity.document == .nin ? identity.number : nil
+        )
     }
 
     func topUp(id: String) async throws -> BankTopUp {
@@ -77,10 +99,30 @@ struct HTTPDollarAPI: DollarAPI {
 actor FixtureDollarAPI: DollarAPI {
     private var usd = TokenAmount(baseUnits: 50_000_000)
     /// The sample build stays on the NEAR vault unless a test asks for the dollar wallet.
-    private let hasWallet: Bool
+    private var hasWallet: Bool
+    private var kyc: KycStatus
 
-    init(hasWallet: Bool = false) {
+    init(hasWallet: Bool = false, kyc: KycStatus = .required) {
         self.hasWallet = hasWallet
+        self.kyc = kyc
+    }
+
+    func kycStatus() async throws -> KycStatus { kyc }
+
+    func saveKyc(_ identity: TopUpIdentity) async throws {
+        kyc = .done
+    }
+
+    func walletOptions() async throws -> PasskeyOptions {
+        PasskeyOptions(
+            challengeId: "chl_demo",
+            options: .init(challenge: "ZGVtbw", rp: .init(id: "fliq.cash", name: "fliq"), user: .init(id: "dXNy", name: "fliq"), timeout: 60_000)
+        )
+    }
+
+    func createWallet(challengeId: String, credential: Data) async throws -> MoneyWallet {
+        hasWallet = true
+        return MoneyWallet(address: "demo-wallet", balance: usd.decimalString, canReceive: true)
     }
 
     func wallet() async throws -> MoneyWallet {
