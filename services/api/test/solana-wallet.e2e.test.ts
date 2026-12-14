@@ -947,4 +947,36 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
 
     expect((await call(access, "POST", "/money/wallet/options")).statusCode).toBe(409);
   });
+
+  it("keeps the new passkey for sign-in when Turnkey fails to make the wallet, and lets the person try again", async () => {
+    const { access, userId } = await signedUp("move-fail");
+    const origin = config.origins[0] as string;
+    const options = (await call(access, "POST", "/money/wallet/options")).json();
+    const credential = noneAttestation(options.options, config.rpId, origin);
+    const createWallet = wallets.createWallet;
+    wallets.createWallet = async () => {
+      throw new TurnkeyError("down", 503);
+    };
+    try {
+      const failed = await call(access, "POST", "/money/wallet", {
+        challenge_id: options.challenge_id,
+        credential,
+      });
+      expect(failed.statusCode).toBeGreaterThanOrEqual(500);
+    } finally {
+      wallets.createWallet = createWallet;
+    }
+    const passkey = await unit((tx) =>
+      tx.passkeyCredential.findUnique({ where: { credentialId: credential.id } }),
+    );
+    expect(passkey?.userId).toBe(userId);
+    expect(await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }))).toBeNull();
+
+    const retry = (await call(access, "POST", "/money/wallet/options")).json();
+    const again = await call(access, "POST", "/money/wallet", {
+      challenge_id: retry.challenge_id,
+      credential: noneAttestation(retry.options, config.rpId, origin),
+    });
+    expect(again.statusCode).toBe(201);
+  });
 });

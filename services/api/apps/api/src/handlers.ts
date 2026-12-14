@@ -244,10 +244,10 @@ export function createHandlers({
     challengeId: string,
     credential: unknown,
   ) => {
-    await unit(async (tx) => {
-      await finishWalletPasskey(tx, config, userId, challengeId, credential);
-      await wallets.provision(tx, userId, credential);
-    });
+    // The phone has already swapped its old passkey for this one, so it is saved before Turnkey is asked: a wallet
+    // that fails to be made must never leave the account without a passkey that signs in.
+    await unit((tx) => finishWalletPasskey(tx, config, userId, challengeId, credential));
+    await unit((tx) => wallets.provision(tx, userId, credential));
     await wallets.openAccount(unit, userId);
     return wallets.getWallet(unit, userId);
   };
