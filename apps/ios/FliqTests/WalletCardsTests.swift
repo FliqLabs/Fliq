@@ -78,4 +78,18 @@ final class WalletCardsTests: XCTestCase {
         XCTAssertNil(model.problem)
         XCTAssertEqual(environment.rail, .vault)
     }
+
+    func testTheTopUpShowsRoughlyWhatLandsAndHoldsTheLimit() {
+        let model = NairaTopUpModel(api: FixtureDollarAPI(), rate: 1_500, needsIdentity: true)
+        XCTAssertNil(model.dollarsEstimate)
+        model.pick(15_000)
+        XCTAssertEqual(model.dollarsEstimate, 10)
+        XCTAssertEqual(model.naira, 15_000)
+        XCTAssertTrue(model.needsIdentity)
+        _ = model.type("5000001")
+        XCTAssertTrue(model.isOverLimit)
+        XCTAssertNil(model.naira, "Over ₦50,000 nothing can be asked for")
+        model.identitySaved()
+        XCTAssertFalse(model.needsIdentity)
+    }
 }

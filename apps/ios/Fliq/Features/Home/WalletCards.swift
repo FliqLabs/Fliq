@@ -126,7 +126,7 @@ struct VerifyIdentitySheet: View {
 
     private var check: some View {
         VStack(alignment: .leading, spacing: 14) {
-            heading("Check your details", "They must match your bank, or naira top-ups are refused.")
+            heading("Check your details", "Your name must match your bank account exactly, middle name included, or naira top-ups are refused.")
             VStack(spacing: 0) {
                 row("Name", identity.fullName)
                 Divider().overlay(Color.white.opacity(0.06))

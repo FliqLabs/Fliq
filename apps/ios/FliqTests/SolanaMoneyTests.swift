@@ -76,11 +76,11 @@ final class SolanaMoneyTests: XCTestCase {
         XCTAssertEqual(MoneyCashOut(cashOutId: "coo_1", state: "authorized", fiatReference: nil).payoutState, .created)
     }
 
-    func testTopUpsStopAtFiftyThousandNaira() {
+    func testTopUpsStopAtFiveMillionNaira() {
         let model = NairaTopUpModel(api: RecordingDollarAPI())
-        _ = model.type("60000")
+        _ = model.type("5000001")
         XCTAssertNil(model.naira)
-        XCTAssertNotNil(model.amountNote)
+        XCTAssertTrue(model.isOverLimit)
         XCTAssertFalse(TopUpIdentity(firstName: "Ada", lastName: "", birthDate: .now, document: .bvn, number: "00000000000").isComplete)
     }
 }
