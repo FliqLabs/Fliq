@@ -250,11 +250,19 @@ function adult(birthDate: string): boolean {
 
 function topUpError(error: unknown): unknown {
   if (!(error instanceof ProviderError)) return error;
-  if (error.kind === "rejected")
-    return new ApiError(
-      422,
-      "provider_rejected",
-      "The bank partner refused this. Check your name matches your bank account.",
+  if (error.kind === "rejected") {
+    // Paycrest says why (a field it wants, an amount, a KYC check). Its reason is kept so a refusal can be told apart.
+    console.warn(
+      `paycrest refused an on-ramp order: http ${error.httpStatus ?? "?"} ${error.reason ?? "no reason given"}`,
     );
+    return new ApiError(422, "provider_rejected", refusal(error.reason));
+  }
   return new ApiError(503, "route_unavailable", "Adding money from a bank is not available right now.");
+}
+
+function refusal(reason: string | undefined): string {
+  const said = reason?.trim().slice(0, 160);
+  return said
+    ? `Paycrest refused this top-up: ${said}`
+    : "Paycrest refused this top-up. Try again in a few minutes.";
 }

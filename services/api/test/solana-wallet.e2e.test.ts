@@ -218,8 +218,9 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
           "paycrest",
           "createOrder",
           "rejected",
-          "refund account name does not match",
+          "http 400",
           400,
+          "Refund account name does not match",
         );
       onrampOrders.push(request);
       return {
@@ -724,7 +725,10 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     try {
       const refused = await call(user.access, "POST", "/topups/bank", { naira: "1000" });
       expect(refused.statusCode).toBe(422);
-      expect(refused.json().error.code).toBe("provider_rejected");
+      expect(refused.json().error).toEqual({
+        code: "provider_rejected",
+        message: "Paycrest refused this top-up: Refund account name does not match",
+      });
     } finally {
       onrampRefuses = false;
     }
