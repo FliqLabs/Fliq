@@ -15,7 +15,7 @@ final class NairaTopUpModel {
 
     private(set) var stage: Stage = .amount
     var text = ""
-    var identity = TopUpIdentity(fullName: "", birthDate: Calendar.current.date(byAdding: .year, value: -25, to: .now) ?? .now, document: .bvn, number: "")
+    var identity = TopUpIdentity.blank
     private(set) var topUp: BankTopUp?
     private(set) var problem: String?
     private(set) var isWorking = false

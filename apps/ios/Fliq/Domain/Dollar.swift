@@ -122,6 +122,16 @@ protocol DollarAPI: Sendable {
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp
     func topUp(id: String) async throws -> BankTopUp
     func cashOut(id: String) async throws -> MoneyCashOut
+    /// Whether the partner has this person's identity details. They are needed before the first naira top-up.
+    func kycStatus() async throws -> KycStatus
+    func saveKyc(_ identity: TopUpIdentity) async throws
+    /// For an account made before dollar wallets: the passkey options for its wallet, then the wallet itself.
+    func walletOptions() async throws -> PasskeyOptions
+    func createWallet(challengeId: String, credential: Data) async throws -> MoneyWallet
+}
+
+enum KycStatus: String, Codable, Sendable {
+    case required, done
 }
 
 extension DollarAPI {

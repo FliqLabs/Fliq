@@ -101,27 +101,7 @@ private struct IdentityForm: View {
                 Text("Needed once to pay in naira. Use the name on your bank account.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
-                field {
-                    TextField("Full name", text: $model.identity.fullName)
-                        .textContentType(.name)
-                        .textInputAutocapitalization(.words)
-                }
-                field {
-                    DatePicker("Date of birth", selection: $model.identity.birthDate, in: ...Self.adultCutoff, displayedComponents: .date)
-                }
-                Picker("ID", selection: $model.identity.document) {
-                    Text("BVN").tag(TopUpIdentity.Document.bvn)
-                    Text("NIN").tag(TopUpIdentity.Document.nin)
-                }
-                .pickerStyle(.segmented)
-                field {
-                    TextField(model.identity.document == .bvn ? "11-digit BVN" : "11-digit NIN", text: $model.identity.number)
-                        .keyboardType(.numberPad)
-                        .onChange(of: model.identity.number) { _, typed in
-                            let digits = String(typed.filter(\.isNumber).prefix(11))
-                            if digits != typed { model.identity.number = digits }
-                        }
-                }
+                IdentityFields(identity: $model.identity)
                 if let problem = model.problem {
                     Text(problem).font(.system(size: 14)).foregroundStyle(Theme.warning)
                 }
@@ -133,15 +113,5 @@ private struct IdentityForm: View {
                     .buttonStyle(PrimaryButtonStyle())
             }
         }
-    }
-
-    private static var adultCutoff: Date { Calendar.current.date(byAdding: .year, value: -18, to: .now) ?? .now }
-
-    private func field<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        content()
-            .font(.system(size: 16))
-            .padding(.horizontal, 14)
-            .frame(height: 50)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
     }
 }
