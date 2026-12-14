@@ -58,6 +58,8 @@ const CASH_OUT_STATUS: Record<string, ActivityItem["status"]> = {
 };
 const TOP_UP_STATUS: Record<string, ActivityItem["status"]> = {
   paid_in: "pending",
+  bridging: "pending",
+  bridge_failed: "pending",
   refunding: "pending",
   delivered: "received",
   refunded: "refunded",

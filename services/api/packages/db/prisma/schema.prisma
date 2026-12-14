@@ -1160,7 +1160,8 @@ model SolanaWalletClaim {
 }
 
 // A Paycrest v2 on-ramp: the user pays naira into the provider's account and USDC lands in their wallet.
-// States: created, paid_in, delivered; refunding, refunded; expired, failed.
+// States: created, paid_in, delivered; refunding, refunded; expired, failed. Paycrest has no NGN market on Solana, so
+// it pays fliq's Base hop and the top-up is bridging until Circle CCTP mints on Solana; bridge_failed waits for ops.
 model SolanaTopUp {
   id              String   @id @db.Text
   userId          String   @map("user_id") @db.Text
@@ -1174,9 +1175,23 @@ model SolanaTopUp {
   accountName     String   @map("account_name") @db.Text
   payBy           DateTime @map("pay_by") @db.Timestamptz(6)
   state           String   @default("created") @db.Text
-  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  // USDC Paycrest pays the hop; usdUnits is what lands after Circle's fees. Null on top-ups paid straight to Solana.
+  hopUnits        BigInt?   @map("hop_units")
+  bridgeStartedAt DateTime? @map("bridge_started_at") @db.Timestamptz(6)
+  // The burn is signed and kept before it is sent, so a retry or restart sends the same transaction, never a second.
+  bridgeHop       String?   @map("bridge_hop") @db.Text
+  bridgeNonce     Int?      @map("bridge_nonce")
+  bridgeTxHash    String?   @unique @map("bridge_tx_hash") @db.Text
+  bridgeRawTx     String?   @map("bridge_raw_tx") @db.Text
+  bridgeMaxFee    BigInt?   @map("bridge_max_fee_units")
+  bridgeSignedAt  DateTime? @map("bridge_signed_at") @db.Timestamptz(6)
+  bridgeBurnedAt  DateTime? @map("bridge_burned_at") @db.Timestamptz(6)
+  bridgeError     String?   @map("bridge_error") @db.Text
+  mintSignature   String?   @map("mint_signature") @db.Text
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  @@unique([bridgeHop, bridgeNonce])
   @@index([userId, createdAt])
   @@index([state, createdAt])
   @@map("solana_top_ups")

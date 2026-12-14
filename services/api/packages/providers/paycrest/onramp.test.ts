@@ -5,7 +5,7 @@ import { createPaycrestOnramp, usdAt } from "./onramp";
 const REQUEST = {
   reference: "stu_1",
   nairaMinor: 1_376_320n,
-  solanaAddress: "11111111111111111111111111111111",
+  recipient: { address: "0x1111111111111111111111111111111111111111", network: "base" as const },
   refundAccount: { institutionCode: "GTBINGLA", accountNumber: "0123456789", accountName: "DARA OKONKWO" },
   kyc: {
     fullName: "DARA OKONKWO",
@@ -53,7 +53,7 @@ describe("Paycrest on-ramp", () => {
     expect(usdAt(100n, "0")).toBe(0n);
   });
 
-  it("asks for USDC on Solana for naira paid in, with the payer's KYC and refund account", async () => {
+  it("asks for USDC on Base for naira paid in, with the payer's KYC and refund account", async () => {
     const { onramp, sent } = onrampAnswering(ACCOUNT);
     const order = await onramp.createOrder(REQUEST);
     expect(sent[0]?.url).toBe("https://paycrest.test/v2/sender/orders");
@@ -83,7 +83,7 @@ describe("Paycrest on-ramp", () => {
       destination: {
         type: "crypto",
         currency: "USDC",
-        recipient: { address: "11111111111111111111111111111111", network: "solana" },
+        recipient: { address: "0x1111111111111111111111111111111111111111", network: "base" },
       },
     });
     expect(order).toEqual({

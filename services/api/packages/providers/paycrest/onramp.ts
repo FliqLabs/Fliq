@@ -3,7 +3,7 @@ import { jsonReader } from "../json";
 import { FIAT_DECIMALS, toDecimalString, toUnits } from "../money";
 import { PAYCREST_BASE_URL } from "./paycrest";
 
-// Paycrest v2 on-ramp: naira paid by bank transfer becomes USDC delivered to a Solana wallet
+// Paycrest v2 on-ramp: naira paid by bank transfer becomes USDC delivered to an address on a network
 // (docs.paycrest.io/openapi-v2.yaml, V2FiatSource and V2CryptoDestination, read 12 Dec 2026).
 export type OnrampKyc = {
   fullName: string;
@@ -14,7 +14,7 @@ export type OnrampKyc = {
 export type OnrampRequest = {
   reference: string;
   nairaMinor: bigint;
-  solanaAddress: string;
+  recipient: { address: string; network: "base" | "solana" };
   refundAccount: { institutionCode: string; accountNumber: string; accountName: string };
   kyc: OnrampKyc;
 };
@@ -76,7 +76,7 @@ export function createPaycrestOnramp(options: {
           destination: {
             type: "crypto",
             currency: "USDC",
-            recipient: { address: request.solanaAddress, network: "solana" },
+            recipient: { address: request.recipient.address, network: request.recipient.network },
           },
         },
       });

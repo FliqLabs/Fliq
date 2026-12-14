@@ -318,6 +318,7 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 | near-api-js, borsh | services/api | NEAR transaction and delegate-action encoding, signing and verification for the relayer and account creation |
 | @simplewebauthn/server | services/api | Verify passkey registration and sign-in (WebAuthn) |
 | ioredis | services/api | Redis client for the atomic token-bucket rate limiter |
+| viem | services/api | Sign and send the Base hop's USDC approval and Circle CCTP burn, and read its balance and receipts |
 | @solana/kit, @solana-program/token | services/api | Build unsigned USDC TransferChecked and token-account transactions for Turnkey passkey wallets on Solana |
 | qrcode-generator | apps/web | Draw scannable QR codes for deposit addresses in the wallet, with no runtime dependencies |
 | three | apps/web | Render the rotating tile globe in the landing hero with WebGL, loaded only on the landing page |

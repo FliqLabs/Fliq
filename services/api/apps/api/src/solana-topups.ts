@@ -7,6 +7,7 @@ import type { OrderStatus } from "../../../packages/providers/types.js";
 import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
 import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
+import type { TopUpBridge } from "./topup-bridge.js";
 import { formatUnits, parseUnits } from "./deposits.js";
 import { ApiError, invalidRequest, notFound } from "./errors.js";
 
@@ -20,15 +21,21 @@ export type TopUpInput = {
 
 export type KycStatus = { status: "required" | "done" };
 
-// The same cap as bank top-ups through Paj (#311).
-export const MAX_TOPUP_NAIRA_MINOR = 5_000_000n;
+// ₦5,000,000, inside Paycrest's 10,000 USD per-order limit for NGN to USDC on Base.
+export const MAX_TOPUP_NAIRA_MINOR = 500_000_000n;
 const ELEVEN_DIGITS = /^[0-9]{11}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ORDER = ["created", "paid_in", "delivered"];
-const FINAL = ["delivered", "refunded", "expired", "failed"];
+const ORDER = ["created", "paid_in", "bridging", "delivered"];
+const FINAL = ["delivered", "refunded", "expired", "failed", "bridge_failed"];
+const UNAVAILABLE = "Adding money from a bank is not available right now.";
 
-export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnramp; now?: () => Date }) {
-  const { config, onramp } = deps;
+export function createSolanaTopUps(deps: {
+  config: Config;
+  onramp?: PaycrestOnramp;
+  bridge?: TopUpBridge;
+  now?: () => Date;
+}) {
+  const { config, onramp, bridge } = deps;
   const now = deps.now ?? (() => new Date());
 
   async function saveKyc(tx: Db, userId: string, given: KycInput): Promise<OnrampKyc> {
@@ -93,8 +100,7 @@ export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnra
     },
 
     async create(unit: Unit, userId: string, input: TopUpInput) {
-      if (!onramp)
-        throw new ApiError(503, "route_unavailable", "Adding money from a bank is not available right now.");
+      if (!onramp || !bridge) throw new ApiError(503, "route_unavailable", UNAVAILABLE);
       const nairaMinor = nairaOf(input.naira);
       // KYC is kept in its own transaction, so a later refusal does not make the user type it again.
       const kyc = await unit((tx) => kycFor(tx, userId, input.kyc));
@@ -112,10 +118,21 @@ export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnra
 
       const id = newId("stu");
       const order = await onramp
-        .createOrder({ reference: id, nairaMinor, solanaAddress: wallet.address, refundAccount, kyc })
+        .createOrder({
+          reference: id,
+          nairaMinor,
+          recipient: { address: bridge.hopAddress, network: "base" },
+          refundAccount,
+          kyc,
+        })
         .catch((error: unknown) => {
           throw topUpError(error);
         });
+      const fee = await bridge.feeFor(order.usdUnits).catch(() => {
+        throw new ApiError(503, "route_unavailable", UNAVAILABLE);
+      });
+      const landing = centsDown(order.usdUnits - fee);
+      if (landing <= 0n) throw invalidRequest("That is too little to add. Try a larger amount.");
       const row = await unit((tx) =>
         tx.solanaTopUp.create({
           data: {
@@ -124,7 +141,8 @@ export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnra
             provider: "paycrest",
             providerOrderId: order.providerOrderId,
             nairaMinor: order.pay.nairaMinor,
-            usdUnits: order.usdUnits,
+            usdUnits: landing,
+            hopUnits: order.usdUnits,
             rate: order.rate,
             bankName: order.pay.bankName,
             accountNumber: order.pay.accountNumber,
@@ -139,7 +157,7 @@ export function createSolanaTopUps(deps: { config: Config; onramp?: PaycrestOnra
     async get(unit: Unit, userId: string, topUpId: string) {
       const row = await unit((tx) => tx.solanaTopUp.findFirst({ where: { id: topUpId, userId } }));
       if (!row) throw notFound("No such top-up.");
-      return { ...topUpView(row), state: row.state };
+      return { ...topUpView(row), state: PUBLIC_STATE[row.state] ?? row.state };
     },
 
     // A top-up still open after its pay-by time with no naira seen expires; nothing was paid in.
@@ -185,10 +203,22 @@ export async function applyTopUpStatus(
   });
   if (fresh.count === 0) return "duplicate";
   if (FINAL.includes(row.state)) return "ignored";
+  // Once Paycrest has paid the hop, the money is ours to deliver; a later refund or failure event changes nothing.
+  if (row.state === "bridging") return "ignored";
   if (ORDER.includes(target) && ORDER.indexOf(target) <= ORDER.indexOf(row.state)) return "ignored";
+  if (target === "delivered" && row.hopUnits !== null) {
+    await tx.solanaTopUp.update({
+      where: { id: row.id },
+      data: { state: "bridging", bridgeStartedAt: new Date() },
+    });
+    return "advanced";
+  }
   await tx.solanaTopUp.update({ where: { id: row.id }, data: { state: target } });
   return "advanced";
 }
+
+// The bridge through Base is fliq's business: to the user the dollars are still on their way.
+const PUBLIC_STATE: Record<string, string> = { bridging: "paid_in", bridge_failed: "paid_in" };
 
 // On an on-ramp, "deposited" is the naira arriving and "validated" or "settled" is the USDC delivered.
 function topUpTarget(order: OrderStatus): string | null {
@@ -221,10 +251,16 @@ function topUpView(row: SolanaTopUp) {
   };
 }
 
+// Promised to the cent and rounded down, so the user never sees more than lands.
+function centsDown(units: bigint): bigint {
+  const cent = 10n ** BigInt(USDC_DECIMALS - 2);
+  return units < 0n ? 0n : (units / cent) * cent;
+}
+
 function nairaOf(value: string): bigint {
   const minor = typeof value === "string" ? parseUnits(value, 2) : null;
   if (minor === null || minor <= 0n) throw invalidRequest('naira must be an amount such as "20000".');
-  if (minor > MAX_TOPUP_NAIRA_MINOR) throw invalidRequest("The most you can add at once is ₦50,000.");
+  if (minor > MAX_TOPUP_NAIRA_MINOR) throw invalidRequest("The most you can add at once is ₦5,000,000.");
   return minor;
 }
 

@@ -31,6 +31,8 @@ import { createOps, opsConfigFromEnv } from "./ops.js";
 import { createSends, startSendWatch } from "./sends.js";
 import { createSolanaWallets } from "./solana-wallet.js";
 import { createSolanaTopUps } from "./solana-topups.js";
+import { createTopUpBridge } from "./topup-bridge.js";
+import { createBaseHop, createIris } from "../../../packages/chains/base/index.js";
 import { createAgentSigners } from "./solana-agents.js";
 import { createPaycrestOnramp } from "../../../packages/providers/paycrest/onramp.js";
 import { createWalletService, walletConfigFrom } from "../../../packages/wallet/index.js";
@@ -202,14 +204,26 @@ const paycrestKey = process.env.PAYCREST_API_KEY?.trim();
 const solana = walletService
   ? createSolanaWallets({ config, wallets: walletService, unit, ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}) })
   : undefined;
+const hopKey = process.env.FLIQ_BASE_HOP_KEY?.trim();
+const baseRpcUrl = process.env.BASE_RPC_URL?.trim();
+if (hopKey && !baseRpcUrl) throw new Error("FLIQ_BASE_HOP_KEY is set but BASE_RPC_URL is not");
+const topUpBridge =
+  hopKey && baseRpcUrl
+    ? createTopUpBridge({ hop: createBaseHop({ privateKey: hopKey, rpcUrl: baseRpcUrl }), iris: createIris(), log: alert })
+    : undefined;
 const solanaTopUps = walletService
-  ? createSolanaTopUps({ config, ...(paycrestKey ? { onramp: createPaycrestOnramp({ apiKey: paycrestKey }) } : {}) })
+  ? createSolanaTopUps({
+      config,
+      ...(paycrestKey ? { onramp: createPaycrestOnramp({ apiKey: paycrestKey }) } : {}),
+      ...(topUpBridge ? { bridge: topUpBridge } : {}),
+    })
   : undefined;
 const agentSigners = walletService ? createAgentSigners({ config, wallets: walletService }) : undefined;
 if (solana && solanaTopUps) {
   const sweep = async () => {
     const wallets = await solana.sweep(unit);
     await solanaTopUps.expireUnpaid(unit);
+    await topUpBridge?.advance(unit);
     if (wallets.orphans > 0) alert(`[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`);
   };
   setInterval(() => void sweep().catch(() => undefined), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
@@ -242,8 +256,14 @@ const handlers = createHandlers({
   },
 });
 
+const receiveWebhook = createWebhookHandler({ unit, adapters, dataKey: config.dataKey });
 const app = buildApp({ config, unit, handlers, logger: true, limiter: createLimiter(process.env.REDIS_URL),
-  webhooks: createWebhookHandler({ unit, adapters, dataKey: config.dataKey }),
+  // A top-up Paycrest just paid to the hop is burned now, not at the next sweep, so the hop holds it for seconds.
+  webhooks: async (provider, webhook) => {
+    const reply = await receiveWebhook(provider, webhook);
+    if (topUpBridge && provider === "paycrest") void topUpBridge.advance(unit).catch(() => undefined);
+    return reply;
+  },
   bankWebhook: (depositId, token, rawBody) => deposits.bankWebhook(unit, depositId, token, rawBody),
   recordUsage: usageRecorder(unit, (message) => console.error(message)), alert });
 warn = (message) => app.log.warn(message);

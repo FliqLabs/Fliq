@@ -27,7 +27,7 @@ import {
   type TurnkeyClient,
 } from "./turnkey";
 
-export { SolanaError, USDC_DECIMALS, USDC_MINT, prepareUsdcAccount } from "./solana";
+export { SolanaError, USDC_DECIMALS, USDC_MINT, prepareUsdcAccount, usdcAccountOf } from "./solana";
 export { TurnkeyError, generateAgentKey } from "./turnkey";
 export type { ApiKey, OwnerActivityResult, PasskeyAttestation, SendStatus, StampedRequest } from "./turnkey";
 

@@ -8,6 +8,9 @@ regexes = [
   '''rt_test_mcp_Q8demo001fA''',
   # USDC token contract on Base, public on every explorer. Watcher tests use it.
   '''(?i)0x833589fcd6edb6e08f4c7c32d4f71b54bda02913''',
+  # Circle CCTP V2 contracts on Base (TokenMessengerV2, MessageTransmitterV2), public on Circle's docs and every explorer.
+  '''(?i)0x28b5a0e9c621a5badaa536219b3a228c8168cf5d''',
+  '''(?i)0x81d40f21f12a8f0e3252bccb954d722d4c464b64''',
   # An empty ONECLICK_API_KEY= in services/api/.env.example (f6f28ed) makes the generic rule
   # read the next line, a public NEAR fee-recipient account, as the key.
   '''^ONECLICK_FEE_RECIPIENT=''',
