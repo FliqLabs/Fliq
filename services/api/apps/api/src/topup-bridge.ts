@@ -11,6 +11,9 @@ const APPROVAL_UNITS = 100_000n * DOLLAR;
 const SHORT_WINDOW_MS = 15 * 60_000;
 // Base confirms in seconds; a signed burn still unmined after this was dropped or replaced.
 const UNMINED_WINDOW_MS = 30 * 60_000;
+// Circle documents only PENDING and COMPLETE for a forward. One still not complete after this needs a person to look,
+// but it keeps being followed, because the mint can still land.
+const FORWARD_WINDOW_MS = 30 * 60_000;
 
 export type TopUpBridge = {
   readonly hopAddress: string;
@@ -132,6 +135,14 @@ export function createTopUpBridge(deps: {
       return;
     }
     if (forward?.forwardState === "FAILED") return fail(unit, row, "forward_failed");
+    if (since(row.bridgeBurnedAt) > FORWARD_WINDOW_MS && row.bridgeError !== "forward_slow") {
+      await unit((tx) =>
+        tx.solanaTopUp.update({ where: { id: row.id }, data: { bridgeError: "forward_slow" } }),
+      );
+      log(
+        `[topup] ${row.id} forward_slow: burned on Base ${hash} but Circle has not minted on Solana after 30 minutes (${forward?.forwardState ?? "no status"})`,
+      );
+    }
   }
 
   async function run(unit: Unit) {

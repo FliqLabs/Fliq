@@ -881,6 +881,38 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(mine()).toHaveLength(1);
   });
 
+  it("raises a forward that is still not minted after 30 minutes once, and keeps following it", async () => {
+    const user = await bridgeable("slowfwd");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 1_000n * DOLLAR;
+    const tokenAccount = await usdcAccountOf(user.address);
+    const { topUp } = await paidToHop(user.access);
+    await bridge.advance(unit);
+    const burn = signedBurns.filter((signed) => signed.burn.tokenAccount === tokenAccount)[0]!;
+    receipts.set(burn.hash, "success");
+    forwards.set(burn.hash, { forwardState: "PENDING", mintTx: null });
+    await bridge.advance(unit);
+
+    clockOffsetMs = 31 * 60_000;
+    try {
+      await bridge.advance(unit);
+      await bridge.advance(unit);
+    } finally {
+      clockOffsetMs = 0;
+    }
+    expect(await stored(topUp.topup_id)).toMatchObject({ state: "bridging", bridgeError: "forward_slow" });
+    expect(bridgeLog.filter((line) => line.includes(`${topUp.topup_id} forward_slow`))).toHaveLength(1);
+
+    forwards.set(burn.hash, { forwardState: "COMPLETE", mintTx: "5lateSig" });
+    await bridge.advance(unit);
+    expect(await stored(topUp.topup_id)).toMatchObject({ state: "delivered", mintSignature: "5lateSig" });
+  });
+
   it("burns once when two API processes bridge the same top-up", async () => {
     const user = await bridgeable("twoproc");
     await savedBank(user.userId);
