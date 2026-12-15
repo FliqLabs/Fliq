@@ -9,9 +9,9 @@ final class WalletSendModel {
         case address, amount, sending, done, failed
     }
 
-    static let pollInterval: Duration = .seconds(1.5)
+    static let pollInterval: Duration = .milliseconds(500)
     /// A Solana send lands in seconds, or fails once its blockhash expires after about a minute and a half.
-    static let pollAttempts = 80
+    static let pollAttempts = 200
 
     private let api: any DollarAPI
     private let transfers: DollarTransfers

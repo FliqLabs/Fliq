@@ -61,6 +61,27 @@ struct HTTPDollarAPI: DollarAPI {
         try await client.send("GET", "money/sends/\(id)")
     }
 
+    private struct DeviceApprove: Encodable {
+        let deviceStamp: String
+    }
+
+    private struct DeviceKeyRequest: Encodable {
+        let publicKey: String
+        let name: String
+    }
+
+    func approveSend(id: String, deviceStamp: String) async throws -> DollarSendResult {
+        try await client.send("POST", "sends/\(id)/approve", body: DeviceApprove(deviceStamp: deviceStamp))
+    }
+
+    func startDeviceKey(publicKey: String) async throws -> DeviceKeyState {
+        try await client.send("POST", "money/device-keys", body: DeviceKeyRequest(publicKey: publicKey, name: "iPhone"))
+    }
+
+    func approveDeviceKey(id: String, stamp: String) async throws -> DeviceKeyState {
+        try await client.send("POST", "money/device-keys/\(id)/approve", body: Approve(stamp: stamp))
+    }
+
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp {
         try await client.send("POST", "topups/bank", body: TopUp(naira: String(naira), kyc: identity.map(Self.kyc)))
     }
