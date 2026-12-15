@@ -85,7 +85,7 @@ extension ReceiptDocument {
         let settled = payout.history.last { $0.state == .settled }?.at
         var details = [
             Item(label: "Transaction type", value: "Cash out"),
-            Item(label: "From your vault", value: "$" + payout.amount.decimalString),
+            Item(label: "From your balance", value: "$" + payout.amount.decimalString),
             Item(label: "Rate after fees", value: "$1 = " + Money.rate(payout.rate, payout.currency)),
             Item(label: "Paid out by", value: payout.provider.displayName),
             Item(label: "fliq reference", value: payout.payoutId, mono: true),
@@ -178,7 +178,7 @@ extension ReceiptDocument {
         case "Cash out": "Paid to \(title)" + (bank.map { " at \($0)" } ?? "")
         case "Received": "From \(title) on fliq"
         case "Deposit": title
-        case "Refused": "Refused by your vault: \(title)"
+        case "Refused": "Refused by fliq: \(title)"
         default: "Sent to \(title)"
         }
     }

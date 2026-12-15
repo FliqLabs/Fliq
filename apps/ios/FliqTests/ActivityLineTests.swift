@@ -25,7 +25,7 @@ final class ActivityLineTests: XCTestCase {
         XCTAssertEqual(line.amount, "0.59 USDC", "What was sent, not a credit")
         XCTAssertNil(line.dollars)
         XCTAssertEqual(line.steps.last?.title, "Sent back to you")
-        XCTAssertEqual(line.steps.last?.detail, "Your money is safe. Add it back to your vault from Home.")
+        XCTAssertEqual(line.steps.last?.detail, "Your money is safe. Add it back to your balance from Home.")
         XCTAssertTrue(line.facts.contains { $0 == ("Status", "Refunded to you") })
         XCTAssertFalse(line.facts.contains { $0.0 == "Delivered" })
     }
@@ -35,14 +35,14 @@ final class ActivityLineTests: XCTestCase {
         let line = try line(kind: "payout", status: "failed", reason: "not_started", party: "Faiz")
 
         XCTAssertEqual(line.steps.map(\.title), ["Didn't start"])
-        XCTAssertEqual(line.steps.first?.detail, "Nothing left your vault")
+        XCTAssertEqual(line.steps.first?.detail, "Nothing left your balance")
         XCTAssertNil(line.dollars)
-        XCTAssertTrue(line.facts.contains { $0 == ("From your vault", "Nothing moved") })
+        XCTAssertTrue(line.facts.contains { $0 == ("From your balance", "Nothing moved") })
     }
 
     func testAFailedCashOutThatReachedTheProviderStillShowsItLeft() throws {
         let line = try line(kind: "payout", status: "failed", party: "Faiz")
-        XCTAssertEqual(line.steps.first?.title, "Left your vault")
+        XCTAssertEqual(line.steps.first?.title, "Left your balance")
     }
 
     func testAFailedOrExpiredDepositReadsAsNotReceived() throws {
@@ -54,7 +54,7 @@ final class ActivityLineTests: XCTestCase {
 
     func testABankDepositThePartnerStoppedSaysTheMoneyIsSafe() throws {
         let line = try line(status: "failed", reason: "bank_stopped", party: ActivityItem.bankPartyName)
-        XCTAssertEqual(line.steps.map(\.title), ["Paid from your bank", "Stopped before your vault"])
+        XCTAssertEqual(line.steps.map(\.title), ["Paid from your bank", "Stopped before your balance"])
         XCTAssertTrue(line.steps.last?.detail.contains("If you sent money, it's safe") == true)
         XCTAssertTrue(line.facts.contains { $0 == ("Status", "Stopped") })
         XCTAssertNotEqual(line.outcome, .moving)
@@ -76,7 +76,7 @@ final class ActivityLineTests: XCTestCase {
         XCTAssertEqual(line.statusText, "Refunded")
         XCTAssertEqual(line.outcome, .refunded)
         XCTAssertTrue(line.subtitle.hasSuffix("Not paid, refunded to you"), "Says what happened to the money, not which provider failed")
-        XCTAssertEqual(line.steps.last?.title, "Back in your vault")
+        XCTAssertEqual(line.steps.last?.title, "Back in your balance")
     }
 
     func testABankDepositShowsTheNigerianFlagNotAnArrow() {

@@ -33,7 +33,7 @@ final class AgentsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Revoke with Face ID"].waitForExistence(timeout: 3))
         snap("g3-revoke")
         app.buttons["Revoke with Face ID"].tap()
-        XCTAssertTrue(app.staticTexts["Key revoked. It can't pay from your vault."].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Key revoked. It can't pay from your balance."].waitForExistence(timeout: 3))
 
         app.buttons["Connect an agent"].tap()
         XCTAssertTrue(app.buttons["agent-app-claude"].waitForExistence(timeout: 3))

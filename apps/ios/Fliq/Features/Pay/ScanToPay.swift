@@ -310,7 +310,7 @@ private struct ScanResultCard: View {
             primary("Continue") { onPerson(name) }
             secondary("Scan again", action: model.scanAgain)
         case .nearWallet(let address):
-            message("Send to \(WithdrawAddress.short(address))", detail: "A NEAR wallet. USDC from your vault arrives in seconds.")
+            message("Send to \(WithdrawAddress.short(address))", detail: "A NEAR wallet. USDC from your balance arrives in seconds.")
             primary("Continue") { onWallet(address) }
             secondary("Scan again", action: model.scanAgain)
         case .nothing:

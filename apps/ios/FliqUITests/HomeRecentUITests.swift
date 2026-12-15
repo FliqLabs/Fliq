@@ -26,12 +26,12 @@ final class HomeRecentUITests: XCTestCase {
         snap("h3-activity")
 
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Received from Solana")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Delivered to your vault"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Delivered to your balance"].waitForExistence(timeout: 3))
         snap("h4-deposit-detail")
         app.buttons["Close"].firstMatch.tap()
 
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Refused")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Refused by your vault"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Refused by fliq"].waitForExistence(timeout: 3))
         snap("h5-refused-detail")
     }
 
@@ -55,7 +55,7 @@ final class HomeRecentUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded"]
         app.launch()
-        XCTAssertTrue(app.staticTexts["Vault balance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Balance"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["100"].exists)
 
         app.buttons["home.hideBalance"].tap()

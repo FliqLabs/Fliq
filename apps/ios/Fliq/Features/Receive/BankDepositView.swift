@@ -187,7 +187,7 @@ private struct AmountStep: View {
 
     private var estimate: String {
         guard let usdc = flow.usdcEstimate else { return "Type an amount" }
-        return "You get about \(NairaFormat.dollars(usdc)) in your vault"
+        return "You get about \(NairaFormat.dollars(usdc)) in your balance"
     }
 }
 
@@ -335,7 +335,7 @@ private struct PayStep: View {
                     .background(Layout.inset, in: RoundedRectangle(cornerRadius: Layout.groupRadius, style: .continuous))
                     .padding(.top, 18)
 
-                    Text("You get about \(NairaFormat.dollars(order.usdc)) in your vault.")
+                    Text("You get about \(NairaFormat.dollars(order.usdc)) in your balance.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.textPrimary)
                         .monospacedDigit()
@@ -345,7 +345,7 @@ private struct PayStep: View {
                         .padding(.top, 10)
 
                     if flow.destination?.isTestWallet == true {
-                        Callout(text: "Test build: the USDC goes to the team's Solana wallet, not your vault. On mainnet it lands in your vault.", symbol: "info.circle.fill", tint: Theme.warning)
+                        Callout(text: "Test build: the USDC goes to the team's Solana wallet, not your balance. On mainnet it lands in your balance.", symbol: "info.circle.fill", tint: Theme.warning)
                             .padding(.top, 14)
                     }
                     if let message = flow.errorMessage {
@@ -359,7 +359,7 @@ private struct PayStep: View {
                                     ProgressView().controlSize(.small)
                                     Text("Checking with the bank").font(.system(size: 18, weight: .medium))
                                 }
-                                Note(text: flow.isRetrying ? BankDepositFlow.retryNote : "Most transfers show up within a minute or two. You can close this screen: the money lands in your vault either way.")
+                                Note(text: flow.isRetrying ? BankDepositFlow.retryNote : "Most transfers show up within a minute or two. You can close this screen: the money lands in your balance either way.")
                             }
                             .transition(.opacity.combined(with: .move(edge: .bottom)))
                         } else {
@@ -455,7 +455,7 @@ private struct DoneStep: View {
 
     static func caption(testWallet: Bool, stillMoving: Bool) -> String {
         if testWallet { return "Sent to the team's test wallet" }
-        return stillMoving ? "Transfer received. On its way to your balance" : "Added to your vault"
+        return stillMoving ? "Transfer received. On its way to your balance" : "Added to your balance"
     }
 
     static let onItsWayNote = "It lands in about a minute. You don't need to wait here: we'll show it on Home and notify you."

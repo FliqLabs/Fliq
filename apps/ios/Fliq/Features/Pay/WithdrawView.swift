@@ -19,7 +19,7 @@ struct WithdrawAmountView: View {
             Button(action: flow.useEverything) {
                 HStack(spacing: 8) {
                     Circle().fill(flow.isOverBalance ? Theme.warning : Theme.textPrimary).frame(width: 7, height: 7)
-                    Text(flow.isOverBalance ? "More than your vault" : "Vault").foregroundStyle(Theme.textSecondary)
+                    Text(flow.isOverBalance ? "More than your balance" : "Balance").foregroundStyle(Theme.textSecondary)
                     Text("·").foregroundStyle(Theme.textTertiary)
                     Text("$\(WithdrawFlow.cents(flow.available))").fontWeight(.semibold)
                 }
@@ -30,7 +30,7 @@ struct WithdrawAmountView: View {
                 .contentShape(Capsule())
                 .overlay(Capsule().strokeBorder(flow.isOverBalance ? Theme.warning : Theme.hairline))
             }
-            .accessibilityHint("Sends everything in your vault")
+            .accessibilityHint("Sends everything in your balance")
             .padding(.bottom, 8)
             AmountKeypad(text: flow.amountText, onType: flow.enterAmount)
                 .padding(.bottom, 12)
@@ -438,7 +438,7 @@ struct WithdrawReviewView: View {
                 step("Left your account", detail: sent.crossing ? "On its way to \(sent.network.name)" : "A few seconds", done: sent.crossing, last: false)
             }
             if sent.returned {
-                step("Back in your fliq wallet", detail: "\(sent.network.name) couldn't take it. Add it to your vault from Home.", done: true, last: true)
+                step("Back in your fliq wallet", detail: "\(sent.network.name) couldn't take it. Add it to your balance from Home.", done: true, last: true)
             } else {
                 step(
                     sent.delivered ? "Delivered to \(WithdrawAddress.short(sent.address))" : "Landing on \(sent.network.name)",

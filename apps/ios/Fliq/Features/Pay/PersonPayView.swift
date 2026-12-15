@@ -58,7 +58,7 @@ struct PersonPayView: View {
     private var compactAmount: some View {
         VStack(spacing: 4) {
             HeroAmount(symbol: "$", value: Money.dollars(flow.amount ?? .zero), size: 48)
-            Text("\(receives) · in your vault $\(Money.dollars(flow.available))")
+            Text("\(receives) · in your balance $\(Money.dollars(flow.available))")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -78,7 +78,7 @@ struct PersonPayView: View {
                 .padding(.horizontal, 16)
                 .frame(height: 40)
                 .overlay(Capsule().strokeBorder(Theme.hairline))
-            Text("In your vault $\(Money.dollars(flow.available))")
+            Text("In your balance $\(Money.dollars(flow.available))")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textTertiary)
                 .padding(.top, 4)

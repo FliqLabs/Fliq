@@ -27,7 +27,7 @@ struct AgentConnectView: View {
 
     private func connect() {
         Task {
-            guard await environment.biometrics.approve("Let \(flow.name) pay from your vault") else { return }
+            guard await environment.biometrics.approve("Let \(flow.name) pay from your balance") else { return }
             await flow.connect()
         }
     }
@@ -160,7 +160,7 @@ private struct ConnectingStep: View {
             Spacer()
             ProgressView().controlSize(.large)
             Text("Connecting \(name)").font(.system(size: 20, weight: .semibold))
-            Text("Making its key, then setting its limits on your vault. This takes a few seconds.")
+            Text("Making its key, then setting its limits on your account. This takes a few seconds.")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -184,7 +184,7 @@ private struct DoneStep: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(flow.isActive ? "\(flow.name) is connected" : "\(flow.name) is almost ready")
                             .font(.system(size: 20, weight: .semibold))
-                        Text(flow.isActive ? "Its limits are live on your vault." : "Your vault is saving its limits. It turns active in a moment.")
+                        Text(flow.isActive ? "Its limits are live on your account." : "fliq is saving its limits. It turns active in a moment.")
                             .font(.system(size: 14))
                             .foregroundStyle(flow.isActive ? Theme.confirmed : Theme.textSecondary)
                     }

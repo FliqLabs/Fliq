@@ -154,7 +154,7 @@ final class SettingsUITests: XCTestCase {
         snap("b4-new-iphone")
         app.buttons["Add this iPhone with Face ID"].tap()
         XCTAssertTrue(app.staticTexts["Add this iPhone to your account"].waitForNonExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Vault balance"].exists)
+        XCTAssertTrue(app.staticTexts["Balance"].exists)
     }
 
     @MainActor

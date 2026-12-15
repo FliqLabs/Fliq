@@ -34,7 +34,7 @@ final class ReceiveUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy address"].exists)
         snap("r4-address")
 
-        XCTAssertTrue(app.staticTexts["in your vault"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["in your balance"].waitForExistence(timeout: 20))
         snap("r5-landed")
         app.buttons["Back to vault"].tap()
 
@@ -59,7 +59,7 @@ final class ReceiveUITests: XCTestCase {
         let solana = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Solana")).firstMatch
         XCTAssertTrue(solana.waitForExistence(timeout: 3))
         solana.tap()
-        XCTAssertTrue(app.staticTexts["in your vault"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.staticTexts["in your balance"].waitForExistence(timeout: 20))
 
         XCUIDevice.shared.press(.home)
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

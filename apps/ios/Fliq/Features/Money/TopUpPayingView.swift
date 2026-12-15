@@ -3,12 +3,15 @@ import SwiftUI
 /// The account to pay, with each value copyable where it is shown, a live countdown, and where the money is.
 struct TopUpPayingView: View {
     let topUp: BankTopUp
+    /// The naira the person chose. Paycrest adds its fee, so the amount to send is a little higher.
+    var requested: Int?
     let onDone: () -> Void
     @State private var copied: String?
     /// After "I've sent it" the screen stays and watches, the way a transfer feels in a bank app.
     @State private var sent = false
 
-    private var naira: Int { Int(Double(topUp.naira) ?? 0) }
+    /// Paycrest's exact figure, kobo included: a transfer short by even 14 kobo is sent back.
+    private var exact: Decimal { Decimal(string: topUp.naira, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
     private var received: Bool { topUp.state == .paidIn }
 
     var body: some View {
@@ -31,14 +34,14 @@ struct TopUpPayingView: View {
                     Button(received ? "Done" : "I've sent it") {
                         if received { onDone() } else { withAnimation(.smooth(duration: 0.3)) { sent = true } }
                     }
-                    .buttonStyle(PrimaryButtonStyle(filled: true))
+                    .buttonStyle(PrimaryButtonStyle(capsule: true, glass: true))
                 } else {
                     Text("You can leave this screen. Your balance updates the moment it lands.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textTertiary)
                         .multilineTextAlignment(.center)
                     Button("Back to Home", action: onDone)
-                        .buttonStyle(PrimaryButtonStyle())
+                        .buttonStyle(PrimaryButtonStyle(capsule: true, glass: true))
                 }
             }
             .padding(.top, 8)
@@ -52,13 +55,18 @@ struct TopUpPayingView: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .center, spacing: 12) {
-                Text(Money.local(naira, .ngn))
+                Text(Self.nairaText(exact))
                     .font(.system(size: 42, weight: .bold))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
-                if !received { copyButton(String(naira), key: "amount") }
+                if !received { copyButton(Self.plain(exact), key: "amount") }
+            }
+            if let requested, exact > Decimal(requested) {
+                Text("\(Money.local(requested, .ngn)) + \(Self.nairaText(exact - Decimal(requested))) Paycrest fee")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textSecondary)
             }
             HStack(spacing: 8) {
                 Text("You get \(DollarWords.dollars(topUp.usd))")
@@ -123,6 +131,18 @@ struct TopUpPayingView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(done ? "Copied" : "Copy \(key == "amount" ? "amount" : "account number")")
+    }
+
+    /// ₦10,030.14, or ₦10,030 when there are no kobo.
+    static func nairaText(_ value: Decimal) -> String {
+        let style = Decimal.FormatStyle.number.locale(Locale(identifier: "en_NG")).grouping(.automatic)
+        let hasKobo = value != value.rounded(scale: 0)
+        return "₦" + value.formatted(hasKobo ? style.precision(.fractionLength(2)) : style.precision(.fractionLength(0)))
+    }
+
+    /// What banks accept in the amount field: digits and a point, no symbol or commas.
+    static func plain(_ value: Decimal) -> String {
+        value.formatted(.number.locale(Locale(identifier: "en_US_POSIX")).grouping(.never).precision(.fractionLength(0...2)))
     }
 
     /// 0123 456 789 reads back easier than ten digits in a row.
@@ -202,5 +222,14 @@ private struct TopUpProgress: View {
             .fill(done ? Theme.confirmed : Color.white.opacity(0.12))
             .frame(width: 2, height: 18)
             .padding(.leading, 10)
+    }
+}
+
+private extension Decimal {
+    func rounded(scale: Int) -> Decimal {
+        var source = self
+        var result = Decimal()
+        NSDecimalRound(&result, &source, scale, .plain)
+        return result
     }
 }

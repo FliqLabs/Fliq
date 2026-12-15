@@ -254,7 +254,7 @@ final class PayFlow {
             return false
         } catch TransferError.stillPending {
             unsigned = nil
-            errorMessage = "Your vault hasn't confirmed yet. Check Activity in a minute before trying again."
+            errorMessage = "Your balance hasn't confirmed yet. Check Activity in a minute before trying again."
             return false
         } catch {
             if let failure = SignFailure(error) {
@@ -273,7 +273,7 @@ final class PayFlow {
             kind: .payout,
             refId: payout.payoutId,
             amount: "$\(Money.dollars(payout.amount))",
-            from: "Vault",
+            from: "Balance",
             to: LiveMoney.bankLine(institution: account.institution, number: account.number),
             fromMark: "fliq",
             toMark: account.logoKey.map { "Bank-\($0)" }

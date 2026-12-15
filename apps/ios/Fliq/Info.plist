@@ -63,7 +63,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>fliq uses the camera to scan payment codes and take your profile photo.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>fliq asks for Face ID before any money leaves your vault.</string>
+	<string>fliq asks for Face ID before any money leaves your balance.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>fliq connects to a fliq server on this network during development.</string>
 	<key>NSSupportsLiveActivities</key>

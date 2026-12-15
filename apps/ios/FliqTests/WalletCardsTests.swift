@@ -102,3 +102,16 @@ private final class StepLog {
         if let step { steps.append(step) }
     }
 }
+
+/// The pay screen shows and copies Paycrest's exact naira, kobo included.
+final class TopUpAmountTests: XCTestCase {
+    func testKoboAreShownAndCopied() {
+        XCTAssertEqual(TopUpPayingView.nairaText(Decimal(string: "10030.14")!), "₦10,030.14")
+        XCTAssertEqual(TopUpPayingView.plain(Decimal(string: "10030.14")!), "10030.14")
+    }
+
+    func testWholeNairaHaveNoKobo() {
+        XCTAssertEqual(TopUpPayingView.nairaText(Decimal(string: "3030")!), "₦3,030")
+        XCTAssertEqual(TopUpPayingView.plain(Decimal(string: "3030.00")!), "3030")
+    }
+}

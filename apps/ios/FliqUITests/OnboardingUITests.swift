@@ -40,7 +40,7 @@ final class OnboardingUITests: XCTestCase {
         snap("o5-own-account")
         app.buttons["Continue"].tap()
 
-        XCTAssertTrue(app.staticTexts["Vault balance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Balance"].waitForExistence(timeout: 5))
         snap("o6-home")
     }
 

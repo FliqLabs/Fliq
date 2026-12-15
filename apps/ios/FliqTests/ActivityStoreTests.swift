@@ -57,7 +57,7 @@ final class BankDepositActivityTests: XCTestCase {
         XCTAssertEqual(line?.title, "From your bank")
         XCTAssertEqual(line?.outcome, .moving)
         XCTAssertEqual(line?.statusText, "Arriving")
-        XCTAssertEqual(line.map(HomeInProgressCard.headline), "$3.41 on its way to your vault")
+        XCTAssertEqual(line.map(HomeInProgressCard.headline), "$3.41 on its way to your balance")
     }
 
     func testOnceListedItKeepsTheBankLabelAndTheServerStatus() {

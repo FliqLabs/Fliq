@@ -10,10 +10,10 @@ final class DepositHonestyTests: XCTestCase {
     }
 
     func testThePushedLastStepCarriesTheLandedAmount() throws {
-        let json = #"{"step":3,"steps":3,"status":"In your vault","done":true,"failed":false,"amount":"$1.95"}"#
+        let json = #"{"step":3,"steps":3,"status":"In your balance","done":true,"failed":false,"amount":"$1.95"}"#
         let state = try JSONDecoder().decode(MoneyActivityAttributes.ContentState.self, from: Data(json.utf8))
         XCTAssertEqual(state.amount, "$1.95")
-        let older = #"{"step":2,"steps":3,"status":"Moving to your vault","done":false,"failed":false}"#
+        let older = #"{"step":2,"steps":3,"status":"Moving to your balance","done":false,"failed":false}"#
         XCTAssertNil(try JSONDecoder().decode(MoneyActivityAttributes.ContentState.self, from: Data(older.utf8)).amount)
     }
 

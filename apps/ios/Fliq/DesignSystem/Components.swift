@@ -4,6 +4,8 @@ import SwiftUI
 struct PrimaryButtonStyle: ButtonStyle {
     var filled = false
     var capsule = false
+    /// Liquid glass with no outline, for actions that sit over content (Done, I've sent it).
+    var glass = false
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -16,14 +18,16 @@ struct PrimaryButtonStyle: ButtonStyle {
             // behind it takes touches for its own shimmer. The whole button must answer the first tap.
             .contentShape(shape)
             .background {
-                if filled && isEnabled {
+                if glass && isEnabled {
+                    Color.clear.fliqGlass(shape, tint: Color.white.opacity(0.12), interactive: true)
+                } else if filled && isEnabled {
                     shape.fill(Color.white)
                 } else if isEnabled {
                     Color.clear.fliqGlass(shape, interactive: true)
                 }
             }
             .overlay {
-                if !filled || !isEnabled {
+                if (!filled && !glass) || !isEnabled {
                     shape.strokeBorder(isEnabled ? Color.white.opacity(0.35) : Color(hex: 0x333333))
                 }
             }
@@ -34,7 +38,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         guard isEnabled else { return Theme.textDisabled }
-        return filled ? .black : Theme.textPrimary
+        return filled && !glass ? .black : Theme.textPrimary
     }
 }
 

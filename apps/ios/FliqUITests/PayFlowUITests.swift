@@ -13,7 +13,7 @@ final class PayFlowUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded"]
         app.launch()
 
-        XCTAssertTrue(app.staticTexts["Vault balance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Balance"].waitForExistence(timeout: 5))
         snap("1-home")
 
         app.buttons["Transfer"].tap()
@@ -53,7 +53,7 @@ final class PayFlowUITests: XCTestCase {
         snap("4-quote")
 
         app.buttons["Confirm with Face ID"].tap()
-        let sending = app.staticTexts["Left your vault"].waitForExistence(timeout: 5)
+        let sending = app.staticTexts["Left your balance"].waitForExistence(timeout: 5)
         snap(sending ? "5-sending" : "5-sending-missing")
         XCTAssertTrue(sending)
 
@@ -90,7 +90,7 @@ final class PayFlowUITests: XCTestCase {
         app.buttons["Get quote"].tap()
         XCTAssertTrue(app.buttons["Confirm with Face ID"].waitForExistence(timeout: 3))
         app.buttons["Confirm with Face ID"].tap()
-        XCTAssertTrue(app.staticTexts["Left your vault"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Left your balance"].waitForExistence(timeout: 5))
 
         XCUIDevice.shared.press(.home)
         for second in 1...3 {

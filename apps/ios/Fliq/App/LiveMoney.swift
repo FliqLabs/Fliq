@@ -72,8 +72,8 @@ extension LiveMoney {
         switch status.stage {
         case .waiting: return State(step: 0, steps: 3, status: "Waiting for it", done: false, failed: false)
         case .seen: return State(step: 1, steps: 3, status: "Seen on \(chainName(chain))", done: false, failed: false)
-        case .bridging: return State(step: 2, steps: 3, status: "Moving to your vault", done: false, failed: false)
-        case .landed: return State(step: 3, steps: 3, status: "In your vault", done: true, failed: false)
+        case .bridging: return State(step: 2, steps: 3, status: "Moving to your balance", done: false, failed: false)
+        case .landed: return State(step: 3, steps: 3, status: "In your balance", done: true, failed: false)
         case .underpaid: return State(step: max(1, reached), steps: 3, status: "Too little sent", done: false, failed: true)
         case .refunded: return State(step: reached, steps: 3, status: "Refunded", done: false, failed: true)
         case .expired: return State(step: reached, steps: 3, status: "Nothing arrived", done: false, failed: true)
@@ -94,7 +94,7 @@ extension LiveMoney {
         case .refunding:
             State(step: 2, steps: 3, status: "Refunding", done: false, failed: true)
         case .refunded:
-            State(step: 2, steps: 3, status: "Refunded to your vault", done: false, failed: true)
+            State(step: 2, steps: 3, status: "Refunded to your balance", done: false, failed: true)
         case .expired, .failed, .refused, .notReceived:
             State(step: 0, steps: 3, status: "Not paid", done: false, failed: true)
         }
@@ -105,7 +105,7 @@ extension LiveMoney {
         switch order {
         case .initiated, .unknown: State(step: 0, steps: 3, status: "Waiting for your transfer", done: false, failed: false)
         case .paid, .processing: State(step: 1, steps: 3, status: "Your bank sent it", done: false, failed: false)
-        case .completed: State(step: 2, steps: 3, status: "Moving to your vault", done: false, failed: false)
+        case .completed: State(step: 2, steps: 3, status: "Moving to your balance", done: false, failed: false)
         case .error: State(step: 1, steps: 3, status: "Being retried", done: false, failed: false)
         case .failed, .cancelled: nil
         }
@@ -113,7 +113,7 @@ extension LiveMoney {
 
     nonisolated static func bankDepositLanded(_ arrived: Bool, landed: TokenAmount? = nil) -> State {
         arrived
-            ? State(step: 3, steps: 3, status: "In your vault", done: true, failed: false, amount: landed.map { "$" + Money.dollars($0) })
+            ? State(step: 3, steps: 3, status: "In your balance", done: true, failed: false, amount: landed.map { "$" + Money.dollars($0) })
             : State(step: 2, steps: 3, status: "Didn't arrive", done: false, failed: true)
     }
 
@@ -124,7 +124,7 @@ extension LiveMoney {
         case .awaiting: State(step: 1, steps: 3, status: "Sending", done: false, failed: false)
         case .moving: State(step: 2, steps: 3, status: "On its way to \(chainName(chain))", done: false, failed: false)
         case .delivered: State(step: 3, steps: 3, status: "Delivered", done: true, failed: false)
-        case .refunded: State(step: 2, steps: 3, status: "Refunded to your vault", done: false, failed: true)
+        case .refunded: State(step: 2, steps: 3, status: "Refunded to your balance", done: false, failed: true)
         case .failed, .expired: State(step: 0, steps: 3, status: "Not sent", done: false, failed: true)
         }
     }

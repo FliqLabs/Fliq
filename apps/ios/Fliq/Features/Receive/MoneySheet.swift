@@ -352,7 +352,7 @@ private struct NetworkListView: View {
                         Text("Receive \(token.uppercased())")
                             .font(.system(size: compact ? 26 : 36, weight: .medium))
                             .tracking(-0.7)
-                        Text(DepositSource.swappedTokens.contains(token) ? "Lands in your vault as dollars" : "1 \(token.uppercased()) ≈ $1.00")
+                        Text(DepositSource.swappedTokens.contains(token) ? "Lands in your balance as dollars" : "1 \(token.uppercased()) ≈ $1.00")
                             .font(.system(size: compact ? 15 : 18))
                             .foregroundStyle(Theme.textSecondary)
                     }
