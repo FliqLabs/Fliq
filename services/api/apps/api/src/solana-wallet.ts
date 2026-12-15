@@ -51,6 +51,8 @@ const SOURCE = { asset: "USDC", chain: "solana" } as const;
 // Paycrest's amountToTransfer is the amount plus its fees. More than this over what the user asked for is refused,
 // so a wrong quote can never ask the user to sign for much more than they meant.
 const MAX_FEE_BPS = 1_000n;
+const ACCOUNT_CHECKS = 30;
+const ACCOUNT_CHECK_MS = 500;
 const FINAL_SENDS = ["confirmed", "failed"];
 const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
 const holdRef = (sendId: string) => `solana:${sendId}`;
@@ -192,6 +194,23 @@ export function createSolanaWallets({
     };
   }
 
+  // Paycrest gives every cash-out a new Solana address, with no USDC account yet, and a transfer to it fails.
+  // fliq's fee payer opens that account first, then waits until Solana shows it.
+  async function ensureUsdcAccount(address: string): Promise<void> {
+    const target = { address } as Wallet;
+    if (await call(() => wallets.usdcAccountReady(target))) return;
+    await call(() => wallets.openUsdcAccount(target));
+    for (let attempt = 0; attempt < ACCOUNT_CHECKS; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, ACCOUNT_CHECK_MS));
+      if (await call(() => wallets.usdcAccountReady(target))) return;
+    }
+    throw new ApiError(
+      503,
+      "chain_unavailable",
+      "The cash-out account is still being set up. Try again in a moment.",
+    );
+  }
+
   async function cashOutTo(unit: Unit, userId: string, recipientId: string, units: bigint): Promise<Draft> {
     if (!cashOut) throw new ApiError(503, "route_unavailable", "Cash-out is not available right now.");
     const { wallet, recipient } = await unit(async (tx) => ({
@@ -233,6 +252,7 @@ export function createSolanaWallets({
     if (funding.units < units || funding.units > units + (units * MAX_FEE_BPS) / 10_000n)
       throw new ApiError(502, "provider_rejected", "The provider asked for an unexpected amount.");
     await spendable(toWallet(wallet), funding.units);
+    await ensureUsdcAccount(funding.address);
     const { body, lastValidBlockHeight } = await prepare(
       wallet,
       funding.address,
