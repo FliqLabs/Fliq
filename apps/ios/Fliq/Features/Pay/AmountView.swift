@@ -25,10 +25,14 @@ struct AmountView: View {
                     if await flow.fetchQuote() { environment.router.push(.payQuote) }
                 }
             } label: {
-                if flow.isQuoting { ProgressView() } else { Text("Get quote") }
+                HStack(spacing: 10) {
+                    if flow.isQuoting { ProgressView() }
+                    Text(flow.isQuoting ? "Getting it ready" : "Continue")
+                }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled((flow.amount ?? .zero) <= .zero || flow.isOverBalance || flow.isQuoting)
+            .disabled((flow.amount ?? .zero) <= .zero || flow.isOverBalance)
+            .allowsHitTesting(!flow.isQuoting)
             .padding(.bottom, 12)
         }
         .fliqScreen()

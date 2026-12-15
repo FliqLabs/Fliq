@@ -30,7 +30,7 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 3), "The amount screen has its own keypad")
         XCTAssertFalse(app.keyboards.firstMatch.exists, "No system keyboard for amounts")
         app.buttons["5"].tap()
-        app.buttons["Get quote"].tap()
+        app.buttons["Continue"].tap()
         XCTAssertTrue(app.buttons["Confirm with Face ID"].waitForExistence(timeout: 3))
         app.buttons["Confirm with Face ID"].tap()
         let close = app.buttons["Close"]

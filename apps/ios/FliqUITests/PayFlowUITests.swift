@@ -48,7 +48,7 @@ final class PayFlowUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "You send")).firstMatch.tap()
         XCTAssertTrue(app.staticTexts["You send"].waitForExistence(timeout: 3))
 
-        app.buttons["Get quote"].tap()
+        app.buttons["Continue"].tap()
         XCTAssertTrue(app.staticTexts["Rate held for"].waitForExistence(timeout: 3))
         snap("4-quote")
 
@@ -87,7 +87,7 @@ final class PayFlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["5"].waitForExistence(timeout: 3))
         app.buttons["5"].tap()
         app.buttons["0"].tap()
-        app.buttons["Get quote"].tap()
+        app.buttons["Continue"].tap()
         XCTAssertTrue(app.buttons["Confirm with Face ID"].waitForExistence(timeout: 3))
         app.buttons["Confirm with Face ID"].tap()
         XCTAssertTrue(app.staticTexts["Left your balance"].waitForExistence(timeout: 5))
