@@ -439,6 +439,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/money/device-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start adding this iPhone's key, so sends need Face ID instead of the passkey sheet
+         * @description Returns the request the passkey approves once. The key is added to the user's own wallet user, like a second passkey that stays in this iPhone's Secure Enclave. Asking again for the same key returns the same request, or state active. Exists only when FLIQ_SOLANA_WALLETS is on.
+         */
+        post: operations["startDeviceKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/money/device-keys/{deviceKeyId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve adding this iPhone's key with the passkey's stamp */
+        post: operations["approveDeviceKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/money/sends/{sendId}": {
         parameters: {
             query?: never;
@@ -2118,9 +2155,23 @@ export interface components {
             balance: string;
             can_receive: boolean;
         };
+        /** @description Send stamp (the passkey) or device_stamp (this iPhone's key, after Face ID). */
         MoneySendStamp: {
             /** @description The X-Stamp-WebAuthn value the passkey produced over sign.body */
-            stamp: string;
+            stamp?: string;
+            /** @description An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key this user added with /money/device-keys. */
+            device_stamp?: string;
+        };
+        DeviceKeyRequest: {
+            /** @description Compressed P-256 public key in hex, from the iPhone's Secure Enclave */
+            public_key: string;
+            name?: string;
+        };
+        DeviceKey: {
+            device_key_id: string;
+            /** @enum {string} */
+            state: "pending" | "active" | "revoked";
+            approval: components["schemas"]["DollarSendApprovalRequest"] | null;
         };
         MoneySendSign: {
             /** @description The exact Turnkey request to stamp. One changed byte invalidates the stamp. */
@@ -4320,6 +4371,65 @@ export interface operations {
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
             422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    startDeviceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceKeyRequest"];
+            };
+        };
+        responses: {
+            /** @description The device key and the request to approve, if any */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceKey"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    approveDeviceKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceKeyId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    stamp: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The device key, active */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceKey"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
     };

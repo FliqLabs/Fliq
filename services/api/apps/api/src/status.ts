@@ -23,18 +23,32 @@ export interface StatusConfig {
   days: number;
 }
 
-export const DEFAULT_STATUS_CONFIG: StatusConfig = { probeTimeoutMs: 5_000, degradedAfterMs: 3_000, openAfter: 3, closeAfter: 3, staleAfterMs: 5 * 60_000, days: 60 };
+export const DEFAULT_STATUS_CONFIG: StatusConfig = {
+  probeTimeoutMs: 5_000,
+  degradedAfterMs: 3_000,
+  openAfter: 3,
+  closeAfter: 3,
+  staleAfterMs: 5 * 60_000,
+  days: 60,
+};
 
-const wait = (ms: number) => new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms).unref?.());
+const wait = (ms: number) =>
+  new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timeout")), ms).unref?.());
 
 async function measure(probe: Probe, config: StatusConfig): Promise<CheckOutcome & { latencyMs: number }> {
   const started = Date.now();
   try {
     const outcome = await Promise.race([probe.run(), wait(config.probeTimeoutMs)]);
     const latencyMs = Date.now() - started;
-    return outcome.result === "ok" && latencyMs > config.degradedAfterMs ? { result: "degraded", errorKind: "slow", latencyMs } : { ...outcome, latencyMs };
+    return outcome.result === "ok" && latencyMs > config.degradedAfterMs
+      ? { result: "degraded", errorKind: "slow", latencyMs }
+      : { ...outcome, latencyMs };
   } catch (error) {
-    return { result: "down", errorKind: (error as Error).message === "timeout" ? "timeout" : "error", latencyMs: Date.now() - started };
+    return {
+      result: "down",
+      errorKind: (error as Error).message === "timeout" ? "timeout" : "error",
+      latencyMs: Date.now() - started,
+    };
   }
 }
 
@@ -47,9 +61,13 @@ async function updateIncident(tx: Db, probe: Probe, config: StatusConfig, now: D
     take: Math.max(config.openAfter, config.closeAfter),
   });
   const open = await tx.incident.findFirst({ where: { component: probe.id, state: "open" } });
-  const bad = (rows: typeof recent, count: number) => rows.length >= count && rows.slice(0, count).every((row) => row.result !== "ok");
-  const good = (rows: typeof recent, count: number) => rows.length >= count && rows.slice(0, count).every((row) => row.result === "ok");
-  const impact = recent.slice(0, config.openAfter).some((row) => row.result === "down") ? "outage" : "degraded";
+  const bad = (rows: typeof recent, count: number) =>
+    rows.length >= count && rows.slice(0, count).every((row) => row.result !== "ok");
+  const good = (rows: typeof recent, count: number) =>
+    rows.length >= count && rows.slice(0, count).every((row) => row.result === "ok");
+  const impact = recent.slice(0, config.openAfter).some((row) => row.result === "down")
+    ? "outage"
+    : "degraded";
 
   if (!open && bad(recent, config.openAfter)) {
     await tx.incident.create({
@@ -69,16 +87,33 @@ async function updateIncident(tx: Db, probe: Probe, config: StatusConfig, now: D
     return;
   }
   if (open && open.impact === "degraded" && recent[0]?.result === "down") {
-    await tx.incident.update({ where: { id: open.id }, data: { impact: "outage", title: `${probe.name} is down` } });
+    await tx.incident.update({
+      where: { id: open.id },
+      data: { impact: "outage", title: `${probe.name} is down` },
+    });
   }
 }
 
-export async function runHealthChecks(unit: Unit, probes: readonly Probe[], config: StatusConfig = DEFAULT_STATUS_CONFIG, now: () => Date = () => new Date()): Promise<void> {
-  const outcomes = await Promise.all(probes.map(async (probe) => ({ probe, outcome: await measure(probe, config) })));
+export async function runHealthChecks(
+  unit: Unit,
+  probes: readonly Probe[],
+  config: StatusConfig = DEFAULT_STATUS_CONFIG,
+  now: () => Date = () => new Date(),
+): Promise<void> {
+  const outcomes = await Promise.all(
+    probes.map(async (probe) => ({ probe, outcome: await measure(probe, config) })),
+  );
   for (const { probe, outcome } of outcomes) {
     await unit(async (tx) => {
       await tx.healthCheck.create({
-        data: { id: newId("hc"), component: probe.id, checkedAt: now(), result: outcome.result, latencyMs: outcome.latencyMs, errorKind: outcome.errorKind ?? null },
+        data: {
+          id: newId("hc"),
+          component: probe.id,
+          checkedAt: now(),
+          result: outcome.result,
+          latencyMs: outcome.latencyMs,
+          errorKind: outcome.errorKind ?? null,
+        },
       });
       await updateIncident(tx, probe, config, now());
     });
@@ -86,7 +121,12 @@ export async function runHealthChecks(unit: Unit, probes: readonly Probe[], conf
 }
 
 // Checks run on a timer, never overlapping themselves, and a failed run is logged without stopping the next one.
-export function startHealthChecks(unit: Unit, probes: readonly Probe[], intervalMs = 60_000, config: StatusConfig = DEFAULT_STATUS_CONFIG): () => void {
+export function startHealthChecks(
+  unit: Unit,
+  probes: readonly Probe[],
+  intervalMs = 60_000,
+  config: StatusConfig = DEFAULT_STATUS_CONFIG,
+): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
@@ -121,7 +161,9 @@ const dayKey = (date: Date) => date.toISOString().slice(0, 10);
 export async function statusReport(tx: Db, probes: readonly Probe[], config: StatusConfig, now: Date) {
   const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const first = new Date(today.getTime() - (config.days - 1) * 86_400_000);
-  const rows = await tx.$queryRaw<{ component: string; day: string; ok: number; degraded: number; down: number }[]>`
+  const rows = await tx.$queryRaw<
+    { component: string; day: string; ok: number; degraded: number; down: number }[]
+  >`
     SELECT component,
            to_char(date_trunc('day', checked_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS day,
            count(*) FILTER (WHERE result = 'ok')::int AS ok,
@@ -131,7 +173,11 @@ export async function statusReport(tx: Db, probes: readonly Probe[], config: Sta
     WHERE checked_at >= ${first}
     GROUP BY 1, 2`;
   const byKey = new Map(rows.map((row) => [`${row.component}:${row.day}`, row]));
-  const latest = await Promise.all(probes.map((probe) => tx.healthCheck.findFirst({ where: { component: probe.id }, orderBy: { checkedAt: "desc" } })));
+  const latest = await Promise.all(
+    probes.map((probe) =>
+      tx.healthCheck.findFirst({ where: { component: probe.id }, orderBy: { checkedAt: "desc" } }),
+    ),
+  );
 
   const components = probes.map((probe, index) => {
     const last = latest[index];
@@ -140,7 +186,9 @@ export async function statusReport(tx: Db, probes: readonly Probe[], config: Sta
       id: probe.id,
       name: probe.name,
       kind: probe.kind,
-      state: fresh ? ({ ok: "healthy", degraded: "degraded", down: "down" } as const)[last.result] : ("unknown" as const),
+      state: fresh
+        ? ({ ok: "healthy", degraded: "degraded", down: "down" } as const)[last.result]
+        : ("unknown" as const),
       days: Array.from({ length: config.days }, (_, offset) => {
         const date = dayKey(new Date(first.getTime() + offset * 86_400_000));
         const counts = byKey.get(`${probe.id}:${date}`) ?? { ok: 0, degraded: 0, down: 0 };
@@ -149,7 +197,8 @@ export async function statusReport(tx: Db, probes: readonly Probe[], config: Sta
           date,
           status: dayStatus(counts),
           checks: total,
-          uptime_percent: total === 0 ? null : Math.round(((counts.ok + counts.degraded) / total) * 10_000) / 100,
+          uptime_percent:
+            total === 0 ? null : Math.round(((counts.ok + counts.degraded) / total) * 10_000) / 100,
         };
       }),
     };

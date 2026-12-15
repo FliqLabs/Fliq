@@ -3,7 +3,16 @@ import type { PaymentRequest, VaultDeposit } from "@prisma/client";
 import { newId } from "../../../packages/db/src/ids.js";
 import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
-import { depositView, formatUnits, formatUsd, parseUnits, units, type DepositChain, type Deposits, type DepositToken } from "./deposits.js";
+import {
+  depositView,
+  formatUnits,
+  formatUsd,
+  parseUnits,
+  units,
+  type DepositChain,
+  type Deposits,
+  type DepositToken,
+} from "./deposits.js";
 import { conflict, invalidRequest, notFound } from "./errors.js";
 
 const USDC_DECIMALS = 6;
@@ -56,9 +65,19 @@ export async function createRequest(tx: Db, config: Config, userId: string, inpu
   if (note.length > MAX_NOTE) throw invalidRequest(`note must be at most ${MAX_NOTE} characters.`);
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const code = randomBytes(2).toString("hex");
-    if (await tx.paymentRequest.findUnique({ where: { userId_code: { userId, code } }, select: { id: true } })) continue;
+    if (
+      await tx.paymentRequest.findUnique({ where: { userId_code: { userId, code } }, select: { id: true } })
+    )
+      continue;
     const row = await tx.paymentRequest.create({
-      data: { id: newId("req"), userId, code, amountUnits: units, note, cashOutOnArrival: input.cash_out_on_arrival },
+      data: {
+        id: newId("req"),
+        userId,
+        code,
+        amountUnits: units,
+        note,
+        cashOutOnArrival: input.cash_out_on_arrival,
+      },
     });
     return requestView(config, label, row);
   }
@@ -67,7 +86,11 @@ export async function createRequest(tx: Db, config: Config, userId: string, inpu
 
 export async function listRequests(tx: Db, config: Config, userId: string) {
   const { label } = await payee(tx, config, userId);
-  const rows = await tx.paymentRequest.findMany({ where: { userId }, orderBy: { createdAt: "desc" }, take: 100 });
+  const rows = await tx.paymentRequest.findMany({
+    where: { userId },
+    orderBy: { createdAt: "desc" },
+    take: 100,
+  });
   return { items: rows.map((row) => requestView(config, label, row)) };
 }
 
@@ -86,7 +109,11 @@ export async function cancelRequest(tx: Db, config: Config, userId: string, requ
   const { label } = await payee(tx, config, userId);
   const row = await owned(tx, userId, requestId);
   if (row.state !== "open") throw conflict(`This request is already ${row.state}.`);
-  return requestView(config, label, await tx.paymentRequest.update({ where: { id: row.id }, data: { state: "cancelled" } }));
+  return requestView(
+    config,
+    label,
+    await tx.paymentRequest.update({ where: { id: row.id }, data: { state: "cancelled" } }),
+  );
 }
 
 // The pay link names the payee by label and the request by code; a wrong pair is simply not found.
@@ -95,12 +122,22 @@ export async function findPublic(tx: Db, config: Config, label: string, code: st
     where: { nearAccount: `${label.toLowerCase()}.${config.nearRootAccount}` },
     select: { id: true, nearAccount: true, displayName: true, photoUrl: true },
   });
-  const request = user ? await tx.paymentRequest.findUnique({ where: { userId_code: { userId: user.id, code: code.toLowerCase() } } }) : null;
+  const request = user
+    ? await tx.paymentRequest.findUnique({
+        where: { userId_code: { userId: user.id, code: code.toLowerCase() } },
+      })
+    : null;
   if (!user || !request) throw notFound("No such request.");
   return { user, request };
 }
 
-export async function publicRequest(unit: Unit, config: Config, deposits: Deposits, label: string, code: string) {
+export async function publicRequest(
+  unit: Unit,
+  config: Config,
+  deposits: Deposits,
+  label: string,
+  code: string,
+) {
   const { user, request } = await unit((tx) => findPublic(tx, config, label, code));
   const { sources } = await deposits.sources(unit, user.id);
   return {
@@ -132,28 +169,56 @@ const reusable = (requestId: string, input: { token: DepositToken; chain: Deposi
 
 // A payer who asks again for the same chain gets the address already watching for them, not a new one each time,
 // but only while nothing has been sent to it. Anything past that gets a fresh address.
-export async function payRequestDeposit(unit: Unit, config: Config, deposits: Deposits, label: string, code: string, input: { token: DepositToken; chain: DepositChain }) {
-  if (!DOLLAR_TOKENS.has(input.token)) throw invalidRequest("This request is in dollars; pay it with USDC or USDT.");
+export async function payRequestDeposit(
+  unit: Unit,
+  config: Config,
+  deposits: Deposits,
+  label: string,
+  code: string,
+  input: { token: DepositToken; chain: DepositChain },
+) {
+  if (!DOLLAR_TOKENS.has(input.token))
+    throw invalidRequest("This request is in dollars; pay it with USDC or USDT.");
   // The candidate is checked with 1Click first, so a transfer it already knows about rules the address out.
   const candidate = await unit(async (tx) => {
     const { request } = await findPublic(tx, config, label, code);
-    return tx.vaultDeposit.findFirst({ where: reusable(request.id, input, new Date()), orderBy: { createdAt: "desc" } });
+    return tx.vaultDeposit.findFirst({
+      where: reusable(request.id, input, new Date()),
+      orderBy: { createdAt: "desc" },
+    });
   });
   if (candidate) await deposits.get(unit, candidate.userId, candidate.id).catch(() => undefined);
   return unit(async (tx) => {
     const { user, request } = await findPublic(tx, config, label, code);
     if (request.state !== "open") throw conflict(`This request is ${request.state}.`);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`request:${request.id}`}, 0))`;
-    const open = await tx.vaultDeposit.findFirst({ where: reusable(request.id, input, new Date()), orderBy: { createdAt: "desc" } });
+    const open = await tx.vaultDeposit.findFirst({
+      where: reusable(request.id, input, new Date()),
+      orderBy: { createdAt: "desc" },
+    });
     if (open) return depositView(open);
-    const created = await deposits.create(tx, user.id, { ...input, amount: formatUnits(request.amountUnits, USDC_DECIMALS) });
-    return depositView(await tx.vaultDeposit.update({ where: { id: created.deposit_id }, data: { requestId: request.id } }));
+    const created = await deposits.create(tx, user.id, {
+      ...input,
+      amount: formatUnits(request.amountUnits, USDC_DECIMALS),
+    });
+    return depositView(
+      await tx.vaultDeposit.update({ where: { id: created.deposit_id }, data: { requestId: request.id } }),
+    );
   });
 }
 
-export async function requestDeposit(unit: Unit, config: Config, deposits: Deposits, label: string, code: string, depositId: string) {
+export async function requestDeposit(
+  unit: Unit,
+  config: Config,
+  deposits: Deposits,
+  label: string,
+  code: string,
+  depositId: string,
+) {
   const { user, request } = await unit((tx) => findPublic(tx, config, label, code));
-  const owner = await unit((tx) => tx.vaultDeposit.findFirst({ where: { id: depositId, requestId: request.id }, select: { id: true } }));
+  const owner = await unit((tx) =>
+    tx.vaultDeposit.findFirst({ where: { id: depositId, requestId: request.id }, select: { id: true } }),
+  );
   if (!owner) throw notFound("No such payment.");
   return deposits.get(unit, user.id, depositId);
 }
@@ -167,7 +232,9 @@ export async function markRequestPaidByTransfer(
 ): Promise<boolean> {
   const payee = await tx.user.findFirst({ where: { nearAccount: transfer.to }, select: { id: true } });
   if (!payee) return false;
-  const request = await tx.paymentRequest.findFirst({ where: { userId: payee.id, code: transfer.code, state: "open" } });
+  const request = await tx.paymentRequest.findFirst({
+    where: { userId: payee.id, code: transfer.code, state: "open" },
+  });
   if (!request || transfer.amount < request.amountUnits) return false;
   const marked = await tx.paymentRequest.updateMany({
     where: { id: request.id, state: "open" },

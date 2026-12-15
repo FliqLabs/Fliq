@@ -6,7 +6,14 @@ import { InsufficientVaultBalance, postEntry, reserveVault } from "../../../pack
 import { orderCommitted, vaultReleased } from "../../../packages/ledger/postings.js";
 import { MAX_ORDER_TTL_MS, VaultError, type VaultClient } from "../../../packages/chains/vault/index.js";
 import { ProviderError } from "../../../packages/providers/errors.js";
-import type { AccountCheck, Asset, Chain, CreatedOrder, FiatCurrency, ProviderAdapter } from "../../../packages/providers/types.js";
+import type {
+  AccountCheck,
+  Asset,
+  Chain,
+  CreatedOrder,
+  FiatCurrency,
+  ProviderAdapter,
+} from "../../../packages/providers/types.js";
 import type { Config } from "./config.js";
 import { formatTokenAmount } from "./dashboard.js";
 import type { Db, Unit } from "./db.js";
@@ -78,9 +85,14 @@ async function replayOf(tx: Db, scope: string, key: string, requestHash: string)
   const stored = await tx.idempotencyRecord.findUnique({ where: { scope_key: { scope, key } } });
   if (!stored) return null;
   if (stored.requestHash !== requestHash) {
-    throw new ApiError(422, "idempotency_mismatch", "This Idempotency-Key was used with a different request.");
+    throw new ApiError(
+      422,
+      "idempotency_mismatch",
+      "This Idempotency-Key was used with a different request.",
+    );
   }
-  if (stored.responseStatus === IN_PROGRESS) throw conflict("This request is still being processed. Retry shortly.");
+  if (stored.responseStatus === IN_PROGRESS)
+    throw conflict("This request is still being processed. Retry shortly.");
   return { status: stored.responseStatus, body: stored.responseBody };
 }
 
@@ -90,7 +102,9 @@ function isDefiniteRejection(error: unknown): boolean {
 }
 
 // The provider's fiat reference arrives on its settled webhook and is kept on that event.
-export function bankReference(events: readonly { toState: string; detail: Prisma.JsonValue }[]): string | null {
+export function bankReference(
+  events: readonly { toState: string; detail: Prisma.JsonValue }[],
+): string | null {
   const detail = events.find((event) => event.toState === "settled")?.detail;
   if (!detail || typeof detail !== "object" || Array.isArray(detail)) return null;
   const reference = detail.fiat_reference;
@@ -108,20 +122,30 @@ export async function payoutView(tx: Db, config: Config, payoutId: string) {
     },
   });
   const quote = await tx.quote.findUniqueOrThrow({ where: { id: payout.quoteId } });
-  const route = quote.chosenRouteId ? await tx.quoteRoute.findUnique({ where: { id: quote.chosenRouteId } }) : null;
+  const route = quote.chosenRouteId
+    ? await tx.quoteRoute.findUnique({ where: { id: quote.chosenRouteId } })
+    : null;
   const at = (state: string) => payout.events.find((event) => event.toState === state)?.createdAt;
   const settledAt = at("settled");
   const depositAt = at("deposit_seen");
   const fees = {
     provider: Number(route?.feeProvider ?? 0n),
     network: Number(route?.feeNetwork ?? 0n),
-    total: Number((route?.feeProvider ?? 0n) + (route?.feeNetwork ?? 0n) + (route?.feeIntents ?? 0n) + (route?.feeOurs ?? 0n)),
+    total: Number(
+      (route?.feeProvider ?? 0n) +
+        (route?.feeNetwork ?? 0n) +
+        (route?.feeIntents ?? 0n) +
+        (route?.feeOurs ?? 0n),
+    ),
   };
   return {
     payout_id: payout.id,
     state: payout.state,
     account_name: decrypt(payout.recipient.nameCipher, config.dataKey),
-    account: { bank: payout.recipient.institutionCode, number: decrypt(payout.recipient.accountCipher, config.dataKey) },
+    account: {
+      bank: payout.recipient.institutionCode,
+      number: decrypt(payout.recipient.accountCipher, config.dataKey),
+    },
     amount: formatTokenAmount(payout.amountIn),
     receive: Number(payout.amountOutMinor / 100n),
     currency: payout.currency,
@@ -139,21 +163,47 @@ export async function payoutView(tx: Db, config: Config, payoutId: string) {
     bank_reference: bankReference(payout.events),
     seconds: settledAt && depositAt ? Math.round((settledAt.getTime() - depositAt.getTime()) / 1000) : null,
     history: payout.events.map((event) => ({ state: event.toState, at: event.createdAt.toISOString() })),
-    agent: payout.agentId ? { agent_id: payout.agentId, name: (await tx.agent.findUnique({ where: { id: payout.agentId }, select: { name: true } }))?.name ?? payout.agentId } : null,
+    agent: payout.agentId
+      ? {
+          agent_id: payout.agentId,
+          name:
+            (await tx.agent.findUnique({ where: { id: payout.agentId }, select: { name: true } }))?.name ??
+            payout.agentId,
+        }
+      : null,
     ...recoveryView(payout, bankReference(payout.events)),
   };
 }
 
-export async function getPayout(unit: Unit, config: Config, userId: string, payoutId: string, refresh?: (payoutId: string) => Promise<void>) {
-  const found = await unit(async (tx) => tx.payout.findFirst({ where: { id: payoutId, developerId: await developerIdFor(tx, userId) }, select: { id: true } }));
+export async function getPayout(
+  unit: Unit,
+  config: Config,
+  userId: string,
+  payoutId: string,
+  refresh?: (payoutId: string) => Promise<void>,
+) {
+  const found = await unit(async (tx) =>
+    tx.payout.findFirst({
+      where: { id: payoutId, developerId: await developerIdFor(tx, userId) },
+      select: { id: true },
+    }),
+  );
   if (!found) throw notFound("No such payout.");
   await refresh?.(payoutId);
   return unit((tx) => payoutView(tx, config, payoutId));
 }
 
-export async function createPayout(unit: Unit, deps: PayoutDeps, userId: string, key: string | undefined, input: PayoutInput, options: { agentId?: string } = {}): Promise<Reply> {
+export async function createPayout(
+  unit: Unit,
+  deps: PayoutDeps,
+  userId: string,
+  key: string | undefined,
+  input: PayoutInput,
+  options: { agentId?: string } = {},
+): Promise<Reply> {
   if (!key) throw new ApiError(400, "idempotency_key_required", "Idempotency-Key header is required.");
-  if (!ACCOUNT_NUMBER.test(input.account.number)) throw invalidRequest("account.number must be 6 to 20 digits.");
+  if (!ACCOUNT_NUMBER.test(input.account.number))
+    throw invalidRequest("account.number must be 6 to 20 digits.");
   const requestHash = hashOf(input);
 
   const replay = await unit((tx) => replayOf(tx, userId, key, requestHash));
@@ -161,31 +211,57 @@ export async function createPayout(unit: Unit, deps: PayoutDeps, userId: string,
 
   const prepared = await unit(async (tx) => {
     const developerId = await developerIdFor(tx, userId);
-    const quote = await tx.quote.findFirst({ where: { id: input.quote_id, developerId }, include: { routes: { where: { rank: 1 } } } });
+    const quote = await tx.quote.findFirst({
+      where: { id: input.quote_id, developerId },
+      include: { routes: { where: { rank: 1 } } },
+    });
     const route = quote?.routes[0];
     if (!quote || !route?.providerQuote) throw notFound("No such quote.");
-    if (quote.expiresAt <= deps.now()) throw new ApiError(422, "quote_expired", "This quote has expired. Request a new one.");
+    if (quote.expiresAt <= deps.now())
+      throw new ApiError(422, "quote_expired", "This quote has expired. Request a new one.");
     const user = await tx.user.findUnique({ where: { id: userId } });
     const intents = route.kind === "intents";
-    if (intents && !user?.nearAccount) throw invalidRequest("Claim a fliq name before paying from your vault.");
+    if (intents && !user?.nearAccount)
+      throw invalidRequest("Claim a fliq name before paying from your vault.");
     const payer = user?.nearAccount ?? null;
     const hop = reviveHop(route.providerQuote);
-    const refundAddress = intents ? intentsRefundAddress(deps.config, hop?.chain) : directRefundAddress(quote.sourceChain, input.refund_address, payer);
+    const refundAddress = intents
+      ? intentsRefundAddress(deps.config, hop?.chain)
+      : directRefundAddress(quote.sourceChain, input.refund_address, payer);
     return { developerId, quote, route, payer, refundAddress, intents, hop };
   });
 
   const adapter = deps.adapters.find((candidate) => candidate.id === prepared.route.provider);
   if (!adapter) throw new ApiError(422, "no_route", "That provider is not available right now.");
   const country = COUNTRY[prepared.quote.currency as keyof typeof COUNTRY];
-  const verification = await adapter.verifyAccount({ institutionCode: input.account.bank, accountNumber: input.account.number, country }).catch((error: unknown) => {
-    if (!(error instanceof ProviderError)) throw error;
-    if (error.kind === "not_supported") throw new ApiError(422, "route_unavailable", "The provider on this route cannot check or pay this account.");
-    // A bank that does not answer in time is not a missing account: nothing has moved, so the payer can simply retry.
-    if (error.transient) throw new ApiError(422, "route_unavailable", "The bank did not answer in time. Nothing moved; try again in a moment.");
+  const verification = await adapter
+    .verifyAccount({ institutionCode: input.account.bank, accountNumber: input.account.number, country })
+    .catch((error: unknown) => {
+      if (!(error instanceof ProviderError)) throw error;
+      if (error.kind === "not_supported")
+        throw new ApiError(
+          422,
+          "route_unavailable",
+          "The provider on this route cannot check or pay this account.",
+        );
+      // A bank that does not answer in time is not a missing account: nothing has moved, so the payer can simply retry.
+      if (error.transient)
+        throw new ApiError(
+          422,
+          "route_unavailable",
+          "The bank did not answer in time. Nothing moved; try again in a moment.",
+        );
+      throw new ApiError(422, "account_not_found", "The bank could not find that account.");
+    });
+  if (!verification.found)
     throw new ApiError(422, "account_not_found", "The bank could not find that account.");
-  });
-  if (!verification.found) throw new ApiError(422, "account_not_found", "The bank could not find that account.");
-  const bankName = verification.accountName ?? (await nameFromOtherProviders(deps.adapters, adapter, { institutionCode: input.account.bank, accountNumber: input.account.number, country }));
+  const bankName =
+    verification.accountName ??
+    (await nameFromOtherProviders(deps.adapters, adapter, {
+      institutionCode: input.account.bank,
+      accountNumber: input.account.number,
+      country,
+    }));
   const accountName = resolveName(bankName, input.account_name).name;
 
   // Phase one: everything that must exist before the provider is called, committed together.
@@ -194,17 +270,28 @@ export async function createPayout(unit: Unit, deps: PayoutDeps, userId: string,
     const again = await replayOf(tx, userId, key, requestHash);
     if (again) return { kind: "replayed" as const, reply: again };
     const { quote, route, developerId } = prepared;
-    if (quote.expiresAt <= deps.now()) throw new ApiError(422, "quote_expired", "This quote has expired. Request a new one.");
+    if (quote.expiresAt <= deps.now())
+      throw new ApiError(422, "quote_expired", "This quote has expired. Request a new one.");
 
     // A quote funds one payout. The lock stops two requests with different keys from both claiming it.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`quote:${quote.id}`}, 0))`;
-    if (await tx.payout.findFirst({ where: { quoteId: quote.id }, select: { id: true } })) throw conflict("This quote was already used.");
+    if (await tx.payout.findFirst({ where: { quoteId: quote.id }, select: { id: true } }))
+      throw conflict("This quote was already used.");
 
     // Per developer and held by a lock, so concurrent requests cannot each slip under the limit.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`velocity:${developerId}`}, 0))`;
-    const dayStart = new Date(Date.UTC(deps.now().getUTCFullYear(), deps.now().getUTCMonth(), deps.now().getUTCDate()));
-    const today = await tx.payout.aggregate({ where: { developerId, createdAt: { gte: dayStart } }, _count: true, _sum: { amountIn: true } });
-    if (today._count >= deps.velocity.maxPerDay || (today._sum.amountIn ?? 0n) + route.amountIn > deps.velocity.maxTokenUnitsPerDay) {
+    const dayStart = new Date(
+      Date.UTC(deps.now().getUTCFullYear(), deps.now().getUTCMonth(), deps.now().getUTCDate()),
+    );
+    const today = await tx.payout.aggregate({
+      where: { developerId, createdAt: { gte: dayStart } },
+      _count: true,
+      _sum: { amountIn: true },
+    });
+    if (
+      today._count >= deps.velocity.maxPerDay ||
+      (today._sum.amountIn ?? 0n) + route.amountIn > deps.velocity.maxTokenUnitsPerDay
+    ) {
       throw new ApiError(422, "velocity_limit", "Daily payout limit reached for this account.");
     }
     // The user's own daily limit. The payout row created below is what counts toward it from here on.
@@ -212,14 +299,23 @@ export async function createPayout(unit: Unit, deps: PayoutDeps, userId: string,
     await assertWithinDailyLimit(tx, userId, route.amountIn, deps.now());
 
     if (input.retry_of) {
-      const original = await tx.payout.findFirst({ where: { id: input.retry_of, developerId }, select: { state: true } });
+      const original = await tx.payout.findFirst({
+        where: { id: input.retry_of, developerId },
+        select: { state: true },
+      });
       if (!original) throw notFound("No such payout to retry.");
-      if (!["refunded", "failed", "expired"].includes(original.state)) throw conflict("Only a refunded, failed or expired payout can be tried again.");
+      if (!["refunded", "failed", "expired"].includes(original.state))
+        throw conflict("Only a refunded, failed or expired payout can be tried again.");
     }
 
     const payoutId = newId("po");
     const clientReference = input.client_reference ?? payoutId;
-    if (await tx.payout.findUnique({ where: { developerId_clientReference: { developerId, clientReference } }, select: { id: true } })) {
+    if (
+      await tx.payout.findUnique({
+        where: { developerId_clientReference: { developerId, clientReference } },
+        select: { id: true },
+      })
+    ) {
       throw conflict("client_reference was already used.");
     }
 
@@ -258,24 +354,50 @@ export async function createPayout(unit: Unit, deps: PayoutDeps, userId: string,
         agentId: options.agentId ?? null,
       },
     });
-    await tx.payoutEvent.create({ data: { id: newId("pev"), payoutId, fromState: null, toState: "created", version: 1, cause: "created" } });
+    await tx.payoutEvent.create({
+      data: { id: newId("pev"), payoutId, fromState: null, toState: "created", version: 1, cause: "created" },
+    });
 
     const providerQuote = reviveProviderQuote(route.providerQuote);
     await postEntry(
       tx,
       orderCommitted(
-        { payoutId, provider: route.provider, asset: quote.tokenSymbol as Asset, gross: route.amountIn, routingFee: route.amountIn - (prepared.hop ? prepared.hop.amountIn : providerQuote.sendUnits), networkFee: 0n },
-        { quote: quote.id, provider: route.provider, currency: quote.currency, expectedOutMinor: Number(route.amountOutMinor) },
+        {
+          payoutId,
+          provider: route.provider,
+          asset: quote.tokenSymbol as Asset,
+          gross: route.amountIn,
+          routingFee: route.amountIn - (prepared.hop ? prepared.hop.amountIn : providerQuote.sendUnits),
+          networkFee: 0n,
+        },
+        {
+          quote: quote.id,
+          provider: route.provider,
+          currency: quote.currency,
+          expectedOutMinor: Number(route.amountOutMinor),
+        },
       ),
     );
-    await tx.idempotencyRecord.create({ data: { scope: userId, key, requestHash, responseStatus: IN_PROGRESS, responseBody: { payout_id: payoutId } } });
+    await tx.idempotencyRecord.create({
+      data: {
+        scope: userId,
+        key,
+        requestHash,
+        responseStatus: IN_PROGRESS,
+        responseBody: { payout_id: payoutId },
+      },
+    });
     return { kind: "committed" as const, payoutId, providerQuote };
   });
   if (committed.kind === "replayed") return committed.reply;
 
   // Phase two: the provider call, only after the commitment is durable.
   const { payoutId, providerQuote } = committed;
-  const corridor = { country, currency: prepared.quote.currency.toUpperCase() as FiatCurrency, payoutType: institutionType(input.account.bank) };
+  const corridor = {
+    country,
+    currency: prepared.quote.currency.toUpperCase() as FiatCurrency,
+    payoutType: institutionType(input.account.bank),
+  };
   const asset = prepared.quote.tokenSymbol as Asset;
 
   const opened = await openOrder({
@@ -304,7 +426,11 @@ export async function createPayout(unit: Unit, deps: PayoutDeps, userId: string,
 
 // Some providers can pay an account but cannot tell whose it is. A bank name is the same whichever provider reads it
 // (NIP in Nigeria), so another provider's answer confirms it; failing that, the sender types the name.
-async function nameFromOtherProviders(adapters: readonly ProviderAdapter[], chosen: ProviderAdapter, check: AccountCheck): Promise<string | null> {
+async function nameFromOtherProviders(
+  adapters: readonly ProviderAdapter[],
+  chosen: ProviderAdapter,
+  check: AccountCheck,
+): Promise<string | null> {
   for (const other of adapters) {
     if (other === chosen) continue;
     const found = await other.verifyAccount(check).catch(() => null);
@@ -319,7 +445,9 @@ async function nameFromOtherProviders(adapters: readonly ProviderAdapter[], chos
 function intentsRefundAddress(config: Config, chain: string | undefined): string {
   const address = chain ? config.providerRefundAddresses[chain] : undefined;
   if (!chain || !address) {
-    console.warn(`[payouts] no provider refund address for ${chain ?? "an unknown network"}: set PROVIDER_REFUND_ADDRESS_${(chain ?? "").toUpperCase()}`);
+    console.warn(
+      `[payouts] no provider refund address for ${chain ?? "an unknown network"}: set PROVIDER_REFUND_ADDRESS_${(chain ?? "").toUpperCase()}`,
+    );
     throw new ApiError(422, "route_unavailable", "That route is not available right now. Try again.");
   }
   return address;
@@ -334,7 +462,15 @@ function directRefundAddress(chain: string, requested: string | undefined, payer
 }
 
 type Prepared = {
-  quote: { id: string; currency: string; tokenSymbol: string; sourceChain: string; mode: string; amountIn: bigint; amountOutMinor: bigint };
+  quote: {
+    id: string;
+    currency: string;
+    tokenSymbol: string;
+    sourceChain: string;
+    mode: string;
+    amountIn: bigint;
+    amountOutMinor: bigint;
+  };
   route: { provider: string; amountIn: bigint };
   payer: string | null;
   refundAddress: string;
@@ -342,7 +478,13 @@ type Prepared = {
   hop: ReturnType<typeof reviveHop>;
 };
 
-type Deposit = { chain: string; address: string; units: bigint; validUntil: Date | null; memo: string | null };
+type Deposit = {
+  chain: string;
+  address: string;
+  units: bigint;
+  validUntil: Date | null;
+  memo: string | null;
+};
 
 // Which check found the vault short: before any provider order, against the swap's deposit, or the contract itself.
 export type BalanceCheck = "before_order" | "swap_deposit" | "register_order";
@@ -365,7 +507,11 @@ interface OpenInput {
   userId: string;
   payoutId: string;
   providerQuote: ReturnType<typeof reviveProviderQuote>;
-  corridor: { country: ReturnType<typeof countryFor>; currency: FiatCurrency; payoutType: "bank" | "mobile_money" };
+  corridor: {
+    country: ReturnType<typeof countryFor>;
+    currency: FiatCurrency;
+    payoutType: "bank" | "mobile_money";
+  };
   asset: Asset;
   prepared: Prepared;
   recipient: { institutionCode: string; accountNumber: string; accountName: string };
@@ -383,7 +529,8 @@ export async function openOrder(input: OpenInput): Promise<Opened> {
   if (intents && prepared.hop) {
     const needed = totalDebit(prepared.hop, asset);
     const held = (await intents.vault.getBalance(prepared.payer as string)).available;
-    if (held < needed) return { kind: "insufficient_balance", shortfall: { check: "before_order", needed, held } };
+    if (held < needed)
+      return { kind: "insufficient_balance", shortfall: { check: "before_order", needed, held } };
   }
 
   let order: CreatedOrder;
@@ -409,7 +556,13 @@ export async function openOrder(input: OpenInput): Promise<Opened> {
       order,
       deposit:
         funding.kind === "deposit_address"
-          ? { chain: funding.chain, address: funding.address, units: funding.units, validUntil: funding.validUntil ?? null, memo: funding.memo ?? null }
+          ? {
+              chain: funding.chain,
+              address: funding.address,
+              units: funding.units,
+              validUntil: funding.validUntil ?? null,
+              memo: funding.memo ?? null,
+            }
           : { chain: "internal", address: "prefunded", units: funding.units, validUntil: null, memo: null },
     };
   }
@@ -417,27 +570,37 @@ export async function openOrder(input: OpenInput): Promise<Opened> {
   try {
     return { ...(await openHop({ ...input, intents, hop: prepared.hop, order, funding })), order };
   } catch (error) {
-    await unit((tx) => tx.payout.update({ where: { id: payoutId }, data: { providerOrderId: order.providerOrderId } })).catch(() => undefined);
+    await unit((tx) =>
+      tx.payout.update({ where: { id: payoutId }, data: { providerOrderId: order.providerOrderId } }),
+    ).catch(() => undefined);
     throw error;
   }
 }
 
 // Enough to tell why a provider refused an order, without the recipient's account number or any credential.
 function logProviderFailure(payoutId: string, error: unknown): void {
-  if (!(error instanceof ProviderError)) return console.error(`[payouts] ${payoutId} createOrder failed: ${(error as Error)?.name ?? "error"}`);
+  if (!(error instanceof ProviderError))
+    return console.error(`[payouts] ${payoutId} createOrder failed: ${(error as Error)?.name ?? "error"}`);
   const status = error.httpStatus === undefined ? "" : ` http ${error.httpStatus}`;
   const reason = error.reason ? `: ${error.reason}` : "";
   console.error(`[payouts] ${payoutId} ${error.provider} ${error.operation} ${error.kind}${status}${reason}`);
 }
 
 async function openHop(
-  input: OpenInput & { intents: IntentsDeps; hop: NonNullable<Prepared["hop"]>; order: CreatedOrder; funding: Extract<CreatedOrder["funding"], { kind: "deposit_address" }> },
+  input: OpenInput & {
+    intents: IntentsDeps;
+    hop: NonNullable<Prepared["hop"]>;
+    order: CreatedOrder;
+    funding: Extract<CreatedOrder["funding"], { kind: "deposit_address" }>;
+  },
 ): Promise<Opened> {
   const { deps, unit, payoutId, asset, prepared, intents, hop, order, funding } = input;
   const payer = prepared.payer as string;
   const now = deps.now();
   const validUntil = funding.validUntil ?? new Date(now.getTime() + DEFAULT_ADDRESS_VALIDITY_MS);
-  const deadline = new Date(Math.min(validUntil.getTime() - intents.deadlineMarginMs, now.getTime() + MAX_ORDER_TTL_MS));
+  const deadline = new Date(
+    Math.min(validUntil.getTime() - intents.deadlineMarginMs, now.getTime() + MAX_ORDER_TTL_MS),
+  );
   if (deadline <= now) return { kind: "route_unavailable" };
 
   let swap;
@@ -461,13 +624,27 @@ async function openHop(
   // and only names it once the order exists. Up to MAX_PROVIDER_FEE_CENTS of that is accepted; more is a new price.
   if (funding.units - hop.amountOut > providerFeeCap(asset)) return { kind: "quote_changed" };
   // The re-quote guard compares the hop's price per unit delivered, so that fee alone cannot trip it.
-  if (swap.minAmountIn * hop.amountOut * 10_000n > hop.amountIn * funding.units * (10_000n + intents.guardBps)) return { kind: "quote_changed" };
+  if (
+    swap.minAmountIn * hop.amountOut * 10_000n >
+    hop.amountIn * funding.units * (10_000n + intents.guardBps)
+  )
+    return { kind: "quote_changed" };
 
-  const deposit: Deposit = { chain: "near", address: swap.depositAddress, units: swap.amountIn, validUntil: deadline, memo: swap.depositMemo ?? null };
+  const deposit: Deposit = {
+    chain: "near",
+    address: swap.depositAddress,
+    units: swap.amountIn,
+    validUntil: deadline,
+    memo: swap.depositMemo ?? null,
+  };
   // The swap's own fee is only known now and can push the total a fraction of a cent past what the vault holds.
   // The vault would refuse that order, so say it is the balance rather than a route that is down.
   const held = (await intents.vault.getBalance(payer)).available;
-  if (held < deposit.units) return { kind: "insufficient_balance", shortfall: { check: "swap_deposit", needed: deposit.units, held } };
+  if (held < deposit.units)
+    return {
+      kind: "insufficient_balance",
+      shortfall: { check: "swap_deposit", needed: deposit.units, held },
+    };
   try {
     await intents.tokenStorage.ensure(deposit.address);
     // The token refuses a transfer to an account it has not registered, so the payer must be able to take a refund.
@@ -478,7 +655,11 @@ async function openHop(
   try {
     await unit((tx) => reserveVault(tx, payoutId, payer, asset, deposit.units, held));
   } catch (error) {
-    if (error instanceof InsufficientVaultBalance) return { kind: "insufficient_balance", shortfall: { check: "swap_deposit", needed: error.needed, held: error.held } };
+    if (error instanceof InsufficientVaultBalance)
+      return {
+        kind: "insufficient_balance",
+        shortfall: { check: "swap_deposit", needed: error.needed, held: error.held },
+      };
     throw error;
   }
   try {
@@ -494,9 +675,16 @@ async function openHop(
   } catch (error) {
     // The reservation was committed first, so a refused registration must give the funds back.
     await unit((tx) => postEntry(tx, vaultReleased(payoutId, payer, asset, deposit.units)));
-    if (!(error instanceof VaultError && error.code === "INSUFFICIENT_BALANCE")) return { kind: "route_unavailable" };
-    const after = await intents.vault.getBalance(payer).then((balance) => balance.available, () => held);
-    return { kind: "insufficient_balance", shortfall: { check: "register_order", needed: deposit.units, held: after } };
+    if (!(error instanceof VaultError && error.code === "INSUFFICIENT_BALANCE"))
+      return { kind: "route_unavailable" };
+    const after = await intents.vault.getBalance(payer).then(
+      (balance) => balance.available,
+      () => held,
+    );
+    return {
+      kind: "insufficient_balance",
+      shortfall: { check: "register_order", needed: deposit.units, held: after },
+    };
   }
   return { kind: "ready", order, deposit };
 }
@@ -508,8 +696,16 @@ async function settle(
 ): Promise<Reply> {
   const { userId, payoutId, prepared, opened } = context;
   const providerOrderId = opened.order?.providerOrderId;
-  const fail = async (reason: string, status: number, body: unknown, detail?: Prisma.InputJsonObject): Promise<Reply> => {
-    await tx.payout.update({ where: { id: payoutId }, data: { failureReason: reason, ...(providerOrderId ? { providerOrderId } : {}) } });
+  const fail = async (
+    reason: string,
+    status: number,
+    body: unknown,
+    detail?: Prisma.InputJsonObject,
+  ): Promise<Reply> => {
+    await tx.payout.update({
+      where: { id: payoutId },
+      data: { failureReason: reason, ...(providerOrderId ? { providerOrderId } : {}) },
+    });
     await transitionPayout(tx, { payoutId, target: "failed", cause: reason, ...(detail ? { detail } : {}) });
     return { status, body };
   };
@@ -528,16 +724,27 @@ async function settle(
           depositMemo: deposit.memo,
         },
       });
-      await transitionPayout(tx, { payoutId, target: "awaiting_deposit", cause: "order_created", detail: { provider: prepared.route.provider } });
+      await transitionPayout(tx, {
+        payoutId,
+        target: "awaiting_deposit",
+        cause: "order_created",
+        detail: { provider: prepared.route.provider },
+      });
       return { status: 201, body: await payoutView(tx, deps.config, payoutId) };
     }
     case "rejected":
-      return fail("provider_rejected", 422, { error: { code: "provider_rejected", message: "The provider rejected this payout." } });
+      return fail("provider_rejected", 422, {
+        error: { code: "provider_rejected", message: "The provider rejected this payout." },
+      });
     case "route_unavailable":
-      return fail("route_unavailable", 422, { error: { code: "route_unavailable", message: "That route is not available right now. Try again." } });
+      return fail("route_unavailable", 422, {
+        error: { code: "route_unavailable", message: "That route is not available right now. Try again." },
+      });
     case "insufficient_balance": {
       const { check, needed, held } = opened.shortfall;
-      console.warn(`[payouts] ${payoutId} insufficient_vault_balance check=${check} needed=${needed} held=${held}`);
+      console.warn(
+        `[payouts] ${payoutId} insufficient_vault_balance check=${check} needed=${needed} held=${held}`,
+      );
       return fail(
         "insufficient_vault_balance",
         422,
@@ -547,7 +754,10 @@ async function settle(
     }
     case "quote_changed": {
       const fresh = await requestQuote(tx, deps.quotes, userId, requestOf(prepared));
-      return fail("quote_changed", 409, { error: { code: "quote_changed", message: "The rate moved. Nothing was sent." }, quote: fresh });
+      return fail("quote_changed", 409, {
+        error: { code: "quote_changed", message: "The rate moved. Nothing was sent." },
+        quote: fresh,
+      });
     }
     case "unknown":
       await transitionPayout(tx, { payoutId, target: "provider_timeout", cause: "create_order_unknown" });
@@ -561,7 +771,9 @@ function requestOf(prepared: Prepared): QuoteInput {
   return {
     token: prepared.quote.tokenSymbol.toLowerCase() as QuoteInput["token"],
     currency: prepared.quote.currency as QuoteInput["currency"],
-    amount: receive ? String(prepared.quote.amountOutMinor / 100n) : formatTokenAmount(prepared.quote.amountIn),
+    amount: receive
+      ? String(prepared.quote.amountOutMinor / 100n)
+      : formatTokenAmount(prepared.quote.amountIn),
     mode: receive ? "receive" : "send",
     source_chain: prepared.quote.sourceChain,
   };

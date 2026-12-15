@@ -1233,6 +1233,25 @@ model AgentSolanaSigner {
   @@schema("core")
 }
 
+// An iPhone's Secure Enclave key on the user's own Turnkey user. The passkey approves it once; after that each send
+// on that iPhone needs only Face ID. States: pending (body waiting for the passkey), active, revoked.
+model SolanaDeviceKey {
+  id          String   @id @db.Text
+  userId      String   @map("user_id") @db.Text
+  // Compressed P-256 public key, hex, as Turnkey stores it.
+  publicKey   String   @map("public_key") @db.Text
+  name        String   @db.Text
+  state       String   @default("pending") @db.Text
+  pendingBody String?  @map("pending_body") @db.Text
+  apiKeyId    String?  @map("api_key_id") @db.Text
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([userId, publicKey])
+  @@map("solana_device_keys")
+  @@schema("core")
+}
+
 // One row per holder paid by the one-time vault migration, so a rerun never pays anyone twice.
 model VaultMigrationPayment {
   userId    String   @id @map("user_id") @db.Text

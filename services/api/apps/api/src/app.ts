@@ -56,13 +56,20 @@ export interface AppDeps {
   webhooks?: (provider: string, webhook: InboundWebhook) => Promise<Reply>;
   // The bank partner's per-order webhook. True when the link's token matched and the status was kept.
   bankWebhook?: (depositId: string, token: string, rawBody: string) => Promise<boolean>;
-  recordUsage?: (event: { keyId?: string; token?: string; outcome: UsageOutcome; payoutCreated: boolean; at: Date }) => Promise<void>;
+  recordUsage?: (event: {
+    keyId?: string;
+    token?: string;
+    outcome: UsageOutcome;
+    payoutCreated: boolean;
+    at: Date;
+  }) => Promise<void>;
   // Reaches the team: server errors, and cash-out quotes failing for several people at once.
   alert?: (message: string) => void;
 }
 
 // Cash-out quotes and the rate shown before one: "no route" from either means users cannot cash out.
-const pricesCashOut = (url: string | undefined) => url === "/v1/quotes" || url === "/v1/rates/:token/:currency";
+const pricesCashOut = (url: string | undefined) =>
+  url === "/v1/quotes" || url === "/v1/rates/:token/:currency";
 
 function errorBody(code: string, message: string) {
   return { error: { code, message } };
@@ -87,7 +94,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   watchApp(app);
 
   const provenKeys = new ProvenKeys();
-  if (deps.limiter) app.addHook("onRequest", rateLimitHook(deps.limiter, deps.config.accessSecret, provenKeys));
+  if (deps.limiter)
+    app.addHook("onRequest", rateLimitHook(deps.limiter, deps.config.accessSecret, provenKeys));
 
   app.addHook("onSend", async (request, reply) => {
     reply.header("x-trace-id", request.id);
@@ -101,7 +109,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       const at = new Date();
       const keyId = request.auth?.keyId;
       if (keyId) {
-        const payoutCreated = request.method === "POST" && request.routeOptions.url === "/v1/payouts" && status === 201;
+        const payoutCreated =
+          request.method === "POST" && request.routeOptions.url === "/v1/payouts" && status === 201;
         await recordUsage({ keyId, outcome: status < 400 ? "succeeded" : "failed", payoutCreated, at });
         return;
       }
@@ -114,31 +123,39 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   const noRoutes = createBurst(3, 10 * 60_000);
   const alert = deps.alert ?? (() => undefined);
-  const where = (request: FastifyRequest) => `${request.method} ${request.routeOptions.url ?? request.url.split("?")[0]}`;
+  const where = (request: FastifyRequest) =>
+    `${request.method} ${request.routeOptions.url ?? request.url.split("?")[0]}`;
 
   app.setErrorHandler((error: any, request: FastifyRequest, reply: FastifyReply) => {
     if (error instanceof ApiError) {
       if (error.status >= 500) alert(`${error.status} ${error.code} on ${where(request)}: ${error.message}`);
       if (error.code === "no_route" && pricesCashOut(request.routeOptions.url) && noRoutes()) {
-        alert(`cash-out quotes are failing: 3 "no route" answers in 10 minutes on ${where(request)}. Users see "No quote right now".`);
+        alert(
+          `cash-out quotes are failing: 3 "no route" answers in 10 minutes on ${where(request)}. Users see "No quote right now".`,
+        );
       }
       return reply.status(error.status).send(errorBody(error.code, error.message));
     }
     if (error.validation) {
       const where = error.validation[0]?.instancePath || "body";
-      return reply.status(400).send(errorBody("invalid_request", `Invalid request at ${where}: ${error.validation[0]?.message}.`));
+      return reply
+        .status(400)
+        .send(errorBody("invalid_request", `Invalid request at ${where}: ${error.validation[0]?.message}.`));
     }
     request.log.error({ err: { type: error.name, message: error.message } }, "unhandled error");
     alert(`500 on ${where(request)}: ${error.name}: ${String(error.message).slice(0, 200)}`);
     return reply.status(500).send(errorBody("internal", "Something went wrong."));
   });
 
-  app.setNotFoundHandler((_request, reply) => reply.status(404).send(errorBody("not_found", "No such route.")));
+  app.setNotFoundHandler((_request, reply) =>
+    reply.status(404).send(errorBody("not_found", "No such route.")),
+  );
 
   const requireCaller = (operationId: string) => async (request: FastifyRequest) => {
     const token = bearerToken(request);
     if (token && keyEnvironmentOf(token)) {
-      if (!KEY_OPERATIONS.has(operationId)) throw forbidden("API keys cannot call this endpoint. Sign in to the dashboard instead.");
+      if (!KEY_OPERATIONS.has(operationId))
+        throw forbidden("API keys cannot call this endpoint. Sign in to the dashboard instead.");
       const key = await deps.unit((tx) => authenticateKey(tx, token, deps.config.keyEnvironment, new Date()));
       if (!key) throw unauthorized();
       provenKeys.add(token);
@@ -158,7 +175,11 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const agent = await deps.unit((tx) =>
       authenticateAgent(
         tx,
-        { agent: header(request, "x-fliq-agent"), timestamp: header(request, "x-fliq-timestamp"), signature: header(request, "x-fliq-signature") },
+        {
+          agent: header(request, "x-fliq-agent"),
+          timestamp: header(request, "x-fliq-timestamp"),
+          signature: header(request, "x-fliq-signature"),
+        },
         request.method,
         request.url,
         request.rawBody ?? "",
@@ -175,10 +196,15 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       method: operation.method.toUpperCase() as "GET",
       url: operation.fastifyPath,
       schema: operation.bodySchema ? { body: operation.bodySchema } : {},
-      preHandler: operation.isPublic ? [] : [operation.isAgent ? requireAgent : requireCaller(operation.operationId)],
+      preHandler: operation.isPublic
+        ? []
+        : [operation.isAgent ? requireAgent : requireCaller(operation.operationId)],
       handler: async (request, reply) => {
         const result = await handler(request);
-        return reply.status(result.status).headers(result.headers ?? {}).send(result.body);
+        return reply
+          .status(result.status)
+          .headers(result.headers ?? {})
+          .send(result.body);
       },
     });
   };
@@ -201,12 +227,20 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   const bankWebhook = deps.bankWebhook;
   if (bankWebhook) {
     app.register(async (scope) => {
-      scope.addContentTypeParser("application/json", { parseAs: "string" }, (_request, rawBody, done) => done(null, rawBody));
+      scope.addContentTypeParser("application/json", { parseAs: "string" }, (_request, rawBody, done) =>
+        done(null, rawBody),
+      );
       scope.post("/v1/bank-deposits/:depositId/:token", async (request, reply) => {
         const { depositId, token } = request.params as { depositId: string; token: string };
-        const kept = await bankWebhook(depositId, token, typeof request.body === "string" ? request.body : "");
+        const kept = await bankWebhook(
+          depositId,
+          token,
+          typeof request.body === "string" ? request.body : "",
+        );
         // A wrong link reads as a missing one, so the route does not confirm which deposits exist.
-        return kept ? reply.status(200).send({ received: true }) : reply.status(404).send(errorBody("not_found", "No such deposit."));
+        return kept
+          ? reply.status(200).send({ received: true })
+          : reply.status(404).send(errorBody("not_found", "No such deposit."));
       });
     });
   }
@@ -215,12 +249,22 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   if (receiveWebhook) {
     // Its own scope: the signature covers the exact bytes sent, so this route keeps the body as a string.
     app.register(async (scope) => {
-      scope.addContentTypeParser("application/json", { parseAs: "string" }, (_request, rawBody, done) => done(null, rawBody));
+      scope.addContentTypeParser("application/json", { parseAs: "string" }, (_request, rawBody, done) =>
+        done(null, rawBody),
+      );
       scope.post("/v1/webhooks/:provider", async (request, reply) => {
         const { provider } = request.params as { provider: string };
-        const headers = Object.fromEntries(Object.entries(request.headers).map(([name, value]) => [name, Array.isArray(value) ? value[0] : value]));
+        const headers = Object.fromEntries(
+          Object.entries(request.headers).map(([name, value]) => [
+            name,
+            Array.isArray(value) ? value[0] : value,
+          ]),
+        );
         const result = await receiveWebhook(provider, { headers, rawBody: request.body as string });
-        return reply.status(result.status).headers(result.headers ?? {}).send(result.body);
+        return reply
+          .status(result.status)
+          .headers(result.headers ?? {})
+          .send(result.body);
       });
     });
   }

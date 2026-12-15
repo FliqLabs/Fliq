@@ -21,6 +21,7 @@ import {
   SOL_SEND_TYPE,
   agentPolicyBody,
   agentUserBody,
+  deviceKeyBody,
   createTurnkeyClient,
   revokeAgentBody,
   type ApiKey,
@@ -40,7 +41,7 @@ export {
   usdcAccountOf,
 } from "./solana";
 export type { LandedState } from "./solana";
-export { TurnkeyError, generateAgentKey } from "./turnkey";
+export { TurnkeyError, generateAgentKey, stampPublicKey } from "./turnkey";
 export type { ApiKey, OwnerActivityResult, PasskeyAttestation, SendStatus, StampedRequest } from "./turnkey";
 
 export type Wallet = { subOrganizationId: string; walletId: string; address: string };
@@ -79,6 +80,8 @@ export interface WalletService {
   agentUserBody(wallet: Wallet, agentName: string, publicKey: string): string;
   agentPolicyBody(wallet: Wallet, agentUserId: string, perPaymentCapUnits: bigint): string;
   revokeAgentBody(wallet: Wallet, agentUserId: string): string;
+  // The request the passkey approves once to add this iPhone's Secure Enclave key to the wallet's own user.
+  deviceKeyBody(wallet: Wallet, publicKey: string, name: string): Promise<string>;
   relayOwnerActivity(wallet: Wallet, stamped: StampedRequest): Promise<OwnerActivityResult>;
   agentSend(
     wallet: Wallet,
@@ -184,6 +187,14 @@ export function createWalletService(
       }),
     revokeAgentBody: (wallet, agentUserId) =>
       revokeAgentBody({ subOrganizationId: wallet.subOrganizationId, agentUserId, timestampMs: now() }),
+    deviceKeyBody: async (wallet, publicKey, name) =>
+      deviceKeyBody({
+        subOrganizationId: wallet.subOrganizationId,
+        userId: await turnkey.rootUserId(wallet.subOrganizationId),
+        publicKey,
+        name,
+        timestampMs: now(),
+      }),
     relayOwnerActivity: (wallet, stamped) => turnkey.relayOwnerActivity(stamped, wallet.subOrganizationId),
     agentSend: (wallet, agentKey, transfer) =>
       turnkey.agentSolSend(

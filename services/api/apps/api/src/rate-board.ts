@@ -12,15 +12,16 @@ const REFERENCE_UNITS = 100_000_000n;
 const TOKENS: readonly string[] = ["usdc", "usdt"];
 const KEEP_MS = 90 * 24 * 60 * 60_000;
 
-export const SAMPLED_CORRIDORS: readonly { token: QuoteInput["token"]; currency: QuoteInput["currency"] }[] = [
-  { token: "usdc", currency: "ngn" },
-  { token: "usdt", currency: "ngn" },
-  { token: "usdc", currency: "kes" },
-  { token: "usdt", currency: "kes" },
-  { token: "usdc", currency: "ghs" },
-  { token: "usdc", currency: "idr" },
-  { token: "usdc", currency: "php" },
-];
+export const SAMPLED_CORRIDORS: readonly { token: QuoteInput["token"]; currency: QuoteInput["currency"] }[] =
+  [
+    { token: "usdc", currency: "ngn" },
+    { token: "usdt", currency: "ngn" },
+    { token: "usdc", currency: "kes" },
+    { token: "usdt", currency: "kes" },
+    { token: "usdc", currency: "ghs" },
+    { token: "usdc", currency: "idr" },
+    { token: "usdc", currency: "php" },
+  ];
 
 export const RANGES = {
   "24h": { spanMs: 24 * 60 * 60_000, intervalSeconds: 900 },
@@ -29,7 +30,9 @@ export const RANGES = {
 } as const;
 export type RangeId = keyof typeof RANGES;
 
-const NOT_OFFERED: Partial<Record<Dropped["reason"], "breaker_open" | "half_open_over_limit" | "timeout" | "error">> = {
+const NOT_OFFERED: Partial<
+  Record<Dropped["reason"], "breaker_open" | "half_open_over_limit" | "timeout" | "error">
+> = {
   breaker_open: "breaker_open",
   half_open_over_limit: "half_open_over_limit",
   timeout: "timeout",
@@ -62,7 +65,10 @@ function corridorOf(token: string, currency: string) {
 }
 
 export function createRateBoard(deps: QuoteDeps, unit: Unit) {
-  const cache = new Map<string, { value: Promise<{ routes: Route[]; dropped: Dropped[]; at: Date }>; expiresAt: number }>();
+  const cache = new Map<
+    string,
+    { value: Promise<{ routes: Route[]; dropped: Dropped[]; at: Date }>; expiresAt: number }
+  >();
 
   // One pass over every provider per corridor every 10 seconds, however many visitors or samples ask for it.
   function routesFor(token: QuoteInput["token"], currency: QuoteInput["currency"]) {
@@ -74,7 +80,11 @@ export function createRateBoard(deps: QuoteDeps, unit: Unit) {
     const value = quoteRoutes(
       deps.adapters,
       {
-        corridor: { country: COUNTRY[currency], currency: currency.toUpperCase() as FiatCurrency, payoutType: referencePayoutType(currency) },
+        corridor: {
+          country: COUNTRY[currency],
+          currency: currency.toUpperCase() as FiatCurrency,
+          payoutType: referencePayoutType(currency),
+        },
         source: { asset: token.toUpperCase() as Asset, chain: "near" as Chain },
         amount: { side: "send", units: REFERENCE_UNITS },
         preference: "best_rate",
@@ -112,20 +122,36 @@ export function createRateBoard(deps: QuoteDeps, unit: Unit) {
     const unanswered = missing.map(({ provider, reason }) => {
       const sample = last.find((row) => row.provider === provider);
       const paused = reason === "breaker_open" || reason === "half_open_over_limit";
-      const blank = { rate: null, rate_before_fees: null, fee: null, fee_percent: null, receive: null, eta_seconds: null, on_time_percent: null, updated_at: null };
+      const blank = {
+        rate: null,
+        rate_before_fees: null,
+        fee: null,
+        fee_percent: null,
+        receive: null,
+        eta_seconds: null,
+        on_time_percent: null,
+        updated_at: null,
+      };
       const known = sample
         ? {
             rate: Number(sample.rate),
             rate_before_fees: Number(sample.rateBeforeFees),
             fee: Number(sample.feeMinor) / 100,
-            fee_percent: round2((Number(sample.feeMinor) / Number(sample.receiveMinor + sample.feeMinor)) * 100),
+            fee_percent: round2(
+              (Number(sample.feeMinor) / Number(sample.receiveMinor + sample.feeMinor)) * 100,
+            ),
             receive: Number(sample.receiveMinor / 100n),
             eta_seconds: sample.etaSeconds,
             on_time_percent: sample.onTimePercent,
             updated_at: sample.sampledAt.toISOString(),
           }
         : blank;
-      return { provider, status: paused ? ("paused" as const) : ("stale" as const), ...(paused ? blank : known), not_offered_reason: reason };
+      return {
+        provider,
+        status: paused ? ("paused" as const) : ("stale" as const),
+        ...(paused ? blank : known),
+        not_offered_reason: reason,
+      };
     });
 
     return {
@@ -149,7 +175,8 @@ export function createRateBoard(deps: QuoteDeps, unit: Unit) {
     if (!Object.hasOwn(RANGES, range)) throw invalidRequest("range must be 24h, 7d or 30d.");
     const { spanMs, intervalSeconds } = RANGES[range];
     const since = new Date(deps.now().getTime() - spanMs);
-    const rows = await unit((tx) => tx.$queryRaw<{ at: Date; best: number; worst: number }[]>`
+    const rows = await unit(
+      (tx) => tx.$queryRaw<{ at: Date; best: number; worst: number }[]>`
       WITH minutes AS (
         SELECT sampled_at, max(rate) AS best, min(rate) AS worst
         FROM core.rate_samples
@@ -161,7 +188,8 @@ export function createRateBoard(deps: QuoteDeps, unit: Unit) {
              round(avg(worst), 4)::float8 AS worst
       FROM minutes
       GROUP BY 1
-      ORDER BY 1`);
+      ORDER BY 1`,
+    );
     return {
       token,
       currency,
@@ -201,7 +229,9 @@ export function createRateBoard(deps: QuoteDeps, unit: Unit) {
   }
 
   async function prune(): Promise<number> {
-    const { count } = await unit((tx) => tx.rateSample.deleteMany({ where: { sampledAt: { lt: new Date(deps.now().getTime() - KEEP_MS) } } }));
+    const { count } = await unit((tx) =>
+      tx.rateSample.deleteMany({ where: { sampledAt: { lt: new Date(deps.now().getTime() - KEEP_MS) } } }),
+    );
     return count;
   }
 

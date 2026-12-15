@@ -39,12 +39,20 @@ function deadline(ms: number): Promise<null> {
 export function createRates(deps: QuoteDeps) {
   const cache = new Map<string, Entry>();
 
-  async function fetchRate(token: Rate["token"], currency: Rate["currency"], deadlineMs: number): Promise<Rate> {
+  async function fetchRate(
+    token: Rate["token"],
+    currency: Rate["currency"],
+    deadlineMs: number,
+  ): Promise<Rate> {
     const now = deps.now();
     const priced = quoteRoutes(
       deps.adapters,
       {
-        corridor: { country: COUNTRY[currency], currency: currency.toUpperCase() as FiatCurrency, payoutType: referencePayoutType(currency) },
+        corridor: {
+          country: COUNTRY[currency],
+          currency: currency.toUpperCase() as FiatCurrency,
+          payoutType: referencePayoutType(currency),
+        },
         source: { asset: token.toUpperCase() as Asset, chain: "near" as Chain },
         amount: { side: "send", units: REFERENCE_UNITS },
         preference: "best_rate",
@@ -62,7 +70,8 @@ export function createRates(deps: QuoteDeps) {
     logTimeouts("rate", currency, answer.dropped);
     const { routes, expiresAt } = answer;
     const best = routes[0];
-    if (!best || expiresAt <= now) throw new ApiError(422, "no_route", "No provider can pay this corridor right now.");
+    if (!best || expiresAt <= now)
+      throw new ApiError(422, "no_route", "No provider can pay this corridor right now.");
     const rate = rateOf(best.amountOutMinor, best.amountIn);
     const beforeFees = rateOf(best.amountOutMinor + total(best), best.amountIn);
     return {

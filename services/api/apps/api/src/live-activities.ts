@@ -42,14 +42,24 @@ const NOT_FOUND: Record<LiveActivityKind, string> = {
 
 const CHAIN_NAMES: Record<string, string> = { near: "NEAR", bnb: "BNB Chain" };
 
-export const chainName = (chain: string) => CHAIN_NAMES[chain] ?? `${chain.charAt(0).toUpperCase()}${chain.slice(1)}`;
+export const chainName = (chain: string) =>
+  CHAIN_NAMES[chain] ?? `${chain.charAt(0).toUpperCase()}${chain.slice(1)}`;
 
-const state = (step: number, status: string, flags: { done?: boolean; failed?: boolean; final?: boolean } = {}): ActivityState => ({
+const state = (
+  step: number,
+  status: string,
+  flags: { done?: boolean; failed?: boolean; final?: boolean } = {},
+): ActivityState => ({
   content: { step, steps: STEPS, status, done: flags.done ?? false, failed: flags.failed ?? false },
   final: flags.final ?? Boolean(flags.done),
 });
 
-export function depositActivityState(deposit: { state: string; chain: string; seenAt: Date | null; bridgingAt: Date | null }): ActivityState {
+export function depositActivityState(deposit: {
+  state: string;
+  chain: string;
+  seenAt: Date | null;
+  bridgingAt: Date | null;
+}): ActivityState {
   const reached = deposit.bridgingAt ? 2 : deposit.seenAt ? 1 : 0;
   const failed = (status: string, step = reached) => state(step, status, { failed: true, final: true });
   switch (deposit.state) {
@@ -74,7 +84,12 @@ export function depositActivityState(deposit: { state: string; chain: string; se
 
 // A bank deposit's card starts when the user has paid their bank, so its first steps happen before the vault deposit
 // is seen. The chain it crosses is never named: to the user it is money from their bank.
-export function bankDepositActivityState(deposit: { state: string; chain: string; seenAt: Date | null; bridgingAt: Date | null }): ActivityState | null {
+export function bankDepositActivityState(deposit: {
+  state: string;
+  chain: string;
+  seenAt: Date | null;
+  bridgingAt: Date | null;
+}): ActivityState | null {
   switch (deposit.state) {
     case "waiting":
       return null;
@@ -140,13 +155,22 @@ export async function registerLiveActivity(tx: Db, userId: string, input: LiveAc
   const where = { id: input.ref_id, userId };
   const owned =
     input.kind === "payout"
-      ? await tx.payout.findFirst({ where: { id: input.ref_id, recipient: { userId } }, select: { id: true } })
+      ? await tx.payout.findFirst({
+          where: { id: input.ref_id, recipient: { userId } },
+          select: { id: true },
+        })
       : input.kind === "send"
         ? await tx.walletSend.findFirst({ where, select: { id: true } })
         : await tx.vaultDeposit.findFirst({ where, select: { id: true } });
   if (!owned) throw notFound(NOT_FOUND[input.kind]);
   const token = input.token.toLowerCase();
-  const fields = { userId, kind: input.kind, refId: input.ref_id, environment: input.environment, bundleId: input.bundle_id };
+  const fields = {
+    userId,
+    kind: input.kind,
+    refId: input.ref_id,
+    environment: input.environment,
+    bundleId: input.bundle_id,
+  };
   await tx.liveActivity.upsert({
     where: { token },
     create: { token, ...fields },
@@ -165,18 +189,25 @@ function usd(units: bigint): string {
 }
 
 // Null when the row is gone. A state of null means nothing to push yet: the app shows the card until then.
-async function currentState(tx: Db, activity: { kind: string; refId: string }): Promise<{ state: ActivityState | null } | null> {
+async function currentState(
+  tx: Db,
+  activity: { kind: string; refId: string },
+): Promise<{ state: ActivityState | null } | null> {
   if (activity.kind === "deposit" || activity.kind === "bank_deposit") {
     const deposit = await tx.vaultDeposit.findUnique({
       where: { id: activity.refId },
       select: { state: true, chain: true, seenAt: true, bridgingAt: true, landedUnits: true },
     });
     if (!deposit) return null;
-    const state = activity.kind === "deposit" ? depositActivityState(deposit) : bankDepositActivityState(deposit);
+    const state =
+      activity.kind === "deposit" ? depositActivityState(deposit) : bankDepositActivityState(deposit);
     return { state: withLanded(state, deposit.landedUnits) };
   }
   if (activity.kind === "send") {
-    const send = await tx.walletSend.findUnique({ where: { id: activity.refId }, select: { state: true, chain: true } });
+    const send = await tx.walletSend.findUnique({
+      where: { id: activity.refId },
+      select: { state: true, chain: true },
+    });
     return send ? { state: sendActivityState(send) } : null;
   }
   const payout = await tx.payout.findUnique({ where: { id: activity.refId }, select: { state: true } });
@@ -206,7 +237,12 @@ export async function dispatchLiveActivities(deps: LiveActivityDeps): Promise<nu
     const current = found?.state;
     if (found && !current && !stale) continue;
     if (!current) {
-      await deps.unit((tx) => tx.liveActivity.updateMany({ where: { token: activity.token, endedAt: null }, data: { endedAt: now } }));
+      await deps.unit((tx) =>
+        tx.liveActivity.updateMany({
+          where: { token: activity.token, endedAt: null },
+          data: { endedAt: now },
+        }),
+      );
       continue;
     }
     const json = JSON.stringify(current.content);
@@ -219,17 +255,26 @@ export async function dispatchLiveActivities(deps: LiveActivityDeps): Promise<nu
       }),
     );
     if (claimed.count === 0) continue;
-    const target = { token: activity.token, environment: activity.environment, bundleId: activity.bundleId, pushType: "liveactivity" as const };
+    const target = {
+      token: activity.token,
+      environment: activity.environment,
+      bundleId: activity.bundleId,
+      pushType: "liveactivity" as const,
+    };
     const result = await send(target, liveActivityPayload(current.content, nowSeconds, end)).catch(
       () => ({ status: 0, reason: "SendFailed" }) as SendResult,
     );
     if (result.status === 200) sent += 1;
-    else if (isDeadToken(result)) await deps.unit((tx) => tx.liveActivity.deleteMany({ where: { token: activity.token } }));
+    else if (isDeadToken(result))
+      await deps.unit((tx) => tx.liveActivity.deleteMany({ where: { token: activity.token } }));
     else {
       deps.log(`live activity push failed: ${result.status} ${result.reason ?? ""}`.trim());
       if (stale) continue;
       await deps.unit((tx) =>
-        tx.liveActivity.updateMany({ where: { token: activity.token, lastSent: json }, data: { lastSent: activity.lastSent, endedAt: null } }),
+        tx.liveActivity.updateMany({
+          where: { token: activity.token, lastSent: json },
+          data: { lastSent: activity.lastSent, endedAt: null },
+        }),
       );
     }
   }

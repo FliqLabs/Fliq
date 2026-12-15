@@ -6,7 +6,16 @@ import { OUTSIDE_FLIQ } from "./people.js";
 import { DEFAULT_NOTIFICATIONS, type NotificationSettings } from "./settings.js";
 import { units } from "./deposits.js";
 
-export type PushKind = "transfer_in" | "transfer_out" | "payout" | "deposit" | "refused" | "limit" | "key" | "rate_alert" | "weekly_summary";
+export type PushKind =
+  | "transfer_in"
+  | "transfer_out"
+  | "payout"
+  | "deposit"
+  | "refused"
+  | "limit"
+  | "key"
+  | "rate_alert"
+  | "weekly_summary";
 
 export interface PushMessage {
   userId: string;
@@ -42,7 +51,12 @@ const HOSTS: Record<string, string> = {
 };
 // BadEnvironmentKeyInToken: the APNs key is for production only, so a token from an Xcode (sandbox) build can never
 // be reached with it. Retrying only fills the log.
-const DEAD_REASONS = new Set(["BadDeviceToken", "Unregistered", "DeviceTokenNotForTopic", "BadEnvironmentKeyInToken"]);
+const DEAD_REASONS = new Set([
+  "BadDeviceToken",
+  "Unregistered",
+  "DeviceTokenNotForTopic",
+  "BadEnvironmentKeyInToken",
+]);
 
 export function apnsFromEnv(env: NodeJS.ProcessEnv): ApnsCredentials | null {
   const { APNS_KEY_ID: keyId, APNS_TEAM_ID: teamId, APNS_KEY: key, APNS_TOPIC: topic } = env;
@@ -194,8 +208,8 @@ export const depositMessage = (
     : fromBank
       ? "From your bank"
       : chain === "near"
-      ? "From NEAR"
-      : `${token.toUpperCase()} from ${chain.charAt(0).toUpperCase()}${chain.slice(1)}`,
+        ? "From NEAR"
+        : `${token.toUpperCase()} from ${chain.charAt(0).toUpperCase()}${chain.slice(1)}`,
   setting: "received",
 });
 
@@ -250,7 +264,10 @@ export function payoutMessage(
 
 // Sent whatever the user's notification settings say: it is the warning that makes the 24 hour wait worth having.
 export function limitChangeMessage(userId: string, changeId: string, toUnits: bigint | null): PushMessage {
-  const change = toUnits === null ? "your account will have no daily limit" : `your daily limit becomes ${dollars(toUnits)}`;
+  const change =
+    toUnits === null
+      ? "your account will have no daily limit"
+      : `your daily limit becomes ${dollars(toUnits)}`;
   return {
     userId,
     kind: "limit",
@@ -364,7 +381,15 @@ async function pending(tx: Db, since: Date, dataKey: Buffer): Promise<Pending[]>
     ...deposits.map((row) => ({
       messageId: row.id,
       build: async () =>
-        depositMessage(row.userId, row.id, row.landedUnits ?? units(row.amountUnits), row.token, row.chain, row.refundReturn, row.fromBank),
+        depositMessage(
+          row.userId,
+          row.id,
+          row.landedUnits ?? units(row.amountUnits),
+          row.token,
+          row.chain,
+          row.refundReturn,
+          row.fromBank,
+        ),
     })),
     ...stoppedBank.map((row) => ({
       messageId: `${row.id}:bank_stopped`,

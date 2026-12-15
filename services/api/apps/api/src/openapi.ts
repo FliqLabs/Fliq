@@ -36,7 +36,9 @@ function resolve(node: unknown, components: Json): unknown {
 function closeObjects(node: unknown): unknown {
   if (Array.isArray(node)) return node.map(closeObjects);
   if (node === null || typeof node !== "object") return node;
-  const object = Object.fromEntries(Object.entries(node as Json).map(([key, value]) => [key, closeObjects(value)]));
+  const object = Object.fromEntries(
+    Object.entries(node as Json).map(([key, value]) => [key, closeObjects(value)]),
+  );
   if (object.properties && object.additionalProperties === undefined) object.additionalProperties = false;
   return object;
 }
@@ -54,7 +56,9 @@ export function operations(spec: Json): Operation[] {
         openapiPath,
         fastifyPath: `/v1${openapiPath.replace(/\{(\w+)\}/g, ":$1")}`,
         isPublic: Array.isArray(operation.security) && operation.security.length === 0,
-        isAgent: Array.isArray(operation.security) && operation.security.some((scheme: Json) => "agentSignature" in scheme),
+        isAgent:
+          Array.isArray(operation.security) &&
+          operation.security.some((scheme: Json) => "agentSignature" in scheme),
         bodySchema: body ? (closeObjects(resolve(body, spec.components)) as Json) : undefined,
       });
     }

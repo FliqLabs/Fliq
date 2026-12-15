@@ -12,7 +12,9 @@ const REVERSAL_AFTER_MS = 24 * 60 * 60_000;
 type Stage = "deposit" | "routing" | "provider" | "bank";
 
 const detailOf = (event: PayoutEvent | undefined): Prisma.JsonObject =>
-  event && typeof event.detail === "object" && event.detail !== null && !Array.isArray(event.detail) ? event.detail : {};
+  event && typeof event.detail === "object" && event.detail !== null && !Array.isArray(event.detail)
+    ? event.detail
+    : {};
 
 // Providers report that a refund happened, never why the bank credit failed, so the stage is where the payout stopped.
 function stageOf(event: PayoutEvent): Stage {
@@ -35,16 +37,27 @@ export function claimView(claim: PayoutClaim, events: readonly PayoutEvent[], ba
 }
 
 export function recoveryView(
-  payout: Payout & { events: PayoutEvent[]; retries: Pick<Payout, "id" | "createdAt">[]; claims: PayoutClaim[] },
+  payout: Payout & {
+    events: PayoutEvent[];
+    retries: Pick<Payout, "id" | "createdAt">[];
+    claims: PayoutClaim[];
+  },
   bankReference: string | null,
 ) {
-  const stopped = payout.events.find((event) => event.toState === "refunding" || event.toState === "failed" || event.toState === "expired");
+  const stopped = payout.events.find(
+    (event) => event.toState === "refunding" || event.toState === "failed" || event.toState === "expired",
+  );
   const refunded = payout.events.find((event) => event.toState === "refunded");
   const refundTx = detailOf(refunded).refund_tx_hash;
   const latestRetry = [...payout.retries].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
-  const claim = [...payout.claims].sort((a, b) => Number(b.state === "open") - Number(a.state === "open") || b.openedAt.getTime() - a.openedAt.getTime())[0];
+  const claim = [...payout.claims].sort(
+    (a, b) =>
+      Number(b.state === "open") - Number(a.state === "open") || b.openedAt.getTime() - a.openedAt.getTime(),
+  )[0];
   return {
-    failure: stopped ? { stage: stageOf(stopped), code: payout.failureReason, at: stopped.createdAt.toISOString() } : null,
+    failure: stopped
+      ? { stage: stageOf(stopped), code: payout.failureReason, at: stopped.createdAt.toISOString() }
+      : null,
     refund: refunded
       ? {
           amount: formatTokenAmount(payout.amountIn),
@@ -62,7 +75,10 @@ export function recoveryView(
 }
 
 async function ownedPayout(tx: Db, userId: string, payoutId: string) {
-  const payout = await tx.payout.findFirst({ where: { id: payoutId, developerId: await developerIdFor(tx, userId) }, include: { events: { orderBy: { version: "asc" } } } });
+  const payout = await tx.payout.findFirst({
+    where: { id: payoutId, developerId: await developerIdFor(tx, userId) },
+    include: { events: { orderBy: { version: "asc" } } },
+  });
   if (!payout) throw notFound("No such payout.");
   return payout;
 }
@@ -70,7 +86,8 @@ async function ownedPayout(tx: Db, userId: string, payoutId: string) {
 export async function quoteRetry(unit: Unit, deps: QuoteDeps, userId: string, payoutId: string) {
   const { input, provider } = await unit(async (tx) => {
     const payout = await ownedPayout(tx, userId, payoutId);
-    if (!RETRYABLE.has(payout.state)) throw conflict("Only a refunded, failed or expired payout can be tried again.");
+    if (!RETRYABLE.has(payout.state))
+      throw conflict("Only a refunded, failed or expired payout can be tried again.");
     const quote = await tx.quote.findUniqueOrThrow({ where: { id: payout.quoteId } });
     const input: QuoteInput = {
       token: quote.tokenSymbol.toLowerCase() as QuoteInput["token"],
@@ -80,10 +97,20 @@ export async function quoteRetry(unit: Unit, deps: QuoteDeps, userId: string, pa
     };
     return { input, provider: payout.provider };
   });
-  return quoteAndSave(unit, { ...deps, adapters: deps.adapters.filter((adapter) => adapter.id !== provider) }, userId, input);
+  return quoteAndSave(
+    unit,
+    { ...deps, adapters: deps.adapters.filter((adapter) => adapter.id !== provider) },
+    userId,
+    input,
+  );
 }
 
-export async function openClaim(tx: Db, userId: string, payoutId: string, bankReference: (events: readonly PayoutEvent[]) => string | null): Promise<Reply> {
+export async function openClaim(
+  tx: Db,
+  userId: string,
+  payoutId: string,
+  bankReference: (events: readonly PayoutEvent[]) => string | null,
+): Promise<Reply> {
   const payout = await ownedPayout(tx, userId, payoutId);
   if (payout.state !== "settled") throw conflict("Only a paid payout can be chased with the bank.");
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`claim:${payout.id}`}, 0))`;
@@ -98,7 +125,13 @@ export async function openClaim(tx: Db, userId: string, payoutId: string, bankRe
       topic: "support",
       routingKey: payout.id,
       eventType: "payout.claim_opened",
-      payload: { claim_id: claim.id, payout_id: payout.id, provider: payout.provider, provider_order: payout.providerOrderId, bank_reference: reference },
+      payload: {
+        claim_id: claim.id,
+        payout_id: payout.id,
+        provider: payout.provider,
+        provider_order: payout.providerOrderId,
+        bank_reference: reference,
+      },
     },
   });
   return { status: 201, body: claimView(claim, payout.events, reference) };

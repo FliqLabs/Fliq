@@ -11,7 +11,16 @@ import {
 import { newId } from "../../../packages/db/src/ids.js";
 import type { VaultClient } from "../../../packages/chains/vault/index.js";
 import { ASSET_DECIMALS, InvalidAmountError, toUnits } from "../../../packages/providers/money.js";
-import type { Asset, Chain, Country, FiatCurrency, PayoutType, ProviderAdapter, ProviderQuote, QuoteAmount } from "../../../packages/providers/types.js";
+import type {
+  Asset,
+  Chain,
+  Country,
+  FiatCurrency,
+  PayoutType,
+  ProviderAdapter,
+  ProviderQuote,
+  QuoteAmount,
+} from "../../../packages/providers/types.js";
 import { formatTokenAmount } from "./dashboard.js";
 import type { Db, Unit } from "./db.js";
 import { ApiError, invalidRequest } from "./errors.js";
@@ -36,8 +45,16 @@ export interface QuoteInput {
   preference?: Preference;
 }
 
-export const COUNTRY: Record<QuoteInput["currency"], Country> = { ngn: "NG", kes: "KE", ghs: "GH", idr: "ID", php: "PH" };
-const NOT_OFFERED: Partial<Record<Dropped["reason"], "breaker_open" | "timeout" | "error" | "half_open_over_limit">> = {
+export const COUNTRY: Record<QuoteInput["currency"], Country> = {
+  ngn: "NG",
+  kes: "KE",
+  ghs: "GH",
+  idr: "ID",
+  php: "PH",
+};
+const NOT_OFFERED: Partial<
+  Record<Dropped["reason"], "breaker_open" | "timeout" | "error" | "half_open_over_limit">
+> = {
   breaker_open: "breaker_open",
   timeout: "timeout",
   error: "error",
@@ -45,7 +62,8 @@ const NOT_OFFERED: Partial<Record<Dropped["reason"], "breaker_open" | "timeout" 
 };
 
 export const MAX_PROVIDER_FEE_CENTS = 25n;
-export const providerFeeCap = (asset: Asset) => MAX_PROVIDER_FEE_CENTS * 10n ** BigInt(ASSET_DECIMALS[asset] - 2);
+export const providerFeeCap = (asset: Asset) =>
+  MAX_PROVIDER_FEE_CENTS * 10n ** BigInt(ASSET_DECIMALS[asset] - 2);
 
 type HopLeg = { amountIn: bigint; amountOut: bigint };
 
@@ -74,7 +92,14 @@ export function maxSendAmount(sent: bigint, hop: HopLeg, asset: Asset, available
 // bigint amounts travel as strings so the stored quote survives JSON.
 function serializeProviderQuote(quote: ProviderQuote, hop: Route["hop"]): Prisma.InputJsonObject {
   return {
-    hop: hop ? { chain: hop.chain, amountIn: hop.amountIn.toString(), amountOut: hop.amountOut.toString(), seconds: hop.seconds } : null,
+    hop: hop
+      ? {
+          chain: hop.chain,
+          amountIn: hop.amountIn.toString(),
+          amountOut: hop.amountOut.toString(),
+          seconds: hop.seconds,
+        }
+      : null,
     provider: quote.provider,
     providerQuoteId: quote.providerQuoteId ?? null,
     sendUnits: quote.sendUnits.toString(),
@@ -86,9 +111,20 @@ function serializeProviderQuote(quote: ProviderQuote, hop: Route["hop"]): Prisma
   };
 }
 
-export function reviveHop(json: unknown): { chain: Chain; amountIn: bigint; amountOut: bigint; seconds: number } | null {
-  const hop = (json as { hop?: { chain: Chain; amountIn: string; amountOut: string; seconds: number } | null }).hop;
-  return hop ? { chain: hop.chain, amountIn: BigInt(hop.amountIn), amountOut: BigInt(hop.amountOut), seconds: hop.seconds } : null;
+export function reviveHop(
+  json: unknown,
+): { chain: Chain; amountIn: bigint; amountOut: bigint; seconds: number } | null {
+  const hop = (
+    json as { hop?: { chain: Chain; amountIn: string; amountOut: string; seconds: number } | null }
+  ).hop;
+  return hop
+    ? {
+        chain: hop.chain,
+        amountIn: BigInt(hop.amountIn),
+        amountOut: BigInt(hop.amountOut),
+        seconds: hop.seconds,
+      }
+    : null;
 }
 
 export function reviveProviderQuote(json: unknown): ProviderQuote {
@@ -99,8 +135,15 @@ export function reviveProviderQuote(json: unknown): ProviderQuote {
     sendUnits: BigInt(stored.sendUnits),
     receiveMinorUnits: BigInt(stored.receiveMinorUnits),
     rate: stored.rate,
-    fees: stored.fees.map((fee: { kind: "provider" | "network"; amount: string; unit: Asset | FiatCurrency }) => ({ ...fee, amount: BigInt(fee.amount) })),
-    ...(stored.estimatedSettleSeconds !== null ? { estimatedSettleSeconds: stored.estimatedSettleSeconds } : {}),
+    fees: stored.fees.map(
+      (fee: { kind: "provider" | "network"; amount: string; unit: Asset | FiatCurrency }) => ({
+        ...fee,
+        amount: BigInt(fee.amount),
+      }),
+    ),
+    ...(stored.estimatedSettleSeconds !== null
+      ? { estimatedSettleSeconds: stored.estimatedSettleSeconds }
+      : {}),
     expiresAt: new Date(stored.expiresAt),
   };
 }
@@ -118,10 +161,15 @@ function parseAmount(input: QuoteInput): QuoteAmount {
 // Whole units to four decimals, from integers: minor units per token is (minor / 100) / (units / 1e6).
 export const rateOf = (minor: bigint, amountIn: bigint) => Number((minor * 10n ** 8n) / amountIn) / 10_000;
 const wholeUnits = (minor: bigint) => Number(minor / 100n);
-export const total = (route: Route) => route.fees.provider + route.fees.network + route.fees.intents + route.fees.ours;
+export const total = (route: Route) =>
+  route.fees.provider + route.fees.network + route.fees.intents + route.fees.ours;
 
 export async function developerIdFor(tx: Db, userId: string): Promise<string> {
-  const workspace = await tx.workspace.findFirst({ where: { ownerId: userId }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  const workspace = await tx.workspace.findFirst({
+    where: { ownerId: userId },
+    orderBy: { createdAt: "desc" },
+    select: { id: true },
+  });
   return workspace?.id ?? userId;
 }
 
@@ -138,7 +186,10 @@ export async function priceQuote(deps: QuoteDeps, input: QuoteInput) {
     deps.adapters,
     {
       corridor: { country: COUNTRY[input.currency], currency, payoutType: input.payout_type ?? "bank" },
-      source: { asset: input.token.toUpperCase() as Asset, chain: (input.source_chain ?? "near").toLowerCase() as Chain },
+      source: {
+        asset: input.token.toUpperCase() as Asset,
+        chain: (input.source_chain ?? "near").toLowerCase() as Chain,
+      },
       amount,
       preference: input.preference ?? "best_rate",
     },
@@ -153,10 +204,17 @@ export async function priceQuote(deps: QuoteDeps, input: QuoteInput) {
 
 export type PricedQuote = Awaited<ReturnType<typeof priceQuote>>;
 
-export async function saveQuote(tx: Db, userId: string, input: QuoteInput, priced: PricedQuote, payerAvailable: bigint | null = null) {
+export async function saveQuote(
+  tx: Db,
+  userId: string,
+  input: QuoteInput,
+  priced: PricedQuote,
+  payerAvailable: bigint | null = null,
+) {
   const { routes, dropped, expiresAt, now } = priced;
   const best = routes[0];
-  if (!best || expiresAt <= now) throw new ApiError(422, "no_route", "No provider can pay this out right now.");
+  if (!best || expiresAt <= now)
+    throw new ApiError(422, "no_route", "No provider can pay this out right now.");
 
   const quoteId = newId("q");
   const routeIds = routes.map(() => newId("qr"));
@@ -205,7 +263,11 @@ export async function saveQuote(tx: Db, userId: string, input: QuoteInput, price
     currency: input.currency,
     amount: formatTokenAmount(best.amountIn),
     rate_before_fees: rateOf(best.amountOutMinor + total(best), best.amountIn),
-    fees: { provider: Number(best.fees.provider), network: Number(best.fees.network), total: Number(total(best)) },
+    fees: {
+      provider: Number(best.fees.provider),
+      network: Number(best.fees.network),
+      total: Number(total(best)),
+    },
     rate: rateOf(best.amountOutMinor, best.amountIn),
     receive: wholeUnits(best.amountOutMinor),
     provider: best.provider,
@@ -228,20 +290,27 @@ export async function saveQuote(tx: Db, userId: string, input: QuoteInput, price
       ...dropped.flatMap((drop) => {
         const reason = NOT_OFFERED[drop.reason];
         if (!reason) return [];
-        return [{
-          provider: drop.provider,
-          status: reason === "breaker_open" || reason === "half_open_over_limit" ? ("paused" as const) : ("stale" as const),
-          rate: null,
-          routed: false,
-          not_offered_reason: reason,
-        }];
+        return [
+          {
+            provider: drop.provider,
+            status:
+              reason === "breaker_open" || reason === "half_open_over_limit"
+                ? ("paused" as const)
+                : ("stale" as const),
+            rate: null,
+            routed: false,
+            not_offered_reason: reason,
+          },
+        ];
       }),
     ],
     expires_in: Math.max(0, Math.floor((expiresAt.getTime() - now.getTime()) / 1000)),
     eta_seconds: best.etaSeconds,
     saving_vs_next: next ? wholeUnits(best.amountOutMinor - next.amountOutMinor) : 0,
     ...(debit !== null ? { total_debit: debit.toString() } : {}),
-    ...(debit !== null && best.hop && payerAvailable !== null ? { max_amount: maxSendAmount(best.amountIn, best.hop, asset, payerAvailable).toString() } : {}),
+    ...(debit !== null && best.hop && payerAvailable !== null
+      ? { max_amount: maxSendAmount(best.amountIn, best.hop, asset, payerAvailable).toString() }
+      : {}),
   };
 }
 
@@ -259,12 +328,18 @@ export async function quoteAndSave(unit: Unit, deps: QuoteDeps, userId: string, 
 // The vault contract, not the ledger mirror, says what the payer can spend. A read that fails leaves max_amount out.
 async function payerAvailable(unit: Unit, deps: QuoteDeps, userId: string): Promise<bigint | null> {
   if (!deps.vault) return null;
-  const payer = (await unit((tx) => tx.user.findUnique({ where: { id: userId }, select: { nearAccount: true } })))?.nearAccount;
+  const payer = (
+    await unit((tx) => tx.user.findUnique({ where: { id: userId }, select: { nearAccount: true } }))
+  )?.nearAccount;
   if (!payer) return null;
-  return deps.vault.getBalance(payer).then((balance) => balance.available, () => null);
+  return deps.vault.getBalance(payer).then(
+    (balance) => balance.available,
+    () => null,
+  );
 }
 
 export function logTimeouts(operation: string, currency: string, dropped: readonly Dropped[]): void {
   const slow = dropped.filter((drop) => drop.reason === "timeout").map((drop) => drop.provider);
-  if (slow.length > 0) console.warn(`[routing] ${operation} ${currency}: no answer in time from ${slow.join(", ")}`);
+  if (slow.length > 0)
+    console.warn(`[routing] ${operation} ${currency}: no answer in time from ${slow.join(", ")}`);
 }

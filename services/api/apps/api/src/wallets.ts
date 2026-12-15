@@ -22,7 +22,8 @@ export interface WalletInput {
 
 type Keys = Pick<Config, "dataKey" | "hashKey">;
 
-const nameOf = (chain: string) => (chain === "near" ? "NEAR" : (SEND_NETWORKS.find((network) => network.chain === chain)?.name ?? chain));
+const nameOf = (chain: string) =>
+  chain === "near" ? "NEAR" : (SEND_NETWORKS.find((network) => network.chain === chain)?.name ?? chain);
 
 // NEAR names are lower case and EVM addresses mean the same in any case. Solana and Tron are case sensitive.
 export function normalizeAddress(chain: string, typed: string): string {
@@ -30,7 +31,8 @@ export function normalizeAddress(chain: string, typed: string): string {
   return chain === "near" ? address.toLowerCase() : address;
 }
 
-const sameAddress = (chain: string, a: string, b: string) => (chain === "base" || chain === "bnb" ? a.toLowerCase() === b.toLowerCase() : a === b);
+const sameAddress = (chain: string, a: string, b: string) =>
+  chain === "base" || chain === "bnb" ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 export function isWalletAddress(chain: string, address: string): boolean {
   if (chain === "near") return NEAR_ACCOUNT.test(address);
@@ -44,12 +46,18 @@ export function parseLabel(raw: unknown): string {
   return label;
 }
 
-export function parseWallet(input: WalletInput): { label: string; chain: WalletChain; address: string; token: SendToken | null } {
+export function parseWallet(input: WalletInput): {
+  label: string;
+  chain: WalletChain;
+  address: string;
+  token: SendToken | null;
+} {
   const label = parseLabel(input.label);
   const chain = WALLET_CHAINS.find((known) => known === input.chain);
   if (!chain) throw invalidRequest(`fliq cannot send to ${input.chain} yet.`);
   const address = normalizeAddress(chain, typeof input.address === "string" ? input.address : "");
-  if (!isWalletAddress(chain, address)) throw invalidRequest(`That is not a ${nameOf(chain)} address. Check it and try again.`);
+  if (!isWalletAddress(chain, address))
+    throw invalidRequest(`That is not a ${nameOf(chain)} address. Check it and try again.`);
   if (input.token === undefined) return { label, chain, address, token: null };
   const sends = chain === "near" ? "usdc" : SEND_NETWORKS.find((network) => network.chain === chain)?.token;
   if (input.token !== sends) throw invalidRequest(`fliq sends ${sends?.toUpperCase()} on ${nameOf(chain)}.`);
@@ -57,7 +65,10 @@ export function parseWallet(input: WalletInput): { label: string; chain: WalletC
 }
 
 export const lookupHashOf = (chain: string, address: string, hashKey: Buffer) =>
-  keyedHash(`wallet:${chain}:${chain === "base" || chain === "bnb" ? address.toLowerCase() : address}`, hashKey);
+  keyedHash(
+    `wallet:${chain}:${chain === "base" || chain === "bnb" ? address.toLowerCase() : address}`,
+    hashKey,
+  );
 
 function view(keys: Keys, row: SavedWallet, lastSentAt: Date | null) {
   return {
@@ -89,17 +100,27 @@ type Sent = { chain: string; address: string; at: Date };
 // and a NEAR transfer to an outside wallet. The latest one to each wallet is its last send.
 async function sentTo(tx: Db, userId: string): Promise<Sent[]> {
   const [crossChain, onNear] = await Promise.all([
-    tx.walletSend.groupBy({ by: ["chain", "toAddress"], where: { userId, originTx: { not: null } }, _max: { createdAt: true } }),
+    tx.walletSend.groupBy({
+      by: ["chain", "toAddress"],
+      where: { userId, originTx: { not: null } },
+      _max: { createdAt: true },
+    }),
     tx.transfer.groupBy({ by: ["toAccount"], where: { fromUserId: userId }, _max: { createdAt: true } }),
   ]);
   return [
-    ...crossChain.map((row) => ({ chain: row.chain, address: row.toAddress, at: row._max.createdAt as Date })),
+    ...crossChain.map((row) => ({
+      chain: row.chain,
+      address: row.toAddress,
+      at: row._max.createdAt as Date,
+    })),
     ...onNear.map((row) => ({ chain: "near", address: row.toAccount, at: row._max.createdAt as Date })),
   ];
 }
 
 export function lastSent(sent: readonly Sent[], chain: string, address: string): Date | null {
-  const times = sent.filter((send) => send.chain === chain && sameAddress(chain, send.address, address)).map((send) => send.at.getTime());
+  const times = sent
+    .filter((send) => send.chain === chain && sameAddress(chain, send.address, address))
+    .map((send) => send.at.getTime());
   return times.length ? new Date(Math.max(...times)) : null;
 }
 
@@ -123,7 +144,9 @@ export async function saveWallet(unit: Unit, keys: Keys, userId: string, input: 
   const lookupHash = lookupHashOf(wallet.chain, wallet.address, keys.hashKey);
   return unit(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`wallet:${userId}`}, 0))`;
-    const existing = await tx.savedWallet.findUnique({ where: { userId_lookupHash: { userId, lookupHash } } });
+    const existing = await tx.savedWallet.findUnique({
+      where: { userId_lookupHash: { userId, lookupHash } },
+    });
     const live = existing && !existing.deletedAt;
     const row = existing
       ? await tx.savedWallet.update({
@@ -146,9 +169,18 @@ export async function saveWallet(unit: Unit, keys: Keys, userId: string, input: 
   });
 }
 
-export async function renameWallet(tx: Db, keys: Keys, userId: string, walletId: string, input: { label?: unknown }) {
+export async function renameWallet(
+  tx: Db,
+  keys: Keys,
+  userId: string,
+  walletId: string,
+  input: { label?: unknown },
+) {
   const label = parseLabel(input.label);
-  const renamed = await tx.savedWallet.updateMany({ where: { id: walletId, userId, deletedAt: null }, data: { label } });
+  const renamed = await tx.savedWallet.updateMany({
+    where: { id: walletId, userId, deletedAt: null },
+    data: { label },
+  });
   if (renamed.count === 0) throw notFound("No such saved wallet.");
   const row = await tx.savedWallet.findUniqueOrThrow({ where: { id: walletId } });
   const [updated] = await withLastSent(tx, keys, userId, [row]);
@@ -156,6 +188,9 @@ export async function renameWallet(tx: Db, keys: Keys, userId: string, walletId:
 }
 
 export async function deleteWallet(tx: Db, userId: string, walletId: string): Promise<void> {
-  const removed = await tx.savedWallet.updateMany({ where: { id: walletId, userId, deletedAt: null }, data: { deletedAt: new Date() } });
+  const removed = await tx.savedWallet.updateMany({
+    where: { id: walletId, userId, deletedAt: null },
+    data: { deletedAt: new Date() },
+  });
   if (removed.count === 0) throw notFound("No such saved wallet.");
 }

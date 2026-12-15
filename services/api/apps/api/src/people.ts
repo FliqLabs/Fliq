@@ -5,7 +5,12 @@ import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { notFound } from "./errors.js";
 
-type Person = { nearAccount: string | null; displayName: string | null; photoUrl: string | null; createdAt: Date };
+type Person = {
+  nearAccount: string | null;
+  displayName: string | null;
+  photoUrl: string | null;
+  createdAt: Date;
+};
 
 const personView = (person: Person) => ({
   near_account: person.nearAccount as string,
@@ -27,12 +32,20 @@ export async function lookupPerson(tx: Db, config: Config, name: string) {
 }
 
 export async function recentPeople(tx: Db, userId: string) {
-  const sent = await tx.transfer.findMany({ where: { fromUserId: userId, toUserId: { not: OUTSIDE_FLIQ } }, orderBy: { createdAt: "desc" }, take: 50 });
+  const sent = await tx.transfer.findMany({
+    where: { fromUserId: userId, toUserId: { not: OUTSIDE_FLIQ } },
+    orderBy: { createdAt: "desc" },
+    take: 50,
+  });
   const lastPaid = new Map<string, Date>();
-  for (const transfer of sent) if (!lastPaid.has(transfer.toUserId)) lastPaid.set(transfer.toUserId, transfer.createdAt);
+  for (const transfer of sent)
+    if (!lastPaid.has(transfer.toUserId)) lastPaid.set(transfer.toUserId, transfer.createdAt);
   const people = await tx.user.findMany({ where: { id: { in: [...lastPaid.keys()].slice(0, 10) } } });
   const items = people
-    .map((person) => ({ ...personView(person), last_paid_at: (lastPaid.get(person.id) as Date).toISOString() }))
+    .map((person) => ({
+      ...personView(person),
+      last_paid_at: (lastPaid.get(person.id) as Date).toISOString(),
+    }))
     .sort((a, b) => b.last_paid_at.localeCompare(a.last_paid_at));
   return { items };
 }
@@ -47,7 +60,9 @@ export interface ObservedTransfer {
   amount: bigint;
 }
 
-export type TransferOutcome = { status: "recorded" | "already_recorded"; transferId: string } | { status: "unknown_account" };
+export type TransferOutcome =
+  | { status: "recorded" | "already_recorded"; transferId: string }
+  | { status: "unknown_account" };
 
 // Called when the NEAR watcher sees the contract move funds between two vault balances. The sender signed it;
 // the backend only records it and mirrors it in the ledger. Replaying a transaction hash changes nothing.
@@ -64,7 +79,16 @@ export async function recordObservedTransfer(tx: Db, observed: ObservedTransfer)
 
   const transferId = newId("tr");
   await tx.transfer.create({
-    data: { id: transferId, txHash: observed.txHash, fromUserId: from.id, toUserId: to.id, fromAccount: observed.from, toAccount: observed.to, asset: "USDC", amount: observed.amount },
+    data: {
+      id: transferId,
+      txHash: observed.txHash,
+      fromUserId: from.id,
+      toUserId: to.id,
+      fromAccount: observed.from,
+      toAccount: observed.to,
+      asset: "USDC",
+      amount: observed.amount,
+    },
   });
   await postEntry(tx, vaultTransfer(transferId, observed.from, observed.to, "USDC", observed.amount));
   return { status: "recorded", transferId };
@@ -76,6 +100,15 @@ export async function recordOutsideSend(tx: Db, userId: string, observed: Observ
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`transfer:${observed.txHash}`}, 0))`;
   if (await tx.transfer.findUnique({ where: { txHash: observed.txHash }, select: { id: true } })) return;
   await tx.transfer.create({
-    data: { id: newId("tr"), txHash: observed.txHash, fromUserId: userId, toUserId: OUTSIDE_FLIQ, fromAccount: observed.from, toAccount: observed.to, asset: "USDC", amount: observed.amount },
+    data: {
+      id: newId("tr"),
+      txHash: observed.txHash,
+      fromUserId: userId,
+      toUserId: OUTSIDE_FLIQ,
+      fromAccount: observed.from,
+      toAccount: observed.to,
+      asset: "USDC",
+      amount: observed.amount,
+    },
   });
 }
