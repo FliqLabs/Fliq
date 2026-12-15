@@ -409,8 +409,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Draft a dollar send to a fliq person or a saved bank account
-         * @description To a person it moves dollars to their wallet. To a recipient_id it opens a Paycrest cash-out and drafts the transfer that funds it; fee_usd is Paycrest's fee on top. approval.body is the exact request the device stamps with the passkey. Nothing moves until it is approved. A draft that is never approved moves nothing.
+         * Draft a dollar send to a fliq person, a saved bank account or a Solana wallet
+         * @description To a person it moves dollars to their wallet. To an address it moves dollars to that Solana wallet. To a recipient_id it opens a Paycrest cash-out and drafts the transfer that funds it; fee_usd is Paycrest's fee on top. approval.body is the exact request the device stamps with the passkey. Nothing moves until it is approved. A draft that is never approved moves nothing.
          */
         post: operations["draftDollarSend"];
         delete?: never;
@@ -2079,6 +2079,9 @@ export interface components {
             } | {
                 /** @description A saved Nigerian bank account */
                 recipient_id: string;
+            } | {
+                /** @description Any Solana wallet address. fliq pays the network fee, and opens the wallet's USDC account when it never held dollars (then the send must be at least $1). */
+                address: string;
             };
             /** @description Dollars as a decimal string, such as "10.00" */
             usd: string;
