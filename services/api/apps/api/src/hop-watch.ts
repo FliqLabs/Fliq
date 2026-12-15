@@ -18,12 +18,20 @@ export function hopReporter(log: (message: string) => void) {
     if (leg.status === "SUCCESS") return void said.delete(hop.payoutId);
     if (leg.status === "REFUNDED" || leg.status === "FAILED") {
       const reason = leg.refundReason ? ` (${leg.refundReason.slice(0, 80)})` : "";
-      return once(hop.payoutId, leg.status, `1Click ${leg.status} the swap${reason}; the USDC is back in the payer's own NEAR account, where the app offers to add it to the vault, and the provider's order will lapse`);
+      return once(
+        hop.payoutId,
+        leg.status,
+        `1Click ${leg.status} the swap${reason}; the USDC is back in the payer's own NEAR account, where the app offers to add it to the vault, and the provider's order will lapse`,
+      );
     }
     // Nothing has reached 1Click: the user has not signed yet, or walked away. No money is waiting.
     if (leg.status === "PENDING_DEPOSIT") return;
     if (hop.validUntil && now > hop.validUntil) {
-      return once(hop.payoutId, "late", `1Click has not delivered (${leg.status}) and the provider's window has closed; a late delivery is refunded to the provider refund address and must be moved back by hand`);
+      return once(
+        hop.payoutId,
+        "late",
+        `1Click has not delivered (${leg.status}) and the provider's window has closed; a late delivery is refunded to the provider refund address and must be moved back by hand`,
+      );
     }
     const minutes = Math.floor((now.getTime() - hop.createdAt.getTime()) / 60_000);
     const step = HELD_MINUTES.find((threshold) => minutes >= threshold);

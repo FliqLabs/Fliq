@@ -16,7 +16,9 @@ export function sandboxAdapters(now: () => Date = () => new Date()): ProviderAda
       ...adapter,
       capabilities: () => ({
         ...capabilities,
-        sources: capabilities.sources.flatMap(({ asset }) => SANDBOX_CHAINS.map((chain) => ({ asset, chain }))),
+        sources: capabilities.sources.flatMap(({ asset }) =>
+          SANDBOX_CHAINS.map((chain) => ({ asset, chain })),
+        ),
       }),
     },
   ];

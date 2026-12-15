@@ -1,8 +1,20 @@
 import { INTENTS_CONTRACT, type IntentsBalance } from "../../../packages/chains/near/index.js";
-import { OneClickError, type OneClickClient, type OneClickToken } from "../../../packages/chains/oneclick/index.js";
+import {
+  OneClickError,
+  type OneClickClient,
+  type OneClickToken,
+} from "../../../packages/chains/oneclick/index.js";
 import { newId } from "../../../packages/db/src/ids.js";
 import type { Db, Unit } from "./db.js";
-import { ONECLICK_BLOCKCHAIN, formatUnits, numeric, quotedFee, topUpMessage, vaultAccountOf, type DepositChain } from "./deposits.js";
+import {
+  ONECLICK_BLOCKCHAIN,
+  formatUnits,
+  numeric,
+  quotedFee,
+  topUpMessage,
+  vaultAccountOf,
+  type DepositChain,
+} from "./deposits.js";
 import { ApiError, invalidRequest } from "./errors.js";
 import { retrying } from "./retry.js";
 
@@ -30,11 +42,18 @@ export interface RefundDeps {
 
 type Stranded = { token: OneClickToken; chain: DepositChain; units: bigint };
 
-const CHAIN_OF = new Map(Object.entries(ONECLICK_BLOCKCHAIN).map(([chain, blockchain]) => [blockchain, chain as DepositChain]));
+const CHAIN_OF = new Map(
+  Object.entries(ONECLICK_BLOCKCHAIN).map(([chain, blockchain]) => [blockchain, chain as DepositChain]),
+);
 
 const dust = (decimals: number) => (decimals >= 2 ? DUST_CENTS * 10n ** BigInt(decimals - 2) : 1n);
 
-const unavailable = () => new ApiError(503, "route_unavailable", "Bringing refunds back is not available right now. Try again in a moment.");
+const unavailable = () =>
+  new ApiError(
+    503,
+    "route_unavailable",
+    "Bringing refunds back is not available right now. Try again in a moment.",
+  );
 
 export function createRefunds(deps: RefundDeps) {
   const now = deps.now ?? (() => new Date());
@@ -42,11 +61,14 @@ export function createRefunds(deps: RefundDeps) {
   let tokens: { at: number; list: OneClickToken[] } | null = null;
 
   async function tokenList(client: OneClickClient): Promise<OneClickToken[]> {
-    if (!tokens || now().getTime() - tokens.at > TOKENS_TTL_MS) tokens = { at: now().getTime(), list: await client.tokens() };
+    if (!tokens || now().getTime() - tokens.at > TOKENS_TTL_MS)
+      tokens = { at: now().getTime(), list: await client.tokens() };
     return tokens.list;
   }
 
-  async function stranded(account: string): Promise<{ held: Stranded[]; list: OneClickToken[]; client: OneClickClient }> {
+  async function stranded(
+    account: string,
+  ): Promise<{ held: Stranded[]; list: OneClickToken[]; client: OneClickClient }> {
     if (!deps.client || !deps.balances) throw unavailable();
     const client = deps.client;
     const [balances, list] = await Promise.all([deps.balances(account), tokenList(client)]).catch((error) => {
@@ -56,7 +78,8 @@ export function createRefunds(deps: RefundDeps) {
     const held = balances.flatMap(({ tokenId, units }) => {
       const token = list.find((item) => item.assetId === tokenId);
       const chain = token ? CHAIN_OF.get(token.blockchain) : undefined;
-      if (!token || !chain || !DOLLARS.has(token.symbol.toUpperCase()) || units < dust(token.decimals)) return [];
+      if (!token || !chain || !DOLLARS.has(token.symbol.toUpperCase()) || units < dust(token.decimals))
+        return [];
       return [{ token, chain, units }];
     });
     return { held, list, client };
@@ -85,7 +108,11 @@ export function createRefunds(deps: RefundDeps) {
     const found = held.find((item) => item.token.assetId === tokenId);
     if (!found) throw invalidRequest("There is no refund in that token to bring back.");
     const destination = known.find((item) => item.blockchain === "near" && item.symbol === "USDC");
-    if (!destination || (destination.contractAddress !== undefined && destination.contractAddress !== deps.usdcContract)) throw unavailable();
+    if (
+      !destination ||
+      (destination.contractAddress !== undefined && destination.contractAddress !== deps.usdcContract)
+    )
+      throw unavailable();
     const deadline = new Date(now().getTime() + RETURN_WINDOW_MS);
     const quote = await retrying(
       () =>
@@ -112,7 +139,9 @@ export function createRefunds(deps: RefundDeps) {
     ).catch((error) => {
       if (!(error instanceof OneClickError)) throw error;
       console.error(`[refunds] quote failed after retries: ${error.message}`);
-      throw error.kind === "rejected" ? invalidRequest("NEAR Intents will not take this refund back right now.") : unavailable();
+      throw error.kind === "rejected"
+        ? invalidRequest("NEAR Intents will not take this refund back right now.")
+        : unavailable();
     });
     if (!quote.depositAddress) throw unavailable();
     const row = await tx.vaultDeposit.create({

@@ -15,7 +15,13 @@ interface WorkspaceInput {
 // Spec: the sandbox key starts with rt_test_ and is shown once; only its hash is stored.
 export async function createWorkspace(db: Db, ownerId: string, input: WorkspaceInput) {
   const workspace = await db.workspace.create({
-    data: { id: newId("ws"), ownerId, name: input.name.trim(), useCase: input.use_case, countries: [...new Set(input.countries)] },
+    data: {
+      id: newId("ws"),
+      ownerId,
+      name: input.name.trim(),
+      useCase: input.use_case,
+      countries: [...new Set(input.countries)],
+    },
   });
   const key = `rt_test_${randomBytes(18).toString("base64url")}`;
   const apiKey = await db.apiKey.create({

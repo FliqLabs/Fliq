@@ -276,7 +276,8 @@ export function createHandlers({
           solana,
           unit,
           findPeople: createPeopleFinder(config),
-          homeRate: async (currency) => String((await rates("usdc", currency.toLowerCase() as "ngn" | "kes")).rate),
+          homeRate: async (currency) =>
+            String((await rates("usdc", currency.toLowerCase() as "ngn" | "kes")).rate),
           ...(solanaTopUps ? { topUps: solanaTopUps } : {}),
           ...(agentSigners ? { agentSigners } : {}),
         })
@@ -317,10 +318,7 @@ export function createHandlers({
       const { challenge_id, credential } = body<{ challenge_id: string; credential: unknown }>(request);
       return {
         status: 201,
-        body: await signedIn(
-          request,
-          settle(await registerWithWallet(challenge_id, credential)),
-        ),
+        body: await signedIn(request, settle(await registerWithWallet(challenge_id, credential))),
       };
     },
     startPasskeyLogin: async () => ({ status: 200, body: await unit((tx) => startLogin(tx, config)) }),
@@ -661,7 +659,9 @@ export function createHandlers({
       ),
     }),
     deleteWallet: async (request) => {
-      await unit((tx) => deleteWallet(tx, auth(request).userId, (request.params as { walletId: string }).walletId));
+      await unit((tx) =>
+        deleteWallet(tx, auth(request).userId, (request.params as { walletId: string }).walletId),
+      );
       return { status: 204, body: undefined };
     },
 
@@ -915,7 +915,8 @@ export function createHandlers({
         body: await deposits.create(tx, auth(request).userId, body<DepositInput>(request)),
       }));
       const depositId = (reply.body as { deposit_id?: unknown } | null)?.deposit_id;
-      if (reply.replayed && typeof depositId === "string") await deposits.refuseUsed(unit, auth(request).userId, depositId);
+      if (reply.replayed && typeof depositId === "string")
+        await deposits.refuseUsed(unit, auth(request).userId, depositId);
       return reply;
     },
     getDeposit: async (request) => ({
@@ -980,9 +981,17 @@ interface MoneyDeps {
   agentSigners?: AgentSigners;
 }
 
-function moneyHandlers({ solana, unit, findPeople, homeRate, topUps, agentSigners }: MoneyDeps): Record<string, Handler> {
+function moneyHandlers({
+  solana,
+  unit,
+  findPeople,
+  homeRate,
+  topUps,
+  agentSigners,
+}: MoneyDeps): Record<string, Handler> {
   const userId = (request: FastifyRequest) => auth(request).userId;
-  const param = (request: FastifyRequest, name: string) => (request.params as Record<string, string>)[name] as string;
+  const param = (request: FastifyRequest, name: string) =>
+    (request.params as Record<string, string>)[name] as string;
   return {
     ...(topUps
       ? {
@@ -1034,7 +1043,10 @@ function moneyHandlers({ solana, unit, findPeople, homeRate, topUps, agentSigner
       status: 200,
       body: await unit((tx) => findPeople(tx, userId(request), (request.query as { q?: string }).q)),
     }),
-    getDollarBalance: async (request) => ({ status: 200, body: await solana.balance(unit, userId(request), homeRate) }),
+    getDollarBalance: async (request) => ({
+      status: 200,
+      body: await solana.balance(unit, userId(request), homeRate),
+    }),
     getMoneyWallet: async (request) => ({ status: 200, body: await solana.getWallet(unit, userId(request)) }),
     draftDollarSend: async (request) => ({
       status: 201,
@@ -1042,7 +1054,29 @@ function moneyHandlers({ solana, unit, findPeople, homeRate, topUps, agentSigner
     }),
     approveDollarSend: async (request) => ({
       status: 200,
-      body: await solana.approve(unit, userId(request), param(request, "sendId"), body<{ stamp: string }>(request).stamp),
+      body: await solana.approve(
+        unit,
+        userId(request),
+        param(request, "sendId"),
+        body<{ stamp?: string; device_stamp?: string }>(request),
+      ),
+    }),
+    startDeviceKey: async (request) => ({
+      status: 200,
+      body: await solana.startDeviceKey(
+        unit,
+        userId(request),
+        body<{ public_key?: string; name?: string }>(request),
+      ),
+    }),
+    approveDeviceKey: async (request) => ({
+      status: 200,
+      body: await solana.approveDeviceKey(
+        unit,
+        userId(request),
+        param(request, "deviceKeyId"),
+        body<{ stamp: string }>(request).stamp,
+      ),
     }),
     getMoneySend: async (request) => ({
       status: 200,

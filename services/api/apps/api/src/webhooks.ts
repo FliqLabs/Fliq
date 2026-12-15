@@ -69,7 +69,13 @@ function targetState(order: OrderStatus): PayoutState | null {
 
 const ok = (outcome: string): Reply => ({ status: 200, body: { outcome } });
 
-export type StatusSignal = { payoutId: string; provider: string; eventId: string; order: OrderStatus; cause: string };
+export type StatusSignal = {
+  payoutId: string;
+  provider: string;
+  eventId: string;
+  order: OrderStatus;
+  cause: string;
+};
 
 // Moves a payout from a provider's order status, whether it came by webhook or by polling. The inbox makes a
 // status seen twice (a webhook and a poll, or a redelivery) apply once.
@@ -79,10 +85,16 @@ export async function applyOrderStatus(tx: Db, signal: StatusSignal): Promise<st
   // An order expires only while it waits for its deposit. A provider that later expires a quote it already refunded
   // (Bitnob after an underpayment) is describing the past, not a new state.
   if (target === "expired") {
-    const { state } = await tx.payout.findUniqueOrThrow({ where: { id: signal.payoutId }, select: { state: true } });
+    const { state } = await tx.payout.findUniqueOrThrow({
+      where: { id: signal.payoutId },
+      select: { state: true },
+    });
     if (state !== "awaiting_deposit") return "ignored";
   }
-  const fresh = await tx.inbox.createMany({ data: [{ consumer: signal.provider, messageId: signal.eventId }], skipDuplicates: true });
+  const fresh = await tx.inbox.createMany({
+    data: [{ consumer: signal.provider, messageId: signal.eventId }],
+    skipDuplicates: true,
+  });
   if (fresh.count === 0) return "duplicate";
 
   const result = await transitionPayout(tx, {
@@ -92,7 +104,10 @@ export async function applyOrderStatus(tx: Db, signal: StatusSignal): Promise<st
     detail: { event: signal.eventId, ...evidence(signal.order) },
   });
   if (result.outcome === "advanced" && target === "failed" && signal.order.status === "failed") {
-    await tx.payout.update({ where: { id: signal.payoutId }, data: { failureReason: `provider_${signal.order.code}` } });
+    await tx.payout.update({
+      where: { id: signal.payoutId },
+      data: { failureReason: `provider_${signal.order.code}` },
+    });
   }
   if (result.outcome === "illegal") {
     await tx.deadLetter.create({
@@ -112,7 +127,8 @@ export async function applyOrderStatus(tx: Db, signal: StatusSignal): Promise<st
 export function createWebhookHandler({ unit, adapters, dataKey }: WebhookDeps) {
   return async (providerId: string, webhook: InboundWebhook): Promise<Reply> => {
     const adapter = adapters.find((candidate) => candidate.id === providerId);
-    if (!adapter) return { status: 404, body: { error: { code: "not_found", message: "No such provider." } } };
+    if (!adapter)
+      return { status: 404, body: { error: { code: "not_found", message: "No such provider." } } };
 
     let event: WebhookEvent;
     try {
@@ -146,7 +162,10 @@ export function createWebhookHandler({ unit, adapters, dataKey }: WebhookDeps) {
       const payout = await tx.payout.findFirst({
         where: {
           provider: adapter.id,
-          OR: [...(event.providerOrderId ? [{ providerOrderId: event.providerOrderId }] : []), ...(event.reference ? [{ id: event.reference }] : [])],
+          OR: [
+            ...(event.providerOrderId ? [{ providerOrderId: event.providerOrderId }] : []),
+            ...(event.reference ? [{ id: event.reference }] : []),
+          ],
         },
       });
       // The provider can call back before our create-order transaction commits. 503 is the answer every provider
@@ -161,10 +180,19 @@ export function createWebhookHandler({ unit, adapters, dataKey }: WebhookDeps) {
         };
         const solanaOrder = (await applyCashOutStatus(tx, signal)) ?? (await applyTopUpStatus(tx, signal));
         if (solanaOrder) return ok(solanaOrder);
-        return { status: 503, body: { error: { code: "unavailable", message: "Unknown order. Retry later." } } };
+        return {
+          status: 503,
+          body: { error: { code: "unavailable", message: "Unknown order. Retry later." } },
+        };
       }
 
-      const outcome = await applyOrderStatus(tx, { payoutId: payout.id, provider: adapter.id, eventId: event.eventId, order: event.order, cause: `${adapter.id}_webhook` });
+      const outcome = await applyOrderStatus(tx, {
+        payoutId: payout.id,
+        provider: adapter.id,
+        eventId: event.eventId,
+        order: event.order,
+        cause: `${adapter.id}_webhook`,
+      });
       await tx.inboundEvent.updateMany({
         where: { provider: adapter.id, providerEventId: event.eventId },
         data: { payoutId: payout.id, ...(outcome === "illegal" ? {} : { processedAt: new Date() }) },

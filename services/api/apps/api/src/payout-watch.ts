@@ -111,12 +111,18 @@ async function watchLapsedHops(deps: WatchDeps, since: Date): Promise<WatchResul
   if (!deps.oneClick) return [];
   const finished = (deps.finishedHops ??= new Set());
   const results: WatchResult[] = [];
-  const lapsed = { state: "expired", routeKind: "intents", depositAddress: { not: null }, updatedAt: { gte: since } };
+  const lapsed = {
+    state: "expired",
+    routeKind: "intents",
+    depositAddress: { not: null },
+    updatedAt: { gte: since },
+  };
   for await (const payout of pages(deps, lapsed)) {
     if (finished.has(payout.id)) continue;
     const leg = await hopOf(deps, payout);
     if (!leg) continue;
-    if (leg.status === "PENDING_DEPOSIT" || leg.status === "REFUNDED" || leg.status === "FAILED") finished.add(payout.id);
+    if (leg.status === "PENDING_DEPOSIT" || leg.status === "REFUNDED" || leg.status === "FAILED")
+      finished.add(payout.id);
     if (leg.status === "SUCCESS") {
       finished.add(payout.id);
       deps.log(
@@ -134,7 +140,8 @@ async function poll(deps: WatchDeps, adapter: ProviderAdapter, payout: Watched):
   if (!snapshot) return "not_found";
   if (snapshot.status === "awaiting_deposit") {
     const leg = await hopOf(deps, payout);
-    if (leg && adapter.confirmFunding) snapshot = (await confirmDelivered(deps, adapter, payout, leg)) ?? snapshot;
+    if (leg && adapter.confirmFunding)
+      snapshot = (await confirmDelivered(deps, adapter, payout, leg)) ?? snapshot;
   }
   return apply(deps, payout, snapshot);
 }
@@ -158,7 +165,11 @@ async function hopOf(deps: WatchDeps, payout: Watched): Promise<OneClickExecutio
   if (payout.routeKind !== "intents" || !deps.oneClick || !payout.depositAddress) return null;
   try {
     const leg = await deps.oneClick.status(payout.depositAddress, payout.depositMemo ?? undefined);
-    deps.reportHop?.({ payoutId: payout.id, createdAt: payout.createdAt, validUntil: payout.depositValidUntil }, leg, deps.now());
+    deps.reportHop?.(
+      { payoutId: payout.id, createdAt: payout.createdAt, validUntil: payout.depositValidUntil },
+      leg,
+      deps.now(),
+    );
     return leg;
   } catch (error) {
     deps.log(`[payout-watch] ${payout.id}: 1Click status ${(error as Error).name}`);
@@ -217,9 +228,12 @@ export function payoutRefresher(deps: WatchDeps): (payoutId: string) => Promise<
     if (at - (asked.get(payoutId) ?? 0) < REFRESH_MS) return;
     asked.set(payoutId, at);
     try {
-      const payout = (await deps.unit((tx) => tx.payout.findUnique({ where: { id: payoutId }, select: WATCHED }))) as Watched | null;
+      const payout = (await deps.unit((tx) =>
+        tx.payout.findUnique({ where: { id: payoutId }, select: WATCHED }),
+      )) as Watched | null;
       const adapter = payout && deps.adapters.find((candidate) => candidate.id === payout.provider);
-      if (!payout || !adapter || !ACTIVE.includes(payout.state as PayoutState)) return void asked.delete(payoutId);
+      if (!payout || !adapter || !ACTIVE.includes(payout.state as PayoutState))
+        return void asked.delete(payoutId);
       await poll(deps, adapter, payout);
     } catch (error) {
       deps.log(`[payout-watch] refresh ${payoutId}: ${(error as Error).name}`);

@@ -57,7 +57,9 @@ export async function agentSelf(unit: Unit, vault: VaultClient, agentId: string)
     currencies: agent.currencies,
     saved_accounts_only: agent.savedAccountsOnly,
     spent_today_usd: usd(live?.spentToday),
-    remaining_today_usd: usd(live ? (live.dailyCap > live.spentToday ? live.dailyCap - live.spentToday : 0n) : undefined),
+    remaining_today_usd: usd(
+      live ? (live.dailyCap > live.spentToday ? live.dailyCap - live.spentToday : 0n) : undefined,
+    ),
     per_payout_usd: usd(live?.perPayoutCap),
   };
 }
@@ -67,29 +69,66 @@ export async function agentRecipients(unit: Unit, config: Config, ownerId: strin
 }
 
 // An agent pays from the owner's vault, so its quote is always from NEAR in USDC.
-export async function quoteForAgent(unit: Unit, quotes: QuoteDeps, ownerId: string, input: { currency: QuoteInput["currency"]; amount: string; mode?: "send" | "receive" }) {
-  return quoteAndSave(unit, quotes, ownerId, { token: "usdc", currency: input.currency, amount: input.amount, source_chain: "near", mode: input.mode ?? "send" });
+export async function quoteForAgent(
+  unit: Unit,
+  quotes: QuoteDeps,
+  ownerId: string,
+  input: { currency: QuoteInput["currency"]; amount: string; mode?: "send" | "receive" },
+) {
+  return quoteAndSave(unit, quotes, ownerId, {
+    token: "usdc",
+    currency: input.currency,
+    amount: input.amount,
+    source_chain: "near",
+    mode: input.mode ?? "send",
+  });
 }
 
-async function refuse(unit: Unit, agent: Agent, reason: Refusal, receiveMinor: bigint | null, currency: string | null): Promise<never> {
+async function refuse(
+  unit: Unit,
+  agent: Agent,
+  reason: Refusal,
+  receiveMinor: bigint | null,
+  currency: string | null,
+): Promise<never> {
   await unit((tx) =>
-    tx.agentRefusal.create({ data: { id: newId("ref"), userId: agent.userId, agentId: agent.id, reason, amountMinor: receiveMinor, currency } }),
+    tx.agentRefusal.create({
+      data: {
+        id: newId("ref"),
+        userId: agent.userId,
+        agentId: agent.id,
+        reason,
+        amountMinor: receiveMinor,
+        currency,
+      },
+    }),
   );
   throw new ApiError(422, "agent_limit", REFUSAL_MESSAGES[reason]);
 }
 
 // Checked before any provider order or vault order exists, so a refused payout leaves nothing behind but the record.
 // The vault checks the caps again when the agent's signed payout runs.
-export async function createAgentPayout(unit: Unit, deps: AgentPayoutDeps, agentId: string, key: string | undefined, input: AgentPayoutInput): Promise<Reply> {
+export async function createAgentPayout(
+  unit: Unit,
+  deps: AgentPayoutDeps,
+  agentId: string,
+  key: string | undefined,
+  input: AgentPayoutInput,
+): Promise<Reply> {
   if (!key) throw new ApiError(400, "idempotency_key_required", "Idempotency-Key header is required.");
   if (!input.recipient_id === !input.account) throw invalidRequest("Send either recipient_id or account.");
   const agent = await unit((tx) => tx.agent.findUniqueOrThrow({ where: { id: agentId } }));
   const prepared = await unit(async (tx) => {
-    const quote = await tx.quote.findFirst({ where: { id: input.quote_id, developerId: await developerIdFor(tx, agent.userId) }, include: { routes: { where: { rank: 1 } } } });
+    const quote = await tx.quote.findFirst({
+      where: { id: input.quote_id, developerId: await developerIdFor(tx, agent.userId) },
+      include: { routes: { where: { rank: 1 } } },
+    });
     const route = quote?.routes[0];
     if (!quote || !route) throw notFound("No such quote.");
     const recipient = input.recipient_id
-      ? await tx.recipient.findFirst({ where: { id: input.recipient_id, userId: agent.userId, savedAt: { not: null }, deletedAt: null } })
+      ? await tx.recipient.findFirst({
+          where: { id: input.recipient_id, userId: agent.userId, savedAt: { not: null }, deletedAt: null },
+        })
       : null;
     if (input.recipient_id && !recipient) throw notFound("No such saved account.");
     return { quote, route, recipient };
@@ -98,21 +137,47 @@ export async function createAgentPayout(unit: Unit, deps: AgentPayoutDeps, agent
   const receive = prepared.route.amountOutMinor;
 
   if (!agent.currencies.includes(currency)) return refuse(unit, agent, "POLICY_CORRIDOR", receive, currency);
-  if (input.account && agent.savedAccountsOnly) return refuse(unit, agent, "SAVED_ACCOUNTS_ONLY", receive, currency);
+  if (input.account && agent.savedAccountsOnly)
+    return refuse(unit, agent, "SAVED_ACCOUNTS_ONLY", receive, currency);
   const policy = await policyOf(deps.vault, agent);
-  if (policy === null || policy?.revoked) throw new ApiError(403, "forbidden", "The vault holds no active policy for this agent. Ask the owner to connect it again.");
+  if (policy === null || policy?.revoked)
+    throw new ApiError(
+      403,
+      "forbidden",
+      "The vault holds no active policy for this agent. Ask the owner to connect it again.",
+    );
   if (policy) {
-    if (prepared.route.amountIn > policy.perPayoutCap) return refuse(unit, agent, "POLICY_PER_PAYOUT_CAP", receive, currency);
-    if (policy.spentToday + prepared.route.amountIn > policy.dailyCap) return refuse(unit, agent, "POLICY_DAILY_CAP", receive, currency);
+    if (prepared.route.amountIn > policy.perPayoutCap)
+      return refuse(unit, agent, "POLICY_PER_PAYOUT_CAP", receive, currency);
+    if (policy.spentToday + prepared.route.amountIn > policy.dailyCap)
+      return refuse(unit, agent, "POLICY_DAILY_CAP", receive, currency);
   }
 
   const account = prepared.recipient
-    ? { bank: prepared.recipient.institutionCode, number: decrypt(prepared.recipient.accountCipher, deps.config.dataKey) }
+    ? {
+        bank: prepared.recipient.institutionCode,
+        number: decrypt(prepared.recipient.accountCipher, deps.config.dataKey),
+      }
     : (input.account as { bank: string; number: string });
-  const reply = await createPayout(unit, deps.payouts, agent.userId, `agent:${agent.id}:${key}`, { quote_id: input.quote_id, account }, { agentId: agent.id });
+  const reply = await createPayout(
+    unit,
+    deps.payouts,
+    agent.userId,
+    `agent:${agent.id}:${key}`,
+    { quote_id: input.quote_id, account },
+    { agentId: agent.id },
+  );
   if (reply.status !== 201) return reply;
-  const payout = reply.body as { payout_id: string; deposit: { chain: string; address: string; amount: string } };
-  if (payout.deposit.chain !== "near") throw new ApiError(422, "route_unavailable", "Agents pay from the vault over NEAR, and this quote is not one.");
+  const payout = reply.body as {
+    payout_id: string;
+    deposit: { chain: string; address: string; amount: string };
+  };
+  if (payout.deposit.chain !== "near")
+    throw new ApiError(
+      422,
+      "route_unavailable",
+      "Agents pay from the vault over NEAR, and this quote is not one.",
+    );
   return {
     status: 201,
     body: {
@@ -121,7 +186,11 @@ export async function createAgentPayout(unit: Unit, deps: AgentPayoutDeps, agent
         kind: "function_call",
         receiver_id: deps.config.vaultAccount,
         method_name: "payout",
-        args: { order_id: payout.payout_id, amount: (parseUnits(payout.deposit.amount, 6) as bigint).toString(), deposit_address: payout.deposit.address },
+        args: {
+          order_id: payout.payout_id,
+          amount: (parseUnits(payout.deposit.amount, 6) as bigint).toString(),
+          deposit_address: payout.deposit.address,
+        },
         gas: PAYOUT_GAS,
         deposit: "0",
         public_key: null,
