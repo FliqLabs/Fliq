@@ -138,7 +138,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   const ownerRelays: StampedRequest[] = [];
   const created: string[] = [];
   const opened: string[] = [];
-  const accounts = new Set<string>();
+  // Paycrest's deposit address has its USDC account already, unless a test removes it.
+  const accounts = new Set<string>([PAYCREST_ADDRESS]);
   let feePayer: string | null = null;
   let openFails = false;
   let relayFails = false;
@@ -564,6 +565,30 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect((await call(user.access, "GET", `/money/sends/${draft.send_id}`)).json().state).toBe("failed");
     const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
     expect(hold?.released).toBe(true);
+  });
+
+  it("opens the USDC account of Paycrest's new deposit address before the cash-out transfer", async () => {
+    const user = await holder("cashacct", 60n);
+    const recipientId = await savedBank(user.userId);
+    accounts.delete(PAYCREST_ADDRESS);
+    const openUsdcAccount = wallets.openUsdcAccount;
+    const openedFor: string[] = [];
+    wallets.openUsdcAccount = async (wallet) => {
+      openedFor.push(wallet.address);
+      accounts.add(wallet.address);
+      return "open-deposit";
+    };
+    try {
+      const draft = await call(user.access, "POST", "/sends/dollars", {
+        to: { recipient_id: recipientId },
+        usd: "50",
+      });
+      expect(draft.statusCode).toBe(201);
+      expect(openedFor).toEqual([PAYCREST_ADDRESS]);
+    } finally {
+      wallets.openUsdcAccount = openUsdcAccount;
+      accounts.add(PAYCREST_ADDRESS);
+    }
   });
 
   it("cashes out to a saved bank through Paycrest and settles on validated", async () => {
