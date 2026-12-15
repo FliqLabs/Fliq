@@ -89,8 +89,8 @@ struct NairaTopUpView: View {
             .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
         }
         .sheet(isPresented: $verifying) {
-            VerifyIdentitySheet(api: dollarAPI) {
-                environment.kycSaved()
+            VerifyIdentitySheet(api: dollarAPI) { name in
+                environment.kycSaved(name: name)
                 model.identitySaved()
             }
             .presentationDragIndicator(.visible)
@@ -119,14 +119,17 @@ struct NairaTopUpView: View {
     }
 
     private func paying(_ topUp: BankTopUp) -> some View {
-        TopUpPayingView(topUp: topUp, requested: model.naira, onDone: onDone)
+        TopUpPayingView(topUp: topUp, requested: model.naira, payerName: environment.verifiedName, onDone: onDone)
     }
 
     private func finished(_ topUp: BankTopUp) -> some View {
         let delivered = topUp.state == .delivered
         let (title, detail): (String, String) = switch topUp.state {
         case .delivered: ("\(DollarWords.dollars(topUp.usd)) added", "It is in your balance now.")
-        case .refunded: ("Money sent back", "We returned your naira to your bank account.")
+        case .refunded: (
+            "Your naira was sent back",
+            "It went back to the account you paid from. Top-ups are only accepted from a bank account in your own name, for the exact amount shown. Try again from one of yours."
+        )
         case .expired: ("This account expired", "Nothing was paid in. Start again when you are ready.")
         default: ("This top-up didn't go through", "If you paid, it will be sent back to your bank account.")
         }

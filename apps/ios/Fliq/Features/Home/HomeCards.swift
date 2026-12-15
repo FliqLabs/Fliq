@@ -64,7 +64,7 @@ struct HomeCards: View {
                 case .move: MoveDollarsSheet(balance: environment.vault.balance).fittedSheet()
                 case .verify:
                     if let api = environment.dollarAPI {
-                        VerifyIdentitySheet(api: api, onSaved: environment.kycSaved).presentationDetents([.large])
+                        VerifyIdentitySheet(api: api) { environment.kycSaved(name: $0) }.presentationDetents([.large])
                     }
                 }
             }
