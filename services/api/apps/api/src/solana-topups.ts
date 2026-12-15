@@ -96,6 +96,30 @@ export function createSolanaTopUps(deps: {
     };
   }
 
+  // The hop can only burn what Paycrest delivered. Orders made before the amount was read from Paycrest promised
+  // the rate's figure, which is higher than what lands after Paycrest's fee.
+  async function matchDelivered(unit: Unit, providerOrderId: string): Promise<boolean> {
+    const delivered = await onramp?.deliveredUnits(providerOrderId).catch(() => null);
+    if (!delivered) return false;
+    return unit(async (tx) => {
+      const row = await tx.solanaTopUp.findUnique({ where: { providerOrderId } });
+      if (!row || row.hopUnits === null || row.hopUnits <= delivered || row.bridgeTxHash) return false;
+      const fee = row.hopUnits - row.usdUnits;
+      await tx.solanaTopUp.update({
+        where: { id: row.id },
+        data: {
+          hopUnits: delivered,
+          usdUnits: centsDown(delivered - fee),
+          // One left for ops only because it waited for more than was delivered goes back to the bridge.
+          ...(row.state === "bridge_failed" && row.bridgeError === "hop_short"
+            ? { state: "bridging", bridgeError: null, bridgeStartedAt: now() }
+            : {}),
+        },
+      });
+      return true;
+    });
+  }
+
   return {
     async kycStatus(unit: Unit, userId: string): Promise<KycStatus> {
       const profile = await unit((tx) =>
@@ -202,6 +226,24 @@ export function createSolanaTopUps(deps: {
         if (outcome === "advanced") advanced++;
       }
       return advanced;
+    },
+
+    // Paid top-ups not yet burned, whose hop amount may be above what Paycrest delivered.
+    async matchDeliveredAmounts(unit: Unit): Promise<number> {
+      const rows = await unit((tx) =>
+        tx.solanaTopUp.findMany({
+          where: {
+            provider: "paycrest",
+            bridgeTxHash: null,
+            OR: [{ state: "bridging" }, { state: "bridge_failed", bridgeError: "hop_short" }],
+            createdAt: { gt: new Date(now().getTime() - POLL_WINDOW_MS) },
+          },
+          select: { providerOrderId: true },
+        }),
+      );
+      let fixed = 0;
+      for (const row of rows) if (await matchDelivered(unit, row.providerOrderId)) fixed++;
+      return fixed;
     },
 
     async expireUnpaid(unit: Unit): Promise<number> {

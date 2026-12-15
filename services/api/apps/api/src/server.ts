@@ -315,21 +315,26 @@ const solanaTopUps = walletService
   : undefined;
 const agentSigners = walletService ? createAgentSigners({ config, wallets: walletService }) : undefined;
 if (solana && solanaTopUps) {
+  // Each step runs on its own, so one failing (a busy Solana RPC) never holds up the others, and failures are logged.
+  const step = async (name: string, work: () => Promise<unknown>) =>
+    work().catch((error: Error) => console.error(`[solana] sweep step ${name} failed: ${error.message}`));
   const sweep = async () => {
-    const wallets = await solana.sweep(unit);
+    await step("wallets", async () => {
+      const wallets = await solana.sweep(unit);
+      if (wallets.orphans > 0)
+        alert(
+          `[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`,
+        );
+    });
     if (cashOutAdapter)
-      await solanaTopUps.pollOpen(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId }));
-    await solanaTopUps.expireUnpaid(unit);
-    await topUpBridge?.advance(unit);
-    if (wallets.orphans > 0)
-      alert(
-        `[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`,
+      await step("poll", () =>
+        solanaTopUps.pollOpen(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId })),
       );
+    await step("delivered", () => solanaTopUps.matchDeliveredAmounts(unit));
+    await step("expire", () => solanaTopUps.expireUnpaid(unit));
+    await step("bridge", async () => topUpBridge?.advance(unit));
   };
-  setInterval(
-    () => void sweep().catch(() => undefined),
-    Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000),
-  ).unref();
+  setInterval(() => void sweep(), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
 }
 const handlers = createHandlers({
   ...(solana ? { solana } : {}),

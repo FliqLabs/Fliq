@@ -26,7 +26,11 @@ export type OnrampOrder = {
   pay: { bankName: string; accountNumber: string; accountName: string; nairaMinor: bigint; validUntil: Date };
 };
 
-export type PaycrestOnramp = { createOrder(request: OnrampRequest): Promise<OnrampOrder> };
+export type PaycrestOnramp = {
+  createOrder(request: OnrampRequest): Promise<OnrampOrder>;
+  // USDC the order delivers, from Paycrest's own record; null when the order is unknown.
+  deliveredUnits(providerOrderId: string): Promise<bigint | null>;
+};
 
 const NAIRA_DECIMALS = FIAT_DECIMALS.NGN;
 const USDC_DECIMALS = 6;
@@ -87,7 +91,11 @@ export function createPaycrestOnramp(options: {
       return {
         providerOrderId: read.string(data, "id"),
         rate,
-        usdUnits: usdAt(request.nairaMinor, rate),
+        // Paycrest's amount is what the recipient receives, after its fees; the rate alone overstates it.
+        usdUnits:
+          typeof data.amount === "string"
+            ? read.units(data, "amount", USDC_DECIMALS)
+            : usdAt(request.nairaMinor, rate),
         pay: {
           bankName: read.string(account, "institution"),
           accountNumber: read.string(account, "accountIdentifier"),
@@ -96,6 +104,22 @@ export function createPaycrestOnramp(options: {
           validUntil: read.date(account, "validUntil"),
         },
       };
+    },
+
+    async deliveredUnits(providerOrderId) {
+      const read = jsonReader("paycrest", "getOrder");
+      const response = await http.request({
+        operation: "getOrder",
+        method: "GET",
+        path: `/v2/sender/orders/${encodeURIComponent(providerOrderId)}`,
+        acceptStatuses: [404],
+      });
+      if (response.status === 404) return null;
+      return read.units(
+        read.object(read.object(response.body, "body").data, "data"),
+        "amount",
+        USDC_DECIMALS,
+      );
     },
   };
 }
