@@ -983,6 +983,28 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(await solanaTopUps.matchDeliveredAmounts(unit), "a signed burn is never changed").toBe(0);
   });
 
+  it("follows a top-up Paycrest is refunding until it is refunded, without a webhook", async () => {
+    const user = await bridgeable("refund");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    const topUp = (await call(user.access, "POST", "/topups/bank", { naira: "13763.20" })).json();
+    const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+    let paycrestSays: "refunding" | "refunded" = "refunding";
+    const readOrder = async (providerOrderId: string) =>
+      providerOrderId === orderId ? { providerOrderId, status: paycrestSays } : null;
+
+    await solanaTopUps.pollOpen(unit, readOrder as never);
+    expect((await stored(topUp.topup_id)).state).toBe("refunding");
+    paycrestSays = "refunded";
+    await solanaTopUps.pollOpen(unit, readOrder as never);
+    expect((await stored(topUp.topup_id)).state).toBe("refunded");
+    expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("refunded");
+  });
+
   it("burns once when two API processes bridge the same top-up", async () => {
     const user = await bridgeable("twoproc");
     await savedBank(user.userId);
