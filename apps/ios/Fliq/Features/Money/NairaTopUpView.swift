@@ -77,7 +77,9 @@ struct NairaTopUpView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(model.naira == nil || model.isWorking)
+            .disabled(model.naira == nil)
+            .allowsHitTesting(!model.isWorking)
+            .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
         }
         .sheet(isPresented: $verifying) {
             VerifyIdentitySheet(api: dollarAPI) {
@@ -109,33 +111,7 @@ struct NairaTopUpView: View {
     }
 
     private func paying(_ topUp: BankTopUp) -> some View {
-        let received = topUp.state == .paidIn
-        return VStack(alignment: .leading, spacing: 16) {
-            Text(received ? "Payment received" : "Send exactly \(Money.local(Int(Double(topUp.naira) ?? 0), .ngn)) to this account")
-                .font(.system(size: 17, weight: .semibold))
-                .padding(.top, 24)
-            DetailCard {
-                DetailRow("Bank", topUp.bankName)
-                DetailRow("Account number", topUp.accountNumber)
-                DetailRow("Account name", topUp.accountName)
-                DetailRow("You get", DollarWords.dollars(topUp.usd))
-                DetailRow("Pay by", topUp.payBy.formatted(date: .omitted, time: .shortened), isLast: true)
-            }
-            if !received {
-                HStack(spacing: 10) {
-                    Button("Copy account number") { UIPasteboard.general.string = topUp.accountNumber }
-                        .buttonStyle(PrimaryButtonStyle())
-                    Button("Copy amount") { UIPasteboard.general.string = String(Int(Double(topUp.naira) ?? 0)) }
-                        .buttonStyle(PrimaryButtonStyle())
-                }
-            }
-            Text(received ? "Your dollars are on the way. You can leave this screen." : "Transfer from your bank app. We add it as soon as it lands.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textMuted)
-            Spacer()
-            Button(received ? "Done" : "I've sent it", action: onDone)
-                .buttonStyle(PrimaryButtonStyle(filled: true))
-        }
+        TopUpPayingView(topUp: topUp, onDone: onDone)
     }
 
     private func finished(_ topUp: BankTopUp) -> some View {

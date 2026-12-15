@@ -1,0 +1,206 @@
+import SwiftUI
+
+/// The account to pay, with each value copyable where it is shown, a live countdown, and where the money is.
+struct TopUpPayingView: View {
+    let topUp: BankTopUp
+    let onDone: () -> Void
+    @State private var copied: String?
+    /// After "I've sent it" the screen stays and watches, the way a transfer feels in a bank app.
+    @State private var sent = false
+
+    private var naira: Int { Int(Double(topUp.naira) ?? 0) }
+    private var received: Bool { topUp.state == .paidIn }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                accountCard
+                TopUpProgress(received: received, sent: sent)
+                Label("Pay from an account in your own name, or the bank sends it back.", systemImage: "person.crop.circle.badge.checkmark")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.horizontal, 4)
+            }
+            .padding(.top, 12)
+        }
+        .scrollIndicators(.hidden)
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 10) {
+                if received || !sent {
+                    Button(received ? "Done" : "I've sent it") {
+                        if received { onDone() } else { withAnimation(.smooth(duration: 0.3)) { sent = true } }
+                    }
+                    .buttonStyle(PrimaryButtonStyle(filled: true))
+                } else {
+                    Text("You can leave this screen. Your balance updates the moment it lands.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textTertiary)
+                        .multilineTextAlignment(.center)
+                    Button("Back to Home", action: onDone)
+                        .buttonStyle(PrimaryButtonStyle())
+                }
+            }
+            .padding(.top, 8)
+        }
+        .sensoryFeedback(.success, trigger: copied) { _, now in now != nil }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(received ? "Payment received" : sent ? "Watching for your transfer of" : "Send exactly")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+            HStack(alignment: .center, spacing: 12) {
+                Text(Money.local(naira, .ngn))
+                    .font(.system(size: 42, weight: .bold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Spacer(minLength: 0)
+                if !received { copyButton(String(naira), key: "amount") }
+            }
+            HStack(spacing: 8) {
+                Text("You get \(DollarWords.dollars(topUp.usd))")
+                    .font(.system(size: 13, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(Theme.confirmed.opacity(0.18), in: Capsule())
+                    .foregroundStyle(Theme.confirmed)
+                if !received { Countdown(until: topUp.payBy) }
+            }
+        }
+    }
+
+    private var accountCard: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(String(topUp.bankName.prefix(1)))
+                    .font(.system(size: 17, weight: .bold))
+                    .frame(width: 40, height: 40)
+                    .background(Color.white.opacity(0.1), in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(topUp.bankName).font(.system(size: 16, weight: .semibold))
+                    Text(topUp.accountName).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+            Divider().overlay(Color.white.opacity(0.08))
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Account number").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text(grouped(topUp.accountNumber))
+                        .font(.system(size: 24, weight: .semibold, design: .monospaced))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer(minLength: 0)
+                copyButton(topUp.accountNumber, key: "account")
+            }
+            .padding(16)
+        }
+        .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+    }
+
+    private func copyButton(_ value: String, key: String) -> some View {
+        let done = copied == key
+        return Button {
+            UIPasteboard.general.string = value
+            withAnimation(.snappy(duration: 0.2)) { copied = key }
+            Task {
+                try? await Task.sleep(for: .seconds(1.6))
+                if copied == key { withAnimation(.snappy(duration: 0.2)) { copied = nil } }
+            }
+        } label: {
+            Label(done ? "Copied" : "Copy", systemImage: done ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 14, weight: .semibold))
+                .padding(.horizontal, 14)
+                .frame(height: 38)
+                .foregroundStyle(done ? Theme.confirmed : Theme.textPrimary)
+                .fliqGlass(Capsule(), interactive: true)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(done ? "Copied" : "Copy \(key == "amount" ? "amount" : "account number")")
+    }
+
+    /// 0123 456 789 reads back easier than ten digits in a row.
+    private func grouped(_ number: String) -> String {
+        guard number.count == 10 else { return number }
+        let digits = Array(number)
+        return String(digits[0..<4]) + " " + String(digits[4..<7]) + " " + String(digits[7...])
+    }
+}
+
+/// Minutes and seconds left to pay, amber in the last five minutes.
+private struct Countdown: View {
+    let until: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = max(0, Int(until.timeIntervalSince(context.date)))
+            Label(left > 0 ? String(format: "Pay within %d:%02d", left / 60, left % 60) : "Time is up", systemImage: "clock")
+                .font(.system(size: 13, weight: .semibold))
+                .monospacedDigit()
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .foregroundStyle(left < 300 ? Theme.warning : Theme.textSecondary)
+                .background(Color.white.opacity(0.08), in: Capsule())
+        }
+    }
+}
+
+/// Where the money is: your transfer, the naira arriving, then the dollars in your balance.
+private struct TopUpProgress: View {
+    let received: Bool
+    let sent: Bool
+    @State private var pulse = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            step(
+                sent ? "Looking for your transfer" : "Waiting for your transfer",
+                detail: sent ? "Banks usually take under a minute" : "Send it from your bank app",
+                state: received ? .done : .active
+            )
+            line(done: received)
+            step("Naira received", detail: "Turning it into dollars", state: received ? .active : .waiting)
+            line(done: false)
+            step("Dollars in your balance", detail: "Seconds after that", state: .waiting)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onAppear { withAnimation(.easeInOut(duration: 1).repeatForever()) { pulse = true } }
+    }
+
+    private enum State { case waiting, active, done }
+
+    private func step(_ title: String, detail: String, state: State) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                switch state {
+                case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.confirmed)
+                case .active:
+                    Circle().fill(Theme.warning).frame(width: 10, height: 10)
+                        .overlay(Circle().stroke(Theme.warning.opacity(0.5), lineWidth: 6).scaleEffect(pulse ? 1.8 : 1).opacity(pulse ? 0 : 1))
+                case .waiting: Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
+                }
+            }
+            .frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 15, weight: state == .active ? .semibold : .regular))
+                    .foregroundStyle(state == .waiting ? Theme.textTertiary : Theme.textPrimary)
+                if state == .active { Text(detail).font(.system(size: 12)).foregroundStyle(Theme.textSecondary) }
+            }
+        }
+    }
+
+    private func line(done: Bool) -> some View {
+        Rectangle()
+            .fill(done ? Theme.confirmed : Color.white.opacity(0.12))
+            .frame(width: 2, height: 18)
+            .padding(.leading, 10)
+    }
+}
