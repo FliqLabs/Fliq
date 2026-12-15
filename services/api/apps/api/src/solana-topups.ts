@@ -205,7 +205,7 @@ export function createSolanaTopUps(deps: {
         tx.solanaTopUp.findMany({
           where: {
             provider: "paycrest",
-            state: { in: ["created", "paid_in"] },
+            state: { in: ["created", "paid_in", "refunding"] },
             createdAt: { gt: new Date(now().getTime() - POLL_WINDOW_MS) },
           },
           select: { providerOrderId: true },
