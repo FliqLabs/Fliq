@@ -105,7 +105,7 @@ final class PersonPayFlow {
             return true
         } catch TransferError.refused(let reason) where reason.contains("INSUFFICIENT_BALANCE") || reason.contains("Insufficient") {
             paid = nil
-            errorMessage = "Your vault doesn't have enough for this."
+            errorMessage = "Your balance doesn't have enough for this."
         } catch TransferError.stillPending {
             paid = nil
             errorMessage = "Still confirming. Check Activity in a moment before paying again."

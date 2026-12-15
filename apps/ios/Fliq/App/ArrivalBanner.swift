@@ -10,7 +10,7 @@ struct ArrivalBanner: View {
                 .foregroundStyle(.black)
                 .frame(width: 24, height: 24)
                 .background(Theme.confirmed, in: Circle())
-            Text("$\(Money.dollars(amount)) arrived in your vault")
+            Text("$\(Money.dollars(amount)) arrived in your balance")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .monospacedDigit()

@@ -11,7 +11,7 @@ final class Preferences {
 
         var title: String {
             switch self {
-            case .received: "Received in your vault"
+            case .received: "Received in your balance"
             case .payoutPaid: "Payout paid"
             case .payoutRefunded: "Payout refunded"
             case .agentPaid: "An agent paid"

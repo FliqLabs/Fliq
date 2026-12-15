@@ -350,7 +350,7 @@ final class WithdrawFlow {
             kind: .send,
             refId: send.sendId,
             amount: "$\(Money.dollars(amount))",
-            from: "Vault",
+            from: "Balance",
             to: "\(LiveMoney.chainName(send.chain)) ••\(send.to.suffix(4))",
             fromMark: "fliq",
             toMark: send.chain == "near" ? "ChainNEAR" : "Chain" + send.chain.capitalized
@@ -361,7 +361,7 @@ final class WithdrawFlow {
     private func explain(_ error: WithdrawError, amount: TokenAmount) async {
         switch error {
         case .refused(let reason) where reason.contains("INSUFFICIENT") || reason.contains("Insufficient"):
-            errorMessage = "Your vault doesn't have enough for this."
+            errorMessage = "Your balance doesn't have enough for this."
         case .refused:
             errorMessage = "The vault didn't send it. Nothing moved."
         case .stillPending:
@@ -369,11 +369,11 @@ final class WithdrawFlow {
         case .invalidAddress(let problem):
             errorMessage = problem
         case .notSetUp:
-            errorMessage = "Sign in again to send from your vault."
+            errorMessage = "Sign in again to send from your balance."
         case .notDelivered:
             vault?.debit(amount)
             await onLeftVault()
-            errorMessage = "$\(Money.dollars(amount)) left your vault but didn't reach that address. It's in your fliq wallet: add it back from Home."
+            errorMessage = "$\(Money.dollars(amount)) left your balance but didn't reach that address. It's in your fliq wallet: add it back from Home."
         }
     }
 }

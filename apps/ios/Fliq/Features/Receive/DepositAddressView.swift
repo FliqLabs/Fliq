@@ -145,7 +145,7 @@ struct DepositAddressView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 8) {
                     PersonAvatar(name: flow.name ?? "f", size: 26)
-                    Text(flow.name.map { $0.split(separator: ".").first.map(String.init) ?? $0 } ?? "Your vault")
+                    Text(flow.name.map { $0.split(separator: ".").first.map(String.init) ?? $0 } ?? "Your balance")
                         .font(.system(size: 16, weight: .semibold))
                         .lineLimit(1)
                 }
@@ -188,7 +188,7 @@ struct DepositAddressView: View {
 
     private func details(_ deposit: DepositAddress, now: Date) -> some View {
         VStack(spacing: 0) {
-            DetailRow("Arrives as", deposit.source.isSwapped ? "USDC in your vault, at the rate when it lands" : "1 \(deposit.source.token) ≈ $1.00")
+            DetailRow("Arrives as", deposit.source.isSwapped ? "USDC in your balance, at the rate when it lands" : "1 \(deposit.source.token) ≈ $1.00")
             DetailRow("Minimum", deposit.minimum == .zero ? "Any amount" : "\(deposit.source.isSwapped ? deposit.minimum.decimalString : Money.dollars(deposit.minimum)) \(deposit.source.token)")
             DetailRow("Fees", deposit.fee == .zero ? "None" : "≈ $\(deposit.fee.decimalString)")
             DetailRow("Arrives in", deposit.source.eta)

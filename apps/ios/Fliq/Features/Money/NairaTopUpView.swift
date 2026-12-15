@@ -111,7 +111,7 @@ struct NairaTopUpView: View {
     }
 
     private func paying(_ topUp: BankTopUp) -> some View {
-        TopUpPayingView(topUp: topUp, onDone: onDone)
+        TopUpPayingView(topUp: topUp, requested: model.naira, onDone: onDone)
     }
 
     private func finished(_ topUp: BankTopUp) -> some View {
@@ -129,7 +129,7 @@ struct NairaTopUpView: View {
             Text(title).font(.system(size: 24, weight: .bold))
             Text(detail).font(.system(size: 15)).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
             Spacer()
-            Button("Done", action: onDone).buttonStyle(PrimaryButtonStyle(filled: true))
+            Button("Done", action: onDone).buttonStyle(PrimaryButtonStyle(capsule: true, glass: true))
         }
     }
 }

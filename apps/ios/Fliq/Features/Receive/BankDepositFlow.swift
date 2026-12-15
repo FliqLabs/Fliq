@@ -246,7 +246,7 @@ final class BankDepositFlow {
             refId: destination?.deposit?.depositId ?? "bank-\(order.id)",
             amount: "$\(String(format: "%.2f", order.usdc))",
             from: "Your bank",
-            to: "Your vault",
+            to: "Your balance",
             fromMark: "flag.ng",
             toMark: "fliq"
         )

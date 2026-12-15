@@ -36,7 +36,7 @@ struct ArrivingView: View {
                 if !deposit.source.isDirect {
                     step("Moving to your balance", detail: bridgeDetail(deposit), logo: "FliqMark", reached: .bridging, isLast: false)
                 }
-                step("In your vault", detail: vaultDetail, logo: "VaultMark", reached: .landed, isLast: true)
+                step("In your balance", detail: vaultDetail, logo: "VaultMark", reached: .landed, isLast: true)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 20)
@@ -127,12 +127,12 @@ struct ArrivingView: View {
     }
 
     private func caption(_ deposit: DepositAddress, now: Date) -> String {
-        if stage == .landed { return "in your vault" }
+        if stage == .landed { return "in your balance" }
         if stage == .underpaid { return "\(DepositFailure.belowMinimum) \(DepositFailure.contactUs)" }
         if stage.isNotComing { return DepositFailure.contactUs }
         if stage == .waiting { return "We'll show it here the moment it arrives" }
-        if (stage == .seen || stage == .bridging), deposit.source.isSwapped { return "Received. Arriving in your vault as dollars" }
-        if stage == .seen || stage == .bridging { return "Received. Arriving in your vault" }
+        if (stage == .seen || stage == .bridging), deposit.source.isSwapped { return "Received. Arriving in your balance as dollars" }
+        if stage == .seen || stage == .bridging { return "Received. Arriving in your balance" }
         let left = secondsLeft(deposit, now: now)
         if left >= 120 { return "about \(left / 60) minutes left" }
         return left == 1 ? "about a second left" : "about \(left) seconds left"

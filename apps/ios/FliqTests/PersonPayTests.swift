@@ -95,7 +95,7 @@ final class PersonPayTests: XCTestCase {
         let paid = await flow.pay()
 
         XCTAssertFalse(paid)
-        XCTAssertEqual(flow.errorMessage, "Your vault doesn't have enough for this.")
+        XCTAssertEqual(flow.errorMessage, "Your balance doesn't have enough for this.")
         XCTAssertEqual(flow.available, TokenAmount(baseUnits: 100_000_000))
     }
 

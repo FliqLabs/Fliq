@@ -354,7 +354,7 @@ struct RootView: View {
                 let reserved = try await deposits.reserve(solana, vault: vault)
                 return BankDepositDestination(address: reserved.address, deposit: reserved)
             }
-            guard let testWallet else { throw Paj.Failure(message: "Bank deposits land in your vault on mainnet. This test build has no wallet set for them.") }
+            guard let testWallet else { throw Paj.Failure(message: "Bank deposits land in your balance on mainnet. This test build has no wallet set for them.") }
             return BankDepositDestination(address: testWallet, isTestWallet: true)
         }
         bankDeposit?.onPaid = { deposit in

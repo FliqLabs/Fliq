@@ -78,7 +78,7 @@ struct AgentsView: View {
                 }
                 .padding(.top, 8)
             } else {
-                Text("Key revoked. It can't pay from your vault.")
+                Text("Key revoked. It can't pay from your balance.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.top, 16)

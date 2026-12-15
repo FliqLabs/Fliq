@@ -80,7 +80,7 @@ struct SecurityView: View {
                     InfoRow(symbol: nil, title: "Face ID to send", value: "Always on")
                     InfoRow(symbol: nil, title: "Face ID for agents' limits", value: "Always on", isLast: true)
                 }
-                Text("Nothing leaves your vault, and no agent's limits change, without Face ID or your passcode.")
+                Text("Nothing leaves your balance, and no agent's limits change, without Face ID or your passcode.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)

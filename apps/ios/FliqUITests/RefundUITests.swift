@@ -17,7 +17,7 @@ final class RefundUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["$1.63 came back from a deposit"].exists)
         snap("f1-refund-card")
         card.tap()
-        XCTAssertTrue(app.staticTexts["Back to your vault"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Back to your balance"].waitForExistence(timeout: 5))
         snap("f2-on-its-way")
     }
 

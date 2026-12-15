@@ -95,7 +95,7 @@ struct HTTPAgentAPI: AgentAPI {
             currencies: limits.currencies, savedAccountsOnly: limits.savedAccountsOnly
         )
         let change = try await client.sendRaw("POST", "agents", body: body, headers: ["Idempotency-Key": UUID().uuidString])
-        return try await signSteps(change, reason: "Let \(name) pay from your vault")
+        return try await signSteps(change, reason: "Let \(name) pay from your balance")
     }
 
     func update(_ agentId: String, policy: AgentPolicy, vault: String) async throws {

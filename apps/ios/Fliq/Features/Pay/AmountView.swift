@@ -70,7 +70,7 @@ struct AmountView: View {
                     .padding(.top, 6)
             }
             HStack(spacing: 10) {
-                Text(flow.isOverBalance ? "More than the $\(Money.dollars(flow.available)) in your vault" : "In your vault $\(Money.dollars(flow.available))")
+                Text(flow.isOverBalance ? "More than the $\(Money.dollars(flow.available)) in your balance" : "In your balance $\(Money.dollars(flow.available))")
                     .font(.system(size: 14))
                     .foregroundStyle(flow.isOverBalance ? Theme.warning : Theme.textTertiary)
                 if flow.available.baseUnits > PayFlow.maxReserveCents * (TokenAmount.base / 100) {
@@ -81,7 +81,7 @@ struct AmountView: View {
                         .frame(height: 28)
                         .overlay(Capsule().strokeBorder(Theme.hairline))
                         .buttonStyle(.plain)
-                        .accessibilityHint("Fills in everything in your vault that can go out once fees are taken")
+                        .accessibilityHint("Fills in everything in your balance that can go out once fees are taken")
                 }
             }
             .padding(.top, 2)

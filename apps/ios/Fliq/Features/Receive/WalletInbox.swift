@@ -143,18 +143,18 @@ struct RefundCard: View {
             .buttonStyle(.plain)
             .disabled(inbox.isReturning || inbox.refundOnItsWay)
             .accessibilityIdentifier("home.refund")
-            .accessibilityHint("Adds it back to your vault")
+            .accessibilityHint("Adds it back to your balance")
         }
     }
 
     private var title: String {
-        inbox.refundOnItsWay ? "Back to your vault" : "$\(Money.dollars(inbox.refundTotal)) came back from a deposit"
+        inbox.refundOnItsWay ? "Back to your balance" : "$\(Money.dollars(inbox.refundTotal)) came back from a deposit"
     }
 
     private var subtitle: String {
         if inbox.isReturning { return "Adding it back" }
         if inbox.refundOnItsWay { return "It lands in a few seconds" }
-        return inbox.refundError ?? "Your money is safe. Tap to add it to your vault"
+        return inbox.refundError ?? "Your money is safe. Tap to add it to your balance"
     }
 }
 

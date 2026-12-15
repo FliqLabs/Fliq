@@ -73,7 +73,7 @@ struct SendingView: View {
 
     private func outcome(for state: PayoutState) -> String? {
         switch state.stage {
-        case .refunded: "The provider didn't pay out. Your money is back in your vault."
+        case .refunded: "The provider didn't pay out. Your money is back in your balance."
         case .refused: "The vault refused this payout. Nothing moved."
         case .notReceived: "The bank hasn't confirmed this yet. We're chasing it."
         default: nil
@@ -142,7 +142,7 @@ private struct StepRow: View {
 
     private var title: String {
         switch step {
-        case .vault: "Left your vault"
+        case .vault: "Left your balance"
         case .provider: "With \(provider.displayName)"
         case .bank: "Paid"
         }

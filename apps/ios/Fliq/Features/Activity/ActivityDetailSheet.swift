@@ -138,8 +138,8 @@ struct ActivityDetailSheet: View {
         switch line.outcome {
         case .done: line.category == "Deposit" ? "Deposit completed" : line.category == "Cash out" ? "Cash out completed" : "Transfer completed"
         case .moving: "In progress"
-        case .refunded: "Refunded to your vault"
-        case .refused: "Refused by your vault"
+        case .refunded: "Refunded to your balance"
+        case .refused: "Refused by fliq"
         case .failed: "Didn't go through"
         }
     }

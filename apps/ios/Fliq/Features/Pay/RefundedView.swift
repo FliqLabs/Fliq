@@ -15,7 +15,7 @@ struct RefundedView: View {
                     .background(Theme.surface, in: Circle())
                     .padding(.bottom, 8)
                 HeroAmount(symbol: "$", value: payout.amount.decimalString)
-                Text("is back in your vault.\n\(payout.provider.displayName) could not reach \(payout.institutionName). Nothing reached \(payout.accountName).")
+                Text("is back in your balance.\n\(payout.provider.displayName) could not reach \(payout.institutionName). Nothing reached \(payout.accountName).")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -94,9 +94,9 @@ struct RefundedView: View {
 
     private func title(for state: PayoutState) -> String? {
         switch state {
-        case .depositSeen: "Left your vault"
+        case .depositSeen: "Left your balance"
         case .payingOut: "\(payout.provider.displayName) could not pay out"
-        case .refunded: "Refunded to your vault · $\(payout.amount.decimalString)"
+        case .refunded: "Refunded to your balance · $\(payout.amount.decimalString)"
         default: nil
         }
     }

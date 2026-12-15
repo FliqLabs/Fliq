@@ -93,11 +93,11 @@ struct HomeInProgressCard: View {
         .accessibilityIdentifier("home.inProgress")
     }
 
-    /// "₦68,816 to DARA OKONKWO", "$3.41 on its way to your vault", "$10.00 to Solana wallet 4Nd1mY...uHsM".
+    /// "₦68,816 to DARA OKONKWO", "$3.41 on its way to your balance", "$10.00 to Solana wallet 4Nd1mY...uHsM".
     static func headline(_ line: ActivityLine) -> String {
         let amount = line.amount.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
         switch line.category {
-        case "Deposit": return "\(amount) on its way to your vault"
+        case "Deposit": return "\(amount) on its way to your balance"
         default: return "\(amount) to \(line.title)"
         }
     }

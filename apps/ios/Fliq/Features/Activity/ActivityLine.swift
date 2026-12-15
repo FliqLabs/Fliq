@@ -72,7 +72,7 @@ extension ActivityLine {
         facts = [
             ("Status", statusText),
             ("They receive", Money.local(payout.receive, payout.currency)),
-            ("From your vault", "$" + payout.amount.decimalString),
+            ("From your balance", "$" + payout.amount.decimalString),
             ("Rate", "$1 = \(payout.currency.symbol)\(payout.rate.formatted(.number.precision(.fractionLength(2))))"),
             ("Paid out by", provider),
             ("Bank", bank?.name ?? payout.account.bank),
@@ -116,7 +116,7 @@ extension ActivityLine {
                 : Step(title: "Sent on \(chain)", detail: Self.time(date), done: true)
             if item.reason == "bank_stopped" {
                 dollars = nil
-                steps = [sent, Step(title: "Stopped before your vault", detail: "If you sent money, it's safe. Keep your bank receipt. " + DepositFailure.contactUs, done: false)]
+                steps = [sent, Step(title: "Stopped before your balance", detail: "If you sent money, it's safe. Keep your bank receipt. " + DepositFailure.contactUs, done: false)]
                 facts = [("Status", "Stopped"), ("Reference", item.refId)]
             } else if notReceived, item.status == "expired" {
                 dollars = nil
@@ -124,7 +124,7 @@ extension ActivityLine {
                 facts = [("Status", statusText), ("Network", chain), ("Reference", item.refId)]
             } else if notReceived, item.status == "refunded" {
                 dollars = nil
-                steps = [sent, Step(title: "Sent back to you", detail: "Your money is safe. Add it back to your vault from Home.", done: true)]
+                steps = [sent, Step(title: "Sent back to you", detail: "Your money is safe. Add it back to your balance from Home.", done: true)]
                 facts = [("Status", "Refunded to you"), ("You sent", item.token ?? ""), ("Network", chain), ("Reference", item.refId)]
             } else if notReceived {
                 dollars = nil
@@ -132,7 +132,7 @@ extension ActivityLine {
                 facts = [("Status", statusText), ("You sent", item.token ?? ""), ("Network", chain), ("Reference", item.refId)]
             } else {
                 dollars = item.token
-                steps = [sent, Step(title: "Delivered to your vault", detail: Self.time(date.addingTimeInterval(Double(item.seconds ?? 0))), done: outcome == .done)]
+                steps = [sent, Step(title: "Delivered to your balance", detail: Self.time(date.addingTimeInterval(Double(item.seconds ?? 0))), done: outcome == .done)]
                 facts = [("Status", statusText), ("You sent", item.token ?? ""), ("Delivered", item.usd.map { "$" + $0 } ?? ""), ("Network", chain), ("Reference", item.refId)]
             }
         case .transferIn, .transferOut:
@@ -156,7 +156,7 @@ extension ActivityLine {
             category = "Refused"
             steps = [
                 Step(title: "\(item.agent?.name ?? "An agent") asked to pay \(item.party.name)", detail: Self.time(date), done: true),
-                Step(title: "Refused: \(reason)", detail: "Nothing left your vault", done: false),
+                Step(title: "Refused: \(reason)", detail: "Nothing left your balance", done: false),
             ]
             facts = [("Status", "Refused"), ("Asked for", item.headline), ("Why", reason), ("Agent", item.agent?.name ?? ""), ("Reference", item.refId)]
         case .payout, .unknown:
@@ -170,12 +170,12 @@ extension ActivityLine {
             dollars = outcome == .refunded || notStarted ? nil : item.usd.map { "$" + $0 }
             category = "Cash out"
             steps = notStarted
-                ? [Step(title: "Didn't start", detail: "Nothing left your vault", done: false)]
+                ? [Step(title: "Didn't start", detail: "Nothing left your balance", done: false)]
                 : Self.payoutSteps(outcome, at: date, seconds: item.seconds, bank: bank?.name, provider: provider ?? "the provider")
             facts = [
                 ("Status", statusText),
                 ("They receive", item.headline),
-                ("From your vault", notStarted ? "Nothing moved" : item.usd.map { "$" + $0 } ?? ""),
+                ("From your balance", notStarted ? "Nothing moved" : item.usd.map { "$" + $0 } ?? ""),
                 ("Paid out by", provider ?? ""),
                 ("Bank", bank?.name ?? item.party.institution ?? ""),
                 ("Account", item.party.accountLast4.map { "•••• " + $0 } ?? ""),
@@ -217,13 +217,13 @@ extension ActivityLine {
     }
 
     private static func payoutSteps(_ outcome: Outcome, at date: Date, seconds: Int?, bank: String?, provider: String) -> [Step] {
-        let left = Step(title: "Left your vault", detail: time(date), done: true)
+        let left = Step(title: "Left your balance", detail: time(date), done: true)
         let landed = time(date.addingTimeInterval(Double(seconds ?? 0)))
         switch outcome {
         case .done: return [left, Step(title: "Paid into \(bank ?? "the account") by \(provider)", detail: landed, done: true)]
-        case .refunded: return [left, Step(title: "The bank payment didn't go through", detail: "\(provider) couldn't pay. Nothing reached the account.", done: false), Step(title: "Back in your vault", detail: "Refunded in full", done: true)]
+        case .refunded: return [left, Step(title: "The bank payment didn't go through", detail: "\(provider) couldn't pay. Nothing reached the account.", done: false), Step(title: "Back in your balance", detail: "Refunded in full", done: true)]
         case .failed: return [left, Step(title: "\(provider) couldn't pay", detail: landed, done: false)]
-        case .refused: return [Step(title: "Refused", detail: "Nothing left your vault", done: false)]
+        case .refused: return [Step(title: "Refused", detail: "Nothing left your balance", done: false)]
         case .moving: return [left, Step(title: "Paying out with \(provider)", detail: "Usually under a minute", done: false)]
         }
     }

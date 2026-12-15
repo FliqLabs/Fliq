@@ -124,7 +124,7 @@ struct HomeView: View {
     private var balance: some View {
         VStack(spacing: 10) {
             Button { hidesBalance.toggle() } label: {
-                IconLabel(environment.rail == .dollar ? "Balance" : "Vault balance", icon: hidesBalance ? "eye.slash" : "eye")
+                IconLabel("Balance", icon: hidesBalance ? "eye.slash" : "eye")
                     .labelStyle(TrailingIconLabelStyle())
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)

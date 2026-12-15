@@ -189,7 +189,7 @@ final class ReceiveFlow {
             refId: deposit.depositId ?? "demo-\(deposit.address)",
             amount: "$\(Money.dollars(landing))",
             from: deposit.source.title,
-            to: "Your vault",
+            to: "Your balance",
             fromMark: deposit.source.chainImage,
             toMark: "fliq"
         )

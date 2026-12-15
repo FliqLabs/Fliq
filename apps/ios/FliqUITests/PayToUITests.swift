@@ -53,7 +53,7 @@ final class PayToUITests: XCTestCase {
 
         app.buttons["USDC"].tap()
         XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts["Vault"].exists)
+        XCTAssertTrue(app.staticTexts["Balance"].exists)
         snap("p6-send-to-wallet")
     }
 

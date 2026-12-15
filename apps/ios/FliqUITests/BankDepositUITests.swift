@@ -21,7 +21,7 @@ final class BankDepositUITests: XCTestCase {
         bank.tap()
 
         XCTAssertTrue(app.staticTexts["Amount in naira"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in your vault")).firstMatch.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in your balance")).firstMatch.waitForExistence(timeout: 3))
         snap("d1-amount")
         app.buttons["Get bank details"].tap()
 
@@ -68,7 +68,7 @@ final class BankDepositUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1)
         snap("d6-done")
         app.buttons["Done"].tap()
-        XCTAssertTrue(app.staticTexts["Vault balance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Balance"].waitForExistence(timeout: 5))
         snap("d7-home")
     }
 

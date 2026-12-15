@@ -13,7 +13,7 @@ final class LiveMoneyTests: XCTestCase {
         XCTAssertEqual(LiveMoney.deposit(status(.seen), chain: "bnb").status, "Seen on BNB Chain")
         XCTAssertEqual(LiveMoney.deposit(status(.bridging), chain: "near").step, 2)
         let landed = LiveMoney.deposit(status(.landed), chain: "solana")
-        XCTAssertEqual(landed, .init(step: 3, steps: 3, status: "In your vault", done: true, failed: false))
+        XCTAssertEqual(landed, .init(step: 3, steps: 3, status: "In your balance", done: true, failed: false))
     }
 
     func testADepositThatFailsKeepsTheStepItReached() {
@@ -34,10 +34,10 @@ final class LiveMoneyTests: XCTestCase {
 
     func testABankDepositNeverNamesThePartnerOrTheChain() {
         let steps: [Paj.Order.Status] = [.initiated, .paid, .completed]
-        XCTAssertEqual(steps.compactMap { LiveMoney.bankDeposit($0)?.status }, ["Waiting for your transfer", "Your bank sent it", "Moving to your vault"])
+        XCTAssertEqual(steps.compactMap { LiveMoney.bankDeposit($0)?.status }, ["Waiting for your transfer", "Your bank sent it", "Moving to your balance"])
         XCTAssertEqual(LiveMoney.bankDeposit(.completed)?.step, 2, "The API takes over at the same step")
         XCTAssertNil(LiveMoney.bankDeposit(.failed))
-        XCTAssertEqual(LiveMoney.bankDepositLanded(true).status, "In your vault")
+        XCTAssertEqual(LiveMoney.bankDepositLanded(true).status, "In your balance")
         XCTAssertTrue(LiveMoney.bankDepositLanded(false).failed)
         for state in steps.compactMap({ LiveMoney.bankDeposit($0) }) {
             XCTAssertFalse(state.status.contains("Paj"))
