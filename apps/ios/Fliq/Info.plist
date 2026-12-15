@@ -39,10 +39,10 @@
 	<string>$(FLIQ_CLOUDINARY_CLOUD)</string>
 	<key>FliqCloudinaryPreset</key>
 	<string>$(FLIQ_CLOUDINARY_PRESET)</string>
-	<key>FliqDollarApp</key>
-	<string>$(FLIQ_DOLLAR_APP)</string>
 	<key>FliqDataSource</key>
 	<string>$(FLIQ_DATA_SOURCE)</string>
+	<key>FliqDollarApp</key>
+	<string>$(FLIQ_DOLLAR_APP)</string>
 	<key>FliqNameSuffix</key>
 	<string>$(FLIQ_NAME_SUFFIX)</string>
 	<key>FliqNearNetwork</key>
@@ -63,7 +63,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>fliq uses the camera to scan payment codes and take your profile photo.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>fliq asks for Face ID before any money leaves your balance.</string>
+	<string>fliq asks for Face ID before any money leaves your vault.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>fliq connects to a fliq server on this network during development.</string>
 	<key>NSSupportsLiveActivities</key>

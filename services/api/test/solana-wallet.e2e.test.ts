@@ -408,7 +408,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       headers: { authorization: `Bearer ${access}` },
     });
 
-  async function savedBank(userId: string) {
+  async function savedBank(userId: string, own = true) {
     const id = `rcp_${randomBytes(4).toString("hex")}`;
     await unit((tx) =>
       tx.recipient.create({
@@ -420,6 +420,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
           nameCipher: encrypt("Tobi A.", config.dataKey),
           lookupHash: keyedHash(`058:0123456789:${id}`, config.hashKey),
           savedAt: START,
+          own,
         },
       }),
     );
@@ -1003,6 +1004,26 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     await solanaTopUps.pollOpen(unit, readOrder as never);
     expect((await stored(topUp.topup_id)).state).toBe("refunded");
     expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("refunded");
+  });
+
+  it("sends top-up refunds only to an account the user marked as theirs", async () => {
+    const user = await bridgeable("ownonly");
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    const someoneElse = await savedBank(user.userId, false);
+    const refused = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+    expect(refused.json().error.code).toBe("refund_account_required");
+    const named = await call(user.access, "POST", "/topups/bank", {
+      naira: "13763.20",
+      refund_recipient_id: someoneElse,
+    });
+    expect(named.statusCode, "naming someone else's account does not work either").toBe(404);
+
+    await savedBank(user.userId, true);
+    expect((await call(user.access, "POST", "/topups/bank", { naira: "13763.20" })).statusCode).toBe(201);
   });
 
   it("burns once when two API processes bridge the same top-up", async () => {

@@ -55,7 +55,14 @@ struct NairaTopUpView: View {
                     Text(model.isOverLimit ? "Over ₦5,000,000" : "Up to ₦5,000,000")
                         .foregroundStyle(model.isOverLimit ? Theme.warning : Theme.textPrimary)
                 }
-                DetailRow("Identity", model.needsIdentity ? "Asked once, next" : "Verified", isLast: true)
+                DetailRow("Identity", model.needsIdentity ? "Asked once, next" : "Verified")
+                DetailRow(label: "Refunds to", isLast: true) {
+                    if let own = environment.accounts.own {
+                        Text("\(own.institution) •••\(own.number.suffix(4))")
+                    } else {
+                        Text("Mark your own bank first").foregroundStyle(Theme.warning)
+                    }
+                }
             }
             if let note = model.problem {
                 HStack(alignment: .top, spacing: 10) {
@@ -77,7 +84,7 @@ struct NairaTopUpView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(model.naira == nil)
+            .disabled(model.naira == nil || environment.accounts.own == nil)
             .allowsHitTesting(!model.isWorking)
             .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
         }
@@ -103,6 +110,7 @@ struct NairaTopUpView: View {
         if model.isWorking { return "Getting bank details" }
         if model.isOverLimit { return "₦5,000,000 at most per top-up" }
         guard let naira = model.naira else { return "Enter an amount" }
+        if environment.accounts.own == nil { return "Mark one of your banks as yours" }
         return model.needsIdentity ? "Verify, then add \(Money.local(naira, .ngn))" : "Get bank details"
     }
 
