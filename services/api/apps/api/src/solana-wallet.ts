@@ -6,11 +6,12 @@ import {
   SolanaError,
   TurnkeyError,
   USDC_DECIMALS,
+  isSolanaAddress,
   type PasskeyAttestation,
   type Wallet,
   type WalletService,
 } from "../../../packages/wallet/index.js";
-import { SOL_SEND_TYPE } from "../../../packages/wallet/turnkey.js";
+import { SIGN_TX_TYPE, SOL_SEND_TYPE } from "../../../packages/wallet/turnkey.js";
 import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
 import { formatUnits, parseUnits } from "./deposits.js";
@@ -37,8 +38,13 @@ export type HomeRate = (currency: (typeof HOME_CURRENCIES)[number]) => Promise<s
 
 export type SolanaWallets = ReturnType<typeof createSolanaWallets>;
 
-// The web and app name who is paid, never an address: a fliq person, or a saved bank account to cash out to.
-export type DraftInput = { to: { person: string } | { recipient_id: string }; usd: string };
+// Who is paid: a fliq person, a saved bank account to cash out to, or any Solana wallet address.
+export type DraftInput = {
+  to: { person: string } | { recipient_id: string } | { address: string };
+  usd: string;
+};
+// fliq's fee payer opens a new wallet's USDC account (about $0.30 of SOL rent), so a send that needs one has a floor.
+const MIN_NEW_ACCOUNT_UNITS = 1_000_000n;
 type Draft = {
   send: SolanaSend;
   toName: string;
@@ -120,42 +126,111 @@ export function createSolanaWallets({
     if (balance < units) throw new ApiError(422, "insufficient_balance", `You have $${dollars(balance)}.`);
   }
 
-  async function prepare(wallet: SolanaWallet, to: string, units: bigint, memo: string | undefined) {
+  async function prepare(
+    wallet: SolanaWallet,
+    to: string,
+    units: bigint,
+    memo: string | undefined,
+    openAccount = false,
+  ) {
     const prepared = await call(() =>
-      wallets.prepareUsdcTransfer({ from: toWallet(wallet), to, units, memo }),
+      wallets.prepareUsdcTransfer({ from: toWallet(wallet), to, units, memo, openAccount }),
     );
-    const body = JSON.stringify({
-      type: SOL_SEND_TYPE,
-      timestampMs: String(now().getTime()),
-      organizationId: wallet.subOrganizationId,
-      parameters: {
-        unsignedTransaction: prepared.unsignedTransaction,
-        signWiths: prepared.signWiths,
-        sponsor: true,
-        caip2: prepared.caip2,
-        recentBlockhash: prepared.recentBlockhash,
-      },
-    });
+    // With fliq's fee payer the passkey only signs; fliq co-signs and sends, so no Turnkey gas sponsorship is used.
+    const body = wallets.paysFees()
+      ? JSON.stringify({
+          type: SIGN_TX_TYPE,
+          timestampMs: String(now().getTime()),
+          organizationId: wallet.subOrganizationId,
+          parameters: {
+            signWith: wallet.address,
+            unsignedTransaction: prepared.unsignedTransaction,
+            type: "TRANSACTION_TYPE_SOLANA",
+          },
+        })
+      : JSON.stringify({
+          type: SOL_SEND_TYPE,
+          timestampMs: String(now().getTime()),
+          organizationId: wallet.subOrganizationId,
+          parameters: {
+            unsignedTransaction: prepared.unsignedTransaction,
+            signWiths: prepared.signWiths,
+            sponsor: true,
+            caip2: prepared.caip2,
+            recentBlockhash: prepared.recentBlockhash,
+          },
+        });
     return { body, lastValidBlockHeight: prepared.lastValidBlockHeight };
   }
 
   async function refresh(unit: Unit, send: SolanaSend): Promise<SolanaSend> {
-    if (send.state !== "submitted" || !send.turnkeyStatusId) return send;
-    const wallet = await unit((tx) => walletOf(tx, send.userId));
-    const status = await call(() => wallets.sendStatus(toWallet(wallet), send.turnkeyStatusId as string));
-    const state =
-      status.status === "INCLUDED" ? "confirmed" : status.status === "FAILED" ? "failed" : "submitted";
-    if (state === "submitted") return send;
+    if (send.state !== "submitted") return send;
+    let landed: { state: string; signature: string | null; error: string | null };
+    if (send.turnkeyStatusId) {
+      const wallet = await unit((tx) => walletOf(tx, send.userId));
+      const status = await call(() => wallets.sendStatus(toWallet(wallet), send.turnkeyStatusId as string));
+      landed = {
+        state:
+          status.status === "INCLUDED" ? "confirmed" : status.status === "FAILED" ? "failed" : "submitted",
+        signature: status.signature,
+        error: status.error,
+      };
+    } else if (send.signature) {
+      const status = await call(() =>
+        wallets.signatureState(send.signature as string, send.lastValidBlockHeight),
+      );
+      landed = {
+        state: status.state === "pending" ? "submitted" : status.state,
+        signature: send.signature,
+        error: status.error,
+      };
+    } else return send;
+    if (landed.state === "submitted") return send;
     return unit(async (tx) => {
-      if (state === "failed") {
+      if (landed.state === "failed") {
         await releaseSpend(tx, holdRef(send.id));
         if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "failed");
       }
       return tx.solanaSend.update({
         where: { id: send.id },
-        data: { state, signature: status.signature, error: status.error },
+        data: { state: landed.state, signature: landed.signature, error: landed.error },
       });
     });
+  }
+
+  // Any Solana wallet. fliq's fee payer pays the fee and, for a wallet that never held USDC, opens its account.
+  async function sendToAddress(unit: Unit, userId: string, to: string, units: bigint): Promise<Draft> {
+    const address = to.trim();
+    const wallet = await unit((tx) => walletOf(tx, userId));
+    if (address === wallet.address) throw invalidRequest("That is your own wallet.");
+    if (!isSolanaAddress(address)) throw invalidRequest("That is not a Solana wallet address.");
+    if (await call(() => wallets.isTokenAccount(address)))
+      throw invalidRequest("That is a token account, not a wallet. Paste the wallet address instead.");
+    await spendable(toWallet(wallet), units);
+    const ready = await call(() => wallets.usdcAccountReady({ address } as Wallet));
+    if (!ready && !wallets.paysFees()) throw invalidRequest("That wallet cannot receive dollars yet.");
+    if (!ready && units < MIN_NEW_ACCOUNT_UNITS)
+      throw invalidRequest("This wallet has never held dollars, so the first send must be at least $1.");
+    const { body, lastValidBlockHeight } = await prepare(wallet, address, units, undefined, !ready);
+    const send = await unit((tx) =>
+      tx.solanaSend.create({
+        data: {
+          id: newId("sos"),
+          userId,
+          kind: "send",
+          toAddress: address,
+          units,
+          activityBody: body,
+          lastValidBlockHeight,
+        },
+      }),
+    );
+    return {
+      send,
+      toName: `${address.slice(0, 4)}…${address.slice(-4)}`,
+      feeUnits: 0n,
+      receive: { amount: dollars(units), currency: "USD" },
+    };
   }
 
   async function sendToPerson(unit: Unit, userId: string, name: string, units: bigint): Promise<Draft> {
@@ -384,14 +459,16 @@ export function createSolanaWallets({
 
     async draft(unit: Unit, userId: string, input: DraftInput) {
       const units = amountOf(input.usd);
-      const to = input.to as { person?: unknown; recipient_id?: unknown };
+      const to = (input.to ?? {}) as { person?: unknown; recipient_id?: unknown; address?: unknown };
       const draft =
         typeof to.person === "string"
           ? await sendToPerson(unit, userId, to.person, units)
           : typeof to.recipient_id === "string"
             ? await cashOutTo(unit, userId, to.recipient_id, units)
-            : null;
-      if (!draft) throw invalidRequest("to must name a person or a recipient_id.");
+            : typeof to.address === "string"
+              ? await sendToAddress(unit, userId, to.address, units)
+              : null;
+      if (!draft) throw invalidRequest("to must name a person, a recipient_id or an address.");
       const credentials = await unit((tx) =>
         tx.passkeyCredential.findMany({ where: { userId }, select: { credentialId: true } }),
       );
@@ -422,15 +499,34 @@ export function createSolanaWallets({
         return walletOf(tx, userId);
       });
       try {
-        const { sendTransactionStatusId } = await wallets.sendSponsored(toWallet(wallet), {
+        const stamped = {
           body: send.activityBody,
-          stamp: { header: "X-Stamp-WebAuthn", value: stamp },
-        });
+          stamp: { header: "X-Stamp-WebAuthn" as const, value: stamp },
+        };
+        const signed = JSON.parse(send.activityBody) as {
+          type?: string;
+          parameters?: { unsignedTransaction?: string };
+        };
+        const sent =
+          signed.type === SIGN_TX_TYPE
+            ? {
+                signature: await wallets.sendCoSigned(
+                  toWallet(wallet),
+                  stamped,
+                  signed.parameters?.unsignedTransaction ?? "",
+                ),
+                turnkeyStatusId: null,
+              }
+            : {
+                signature: null,
+                turnkeyStatusId: (await wallets.sendSponsored(toWallet(wallet), stamped))
+                  .sendTransactionStatusId,
+              };
         const submitted = await unit(async (tx) => {
           if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "funding");
           return tx.solanaSend.update({
             where: { id: send.id },
-            data: { state: "submitted", turnkeyStatusId: sendTransactionStatusId, submittedAt: now() },
+            data: { state: "submitted", ...sent, submittedAt: now() },
           });
         });
         return approvalView(submitted);

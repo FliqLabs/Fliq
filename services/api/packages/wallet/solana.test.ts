@@ -1,5 +1,10 @@
 import {
+  createKeyPairFromPrivateKeyBytes,
   decompileTransactionMessage,
+  getAddressFromPublicKey,
+  getBase64Encoder,
+  partiallySignTransaction,
+  getTransactionEncoder,
   generateKeyPairSigner,
   getBase58Decoder,
   verifySignature,
@@ -16,6 +21,8 @@ import {
   openUsdcAccount,
   prepareUsdcAccount,
   prepareUsdcTransfer,
+  sendCoSigned,
+  signatureState,
   usdcAccountOf,
   usdcBalance,
   type SolanaRpc,
@@ -180,5 +187,104 @@ describe("fliq's fee payer", () => {
     const signature = transaction.signatures[payer.address as Address];
     expect(signature).toBeTruthy();
     expect(await verifySignature(payer.keyPair.publicKey, signature!, transaction.messageBytes)).toBe(true);
+  });
+});
+
+describe("fliq's fee payer pays the fee", () => {
+  async function keys() {
+    const user = await generateKeyPairSigner();
+    const keyPair = await createKeyPairFromPrivateKeyBytes(crypto.getRandomValues(new Uint8Array(32)));
+    const payer = { address: await getAddressFromPublicKey(keyPair.publicKey), keyPair };
+    return { user, payer };
+  }
+
+  it("lets the user sign only the transfer and the fee payer pay the fee, opening a new account when asked", async () => {
+    const { user, payer } = await keys();
+    const to = (await generateKeyPairSigner()).address;
+    await expect(
+      prepareUsdcTransfer(fakeRpc(new Set()), { from: user.address, to, units: 1n, feePayer: payer.address }),
+    ).rejects.toMatchObject({ code: "no_usdc_account" });
+    const prepared = await prepareUsdcTransfer(fakeRpc(new Set()), {
+      from: user.address,
+      to,
+      units: 2_000_000n,
+      feePayer: payer.address,
+      openAccount: true,
+    });
+    const { message } = decode(prepared.unsignedTransaction);
+    expect(message.feePayer.address).toBe(payer.address);
+    expect(prepared.signWiths).toEqual([user.address]);
+    expect(message.instructions).toHaveLength(2);
+  });
+
+  it("adds the fee payer's signature to what the user signed and sends it, and refuses any other transaction", async () => {
+    const { user, payer } = await keys();
+    const to = (await generateKeyPairSigner()).address;
+    const rpc = fakeRpc(new Set([await usdcAccountOf(to)]));
+    const prepared = await prepareUsdcTransfer(rpc, {
+      from: user.address,
+      to,
+      units: 5n,
+      feePayer: payer.address,
+    });
+    const unsigned = getTransactionDecoder().decode(Buffer.from(prepared.unsignedTransaction, "hex"));
+    const byUser = await partiallySignTransaction([user.keyPair], unsigned);
+    const signedHex = Buffer.from(getTransactionEncoder().encode(byUser) as Uint8Array).toString("hex");
+
+    let wire = "";
+    const sending: SolanaRpc = {
+      async call(method, params) {
+        if (method !== "sendTransaction") throw new Error(method);
+        wire = params[0] as string;
+        return "sig";
+      },
+    };
+    expect(
+      await sendCoSigned(sending, payer, {
+        unsignedTransaction: prepared.unsignedTransaction,
+        signedTransaction: signedHex,
+      }),
+    ).toBe("sig");
+    const sent = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
+    for (const signer of [user.address, payer.address]) {
+      const signature = sent.signatures[signer];
+      expect(signature, signer).toBeTruthy();
+    }
+    const payerKey = payer.keyPair.publicKey;
+    expect(await verifySignature(payerKey, sent.signatures[payer.address]!, sent.messageBytes)).toBe(true);
+
+    const other = await prepareUsdcTransfer(rpc, {
+      from: user.address,
+      to,
+      units: 6n,
+      feePayer: payer.address,
+    });
+    await expect(
+      sendCoSigned(sending, payer, {
+        unsignedTransaction: other.unsignedTransaction,
+        signedTransaction: signedHex,
+      }),
+    ).rejects.toThrow(/not the one prepared/);
+  });
+
+  it("reads whether a signature landed, failed, or expired", async () => {
+    const rpc = (status: unknown, height = 10): SolanaRpc => ({
+      async call(method) {
+        if (method === "getSignatureStatuses") return { value: [status] };
+        if (method === "getBlockHeight") return height;
+        throw new Error(method);
+      },
+    });
+    expect((await signatureState(rpc({ err: null, confirmationStatus: "confirmed" }), "s", 20n)).state).toBe(
+      "confirmed",
+    );
+    expect((await signatureState(rpc({ err: { InstructionError: [0, "x"] } }), "s", 20n)).state).toBe(
+      "failed",
+    );
+    expect((await signatureState(rpc({ err: null, confirmationStatus: "processed" }), "s", 20n)).state).toBe(
+      "pending",
+    );
+    expect((await signatureState(rpc(null, 10), "s", 20n)).state).toBe("pending");
+    expect((await signatureState(rpc(null, 30), "s", 20n)).state).toBe("failed");
   });
 });
