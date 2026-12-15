@@ -1,7 +1,14 @@
 // Must stay first: Sentry instruments fastify and http only if it is initialised before they load.
 import "../../../packages/observability/instrument-api.js";
 import { createOneClickClient } from "../../../packages/chains/oneclick/index.js";
-import { createNearRpc, createRelayerClient, INTENTS_CONTRACT, intentsBalances, TokenStorage, type NearRpc } from "../../../packages/chains/near/index.js";
+import {
+  createNearRpc,
+  createRelayerClient,
+  INTENTS_CONTRACT,
+  intentsBalances,
+  TokenStorage,
+  type NearRpc,
+} from "../../../packages/chains/near/index.js";
 import { MockVault, NearVault, type VaultClient } from "../../../packages/chains/vault/index.js";
 import { createSolanaRpc, latestSolanaArrival } from "../../../packages/chains/watchers/index.js";
 import { DEFAULT_ROUTING_CONFIG, NO_SIGNALS } from "../../../packages/domain/routing.js";
@@ -62,17 +69,28 @@ const registrationAccount = process.env.NEAR_REGISTRATION_ACCOUNT_ID ?? "registr
 const registrationKey = process.env.NEAR_REGISTRATION_PRIVATE_KEY?.trim();
 const nearRpcUrl = process.env.NEAR_RPC_URL?.trim();
 // Top-ups and refunds are addressed to VAULT_ACCOUNT, so the contract the backend signs for must be that same account.
-if (registrationKey && process.env.VAULT_CONTRACT_ID && process.env.VAULT_CONTRACT_ID !== config.vaultAccount) {
+if (
+  registrationKey &&
+  process.env.VAULT_CONTRACT_ID &&
+  process.env.VAULT_CONTRACT_ID !== config.vaultAccount
+) {
   throw new Error("VAULT_CONTRACT_ID and VAULT_ACCOUNT name different vaults");
 }
-if (registrationKey && !nearRpcUrl) throw new Error("NEAR_REGISTRATION_PRIVATE_KEY is set but NEAR_RPC_URL is not");
+if (registrationKey && !nearRpcUrl)
+  throw new Error("NEAR_REGISTRATION_PRIVATE_KEY is set but NEAR_RPC_URL is not");
 const mockVault = registrationKey
   ? null
-  : new MockVault({ registrar: registrationAccount, usdc: usdcContract, now: () => BigInt(Date.now()) * 1_000_000n });
+  : new MockVault({
+      registrar: registrationAccount,
+      usdc: usdcContract,
+      now: () => BigInt(Date.now()) * 1_000_000n,
+    });
 // Public mainnet endpoints taken in turn when the main one rate limits. NEAR_RPC_FALLBACK_URLS overrides them.
 const MAINNET_FALLBACKS = ["https://free.rpc.fastnear.com", "https://rpc.mainnet.near.org"];
 const nearRpcFallbacks = process.env.NEAR_RPC_FALLBACK_URLS?.trim()
-  ? process.env.NEAR_RPC_FALLBACK_URLS.split(",").map((url) => url.trim()).filter(Boolean)
+  ? process.env.NEAR_RPC_FALLBACK_URLS.split(",")
+      .map((url) => url.trim())
+      .filter(Boolean)
   : nearRpcUrl?.includes("mainnet")
     ? MAINNET_FALLBACKS
     : [];
@@ -88,7 +106,9 @@ const vault: VaultClient =
 const storagePayerAccount = process.env.NEAR_STORAGE_PAYER_ACCOUNT_ID?.trim();
 const storagePayerKey = process.env.NEAR_STORAGE_PAYER_PRIVATE_KEY?.trim();
 if (!mockVault && !(storagePayerAccount && storagePayerKey)) {
-  throw new Error("The deployed vault needs NEAR_STORAGE_PAYER_ACCOUNT_ID and NEAR_STORAGE_PAYER_PRIVATE_KEY to register payout addresses");
+  throw new Error(
+    "The deployed vault needs NEAR_STORAGE_PAYER_ACCOUNT_ID and NEAR_STORAGE_PAYER_PRIVATE_KEY to register payout addresses",
+  );
 }
 const tokenStorage = mockVault
   ? { ensure: async (accountId: string) => mockVault.registerStorage(accountId) }
@@ -100,7 +120,10 @@ const tokenStorage = mockVault
 
 // Paycrest takes no NEAR, so a NEAR sender reaches it through 1Click. Without a 1Click URL there is no hop.
 const oneClick = process.env.ONECLICK_URL
-  ? createOneClickClient({ baseUrl: process.env.ONECLICK_URL, apiKey: process.env.ONECLICK_API_KEY || undefined })
+  ? createOneClickClient({
+      baseUrl: process.env.ONECLICK_URL,
+      apiKey: process.env.ONECLICK_API_KEY || undefined,
+    })
   : undefined;
 const hops = oneClick
   ? new OneClickHops({
@@ -109,7 +132,8 @@ const hops = oneClick
       // 1Click is mainnet only and answers a testnet refundTo with 400 "Internal server error". Dry quotes never take
       // funds, so any mainnet account prices correctly.
       pricingRefundTo: process.env.ONECLICK_PRICING_REFUND_TO ?? "intents.near",
-      pricingRecipient: process.env.ONECLICK_PRICING_RECIPIENT ?? "0x0000000000000000000000000000000000000001",
+      pricingRecipient:
+        process.env.ONECLICK_PRICING_RECIPIENT ?? "0x0000000000000000000000000000000000000001",
     })
   : undefined;
 
@@ -117,11 +141,49 @@ const ok = { result: "ok" } as const;
 const redis = process.env.REDIS_URL ? connectRedis(process.env.REDIS_URL) : undefined;
 const probes: Probe[] = [
   // The time to get back onto the event loop is the latency, so a blocked process reads as degraded.
-  { id: "api", name: "API", kind: "service", run: () => new Promise<typeof ok>((resolve) => setImmediate(() => resolve(ok))) },
-  { id: "database", name: "Database", kind: "service", run: async () => (await unit((tx) => tx.$queryRaw`SELECT 1`), ok) },
-  ...(redis ? [{ id: "redis", name: "Redis", kind: "service" as const, run: async () => ((await withReconnect(redis, () => redis.ping())) === "PONG" ? ok : { result: "down" as const }) }] : []),
-  ...(oneClick ? [{ id: "near_intents", name: "NEAR Intents", kind: "service" as const, run: async () => ((await oneClick.tokens()).length > 0 ? ok : { result: "down" as const }) }] : []),
-  ...(mockVault ? [] : [{ id: "vault", name: "Vault", kind: "service" as const, run: async () => (await vault.getBalance(registrationAccount), ok) }]),
+  {
+    id: "api",
+    name: "API",
+    kind: "service",
+    run: () => new Promise<typeof ok>((resolve) => setImmediate(() => resolve(ok))),
+  },
+  {
+    id: "database",
+    name: "Database",
+    kind: "service",
+    run: async () => (await unit((tx) => tx.$queryRaw`SELECT 1`), ok),
+  },
+  ...(redis
+    ? [
+        {
+          id: "redis",
+          name: "Redis",
+          kind: "service" as const,
+          run: async () =>
+            (await withReconnect(redis, () => redis.ping())) === "PONG" ? ok : { result: "down" as const },
+        },
+      ]
+    : []),
+  ...(oneClick
+    ? [
+        {
+          id: "near_intents",
+          name: "NEAR Intents",
+          kind: "service" as const,
+          run: async () => ((await oneClick.tokens()).length > 0 ? ok : { result: "down" as const }),
+        },
+      ]
+    : []),
+  ...(mockVault
+    ? []
+    : [
+        {
+          id: "vault",
+          name: "Vault",
+          kind: "service" as const,
+          run: async () => (await vault.getBalance(registrationAccount), ok),
+        },
+      ]),
   // Only configured providers: the sandbox provider always reports healthy, which says nothing.
   ...configured.map((adapter) => ({
     id: adapter.id,
@@ -131,7 +193,11 @@ const probes: Probe[] = [
   })),
 ];
 
-const solanaRpc = createSolanaRpc({ url: process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com", commitment: "confirmed", timeoutMs: 3_000 });
+const solanaRpc = createSolanaRpc({
+  url: process.env.SOLANA_RPC_URL || "https://api.mainnet-beta.solana.com",
+  commitment: "confirmed",
+  timeoutMs: 3_000,
+});
 const deposits = createDeposits({
   client: oneClick,
   paused: () => config.features.nearDepositsPaused,
@@ -141,12 +207,19 @@ const deposits = createDeposits({
   arrivals: { solana: ({ address, mint, since }) => latestSolanaArrival(solanaRpc, address, mint, since) },
   alert,
   // Railway names the public domain itself; PUBLIC_API_URL overrides it behind a custom domain.
-  publicBaseUrl: process.env.PUBLIC_API_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : undefined),
+  publicBaseUrl:
+    process.env.PUBLIC_API_URL ||
+    (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : undefined),
   // The MockVault stands in for the chain, so it is handed the ft_transfer_call 1Click makes to the real vault.
   ...(mockVault
     ? {
         onLanded: ({ account, units, message }: { account: string; units: bigint; message: string }) => {
-          const returned = mockVault.ftOnTransfer({ predecessor: usdcContract, senderId: "intents.near", amount: units, msg: message });
+          const returned = mockVault.ftOnTransfer({
+            predecessor: usdcContract,
+            senderId: "intents.near",
+            amount: units,
+            msg: message,
+          });
           if (returned > 0n) console.error("[deposits] vault refused a top-up", account);
         },
       }
@@ -171,25 +244,38 @@ const sends = createSends({
   log: (message) => console.warn(message),
 });
 
-const quoteDeps = { adapters, ...(hops ? { hop: hops } : {}), vault, routing: DEFAULT_ROUTING_CONFIG, signals: NO_SIGNALS, now: () => new Date() };
+const quoteDeps = {
+  adapters,
+  ...(hops ? { hop: hops } : {}),
+  vault,
+  routing: DEFAULT_ROUTING_CONFIG,
+  signals: NO_SIGNALS,
+  now: () => new Date(),
+};
 const rateBoard = createRateBoard(quoteDeps, unit);
 
 // With a relayer, claiming a name creates the user's NEAR account on chain; without one, nothing is created on chain.
 const relayerUrl = process.env.RELAYER_URL?.trim();
 const relayerToken = process.env.RELAYER_AUTH_TOKEN?.trim();
-if (relayerUrl && !relayerToken) console.warn("RELAYER_URL is set without RELAYER_AUTH_TOKEN: names are claimed without NEAR accounts.");
-const relayer = relayerUrl && relayerToken ? createRelayerClient({ url: relayerUrl, authToken: relayerToken }) : undefined;
+if (relayerUrl && !relayerToken)
+  console.warn("RELAYER_URL is set without RELAYER_AUTH_TOKEN: names are claimed without NEAR accounts.");
+const relayer =
+  relayerUrl && relayerToken ? createRelayerClient({ url: relayerUrl, authToken: relayerToken }) : undefined;
 // On Render's free plan a service sleeps after 15 minutes without requests and takes about a minute to wake, longer
 // than a name claim waits. Pinging it while the API is up keeps it awake.
 const RELAYER_KEEPALIVE_MS = 10 * 60 * 1000;
 if (relayer) {
-  const ping = () => relayer.health().catch((error: Error) => console.warn(`relayer health check failed: ${error.message}`));
+  const ping = () =>
+    relayer.health().catch((error: Error) => console.warn(`relayer health check failed: ${error.message}`));
   void ping();
   setInterval(ping, RELAYER_KEEPALIVE_MS).unref();
 }
 const provisioner = relayer
   ? new RelayerProvisioner(relayer, config.vaultAccount)
-  : new MockProvisioner(config.vaultAccount, mockVault ? (account) => mockVault.registerStorage(account) : undefined);
+  : new MockProvisioner(
+      config.vaultAccount,
+      mockVault ? (account) => mockVault.registerStorage(account) : undefined,
+    );
 
 const ops = createOps({
   ...opsConfigFromEnv(process.env),
@@ -202,14 +288,23 @@ const cashOutAdapter = adapters.find((adapter) => adapter.id === "paycrest");
 const walletService = walletConfig ? createWalletService(walletConfig) : null;
 const paycrestKey = process.env.PAYCREST_API_KEY?.trim();
 const solana = walletService
-  ? createSolanaWallets({ config, wallets: walletService, unit, ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}) })
+  ? createSolanaWallets({
+      config,
+      wallets: walletService,
+      unit,
+      ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}),
+    })
   : undefined;
 const hopKey = process.env.FLIQ_BASE_HOP_KEY?.trim();
 const baseRpcUrl = process.env.BASE_RPC_URL?.trim();
 if (hopKey && !baseRpcUrl) throw new Error("FLIQ_BASE_HOP_KEY is set but BASE_RPC_URL is not");
 const topUpBridge =
   hopKey && baseRpcUrl
-    ? createTopUpBridge({ hop: createBaseHop({ privateKey: hopKey, rpcUrl: baseRpcUrl }), iris: createIris(), log: alert })
+    ? createTopUpBridge({
+        hop: createBaseHop({ privateKey: hopKey, rpcUrl: baseRpcUrl }),
+        iris: createIris(),
+        log: alert,
+      })
     : undefined;
 const solanaTopUps = walletService
   ? createSolanaTopUps({
@@ -222,11 +317,19 @@ const agentSigners = walletService ? createAgentSigners({ config, wallets: walle
 if (solana && solanaTopUps) {
   const sweep = async () => {
     const wallets = await solana.sweep(unit);
+    if (cashOutAdapter)
+      await solanaTopUps.pollOpen(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId }));
     await solanaTopUps.expireUnpaid(unit);
     await topUpBridge?.advance(unit);
-    if (wallets.orphans > 0) alert(`[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`);
+    if (wallets.orphans > 0)
+      alert(
+        `[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`,
+      );
   };
-  setInterval(() => void sweep().catch(() => undefined), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
+  setInterval(
+    () => void sweep().catch(() => undefined),
+    Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000),
+  ).unref();
 }
 const handlers = createHandlers({
   ...(solana ? { solana } : {}),
@@ -252,12 +355,27 @@ const handlers = createHandlers({
     adapters,
     velocity: DEFAULT_VELOCITY,
     now: () => new Date(),
-    ...(hops ? { intents: { hops, vault, tokenStorage, guardBps: DEFAULT_GUARD_BPS, deadlineMarginMs: Number(process.env.ONECLICK_DEADLINE_MARGIN_MS ?? DEFAULT_DEADLINE_MARGIN_MS) } } : {}),
+    ...(hops
+      ? {
+          intents: {
+            hops,
+            vault,
+            tokenStorage,
+            guardBps: DEFAULT_GUARD_BPS,
+            deadlineMarginMs: Number(process.env.ONECLICK_DEADLINE_MARGIN_MS ?? DEFAULT_DEADLINE_MARGIN_MS),
+          },
+        }
+      : {}),
   },
 });
 
 const receiveWebhook = createWebhookHandler({ unit, adapters, dataKey: config.dataKey });
-const app = buildApp({ config, unit, handlers, logger: true, limiter: createLimiter(process.env.REDIS_URL),
+const app = buildApp({
+  config,
+  unit,
+  handlers,
+  logger: true,
+  limiter: createLimiter(process.env.REDIS_URL),
   // A top-up Paycrest just paid to the hop is burned now, not at the next sweep, so the hop holds it for seconds.
   webhooks: async (provider, webhook) => {
     const reply = await receiveWebhook(provider, webhook);
@@ -265,7 +383,9 @@ const app = buildApp({ config, unit, handlers, logger: true, limiter: createLimi
     return reply;
   },
   bankWebhook: (depositId, token, rawBody) => deposits.bankWebhook(unit, depositId, token, rawBody),
-  recordUsage: usageRecorder(unit, (message) => console.error(message)), alert });
+  recordUsage: usageRecorder(unit, (message) => console.error(message)),
+  alert,
+});
 warn = (message) => app.log.warn(message);
 let stopNotificationJobs = async () => {};
 app.addHook("onClose", async () => stopNotificationJobs());
@@ -283,15 +403,33 @@ startVaultSync(
 const reconcileMode = process.env.VAULT_RECONCILE;
 if (reconcileMode === "dry_run" || reconcileMode === "apply") {
   startVaultReconcile(
-    { unit, chainBalance: (holder) => vault.getBalance(holder), now: () => new Date(), log: alert, apply: reconcileMode === "apply" },
+    {
+      unit,
+      chainBalance: (holder) => vault.getBalance(holder),
+      now: () => new Date(),
+      log: alert,
+      apply: reconcileMode === "apply",
+    },
     Number(process.env.VAULT_RECONCILE_INTERVAL_MS ?? 300_000),
   );
 }
 const apns = apnsFromEnv(process.env);
 const apnsSender = apns ? createApnsSender(apns) : null;
-stopNotificationJobs = startNotificationJobs({ unit, vault, send: apnsSender, now: () => new Date(), log: (message) => app.log.warn(message) });
+stopNotificationJobs = startNotificationJobs({
+  unit,
+  vault,
+  send: apnsSender,
+  now: () => new Date(),
+  log: (message) => app.log.warn(message),
+});
 startPushDispatch(
-  { unit, send: apnsSender, dataKey: config.dataKey, now: () => new Date(), log: (message) => app.log.warn(message) },
+  {
+    unit,
+    send: apnsSender,
+    dataKey: config.dataKey,
+    now: () => new Date(),
+    log: (message) => app.log.warn(message),
+  },
   Number(process.env.PUSH_INTERVAL_MS ?? 3_000),
 );
 startLiveActivityDispatch(
