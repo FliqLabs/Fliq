@@ -220,9 +220,9 @@ private struct TopUpProgress: View {
         .onAppear { withAnimation(.easeInOut(duration: 1).repeatForever()) { pulse = true } }
     }
 
-    private enum State { case waiting, active, done }
+    private enum StepState { case waiting, active, done }
 
-    private func step(_ title: String, detail: String, state: State) -> some View {
+    private func step(_ title: String, detail: String, state: StepState) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
                 switch state {
