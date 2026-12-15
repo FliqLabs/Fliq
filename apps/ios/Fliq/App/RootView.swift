@@ -19,6 +19,7 @@ struct RootView: View {
     @State private var withdrawFlow: WithdrawFlow?
     @State private var bankDeposit: BankDepositFlow?
     @State private var nairaTopUp: NairaTopUpModel?
+    @State private var walletSend: WalletSendModel?
     @State private var walletSendSoon = false
     @State private var tab = RootTab.home
     @State private var sheet: HomeSheet?
@@ -306,7 +307,7 @@ struct RootView: View {
     }
 
     private func startWithdraw(to address: String? = nil) {
-        guard environment.rail == .vault else { return walletSendSoon = true }
+        guard environment.rail == .vault else { return startWalletSend(to: address ?? "") }
         withdrawFlow = makeWithdraw()
         if let address { withdrawFlow?.pick(address) }
         environment.router.push(.withdraw)
@@ -314,11 +315,24 @@ struct RootView: View {
 
     /// A saved wallet opens on the amount with its network and address already in, so Next goes to Review.
     private func startWithdraw(to wallet: SavedWallet) {
-        guard environment.rail == .vault else { return walletSendSoon = true }
+        guard environment.rail == .vault else {
+            return startWalletSend(to: wallet.chain == "solana" ? wallet.address : "")
+        }
         let flow = makeWithdraw()
         withdrawFlow = flow
         environment.router.push(.withdraw)
         Task { await flow.startFromWallet(wallet) }
+    }
+
+    /// The dollar balance sends to any Solana wallet; fliq pays the network fee.
+    private func startWalletSend(to address: String) {
+        guard let dollarAPI = environment.dollarAPI, let transfers = environment.transfers as? DollarTransfers else {
+            return walletSendSoon = true
+        }
+        let model = WalletSendModel(api: dollarAPI, transfers: transfers, address: address)
+        if model.canContinue { model.toAmount() }
+        walletSend = model
+        environment.router.push(.walletSend)
     }
 
     private func makeWithdraw() -> WithdrawFlow {
@@ -412,6 +426,16 @@ struct RootView: View {
                     }
                 }
             }
+        case .walletSend:
+            if let walletSend {
+                WalletSendView(model: walletSend) {
+                    environment.router.reset()
+                    Task {
+                        await environment.refreshVault()
+                        await environment.refreshActivity()
+                    }
+                }
+            }
         case .send:
             SendView(
                 api: environment.api,
@@ -459,7 +483,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
         }
     }
 

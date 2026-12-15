@@ -70,6 +70,29 @@ final class SolanaMoneyTests: XCTestCase {
         XCTAssertEqual(model.topUp?.accountNumber, "0000000000")
     }
 
+    func testAWalletSendTakesOnlySolanaAddressesThenDraftsApprovesAndFollowsIt() async {
+        let api = RecordingDollarAPI()
+        let model = WalletSendModel(api: api, transfers: DollarTransfers(api: api, stamp: { _ in "stamp" }))
+        model.address = "0x1234567890abcdef1234567890abcdef12345678"
+        XCTAssertNotNil(model.addressProblem)
+        XCTAssertFalse(model.canContinue)
+        model.paste("  7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU \n")
+        XCTAssertNil(model.addressProblem)
+        model.toAmount()
+        XCTAssertEqual(model.stage, .amount)
+
+        await model.loadBalance()
+        _ = model.type("12")
+        XCTAssertTrue(model.isOverBalance, "The fake balance is $10")
+        model.sendAll()
+        XCTAssertEqual(model.amount, TokenAmount(baseUnits: 10_000_000))
+        await model.send()
+        let drafted = await api.drafted
+        XCTAssertEqual(drafted, [.wallet(address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")])
+        XCTAssertEqual(model.stage, .done)
+        XCTAssertEqual(model.explorer?.absoluteString, "https://solscan.io/tx/sig-1")
+    }
+
     func testCashOutStatesReadAsPayoutStates() {
         XCTAssertEqual(MoneyCashOut(cashOutId: "coo_1", state: "paying_out", fiatReference: nil).payoutState, .payingOut)
         XCTAssertEqual(MoneyCashOut(cashOutId: "coo_1", state: "settled", fiatReference: "ref").payoutState, .settled)
@@ -112,6 +135,10 @@ private actor RecordingDollarAPI: DollarAPI {
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {
         approved.append(stamp)
         return DollarSendResult(sendId: id, state: outcome)
+    }
+
+    func sendStatus(id: String) async throws -> DollarSendStatus {
+        DollarSendStatus(sendId: id, state: "confirmed", signature: "sig-1")
     }
 
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp {

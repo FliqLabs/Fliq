@@ -65,10 +65,21 @@ struct DollarSendResult: Codable, Sendable, Equatable {
     let state: State
 }
 
-/// A fliq person by handle, or a saved bank account by its recipient id.
+/// `GET /money/sends/{id}`: prepared, submitted, confirmed or failed, with the Solana signature once sent.
+struct DollarSendStatus: Codable, Sendable, Equatable {
+    let sendId: String
+    let state: String
+    let signature: String?
+
+    var isConfirmed: Bool { state == "confirmed" }
+    var isFailed: Bool { state == "failed" }
+}
+
+/// A fliq person by handle, a saved bank account by its recipient id, or any Solana wallet address.
 enum DollarRecipient: Sendable, Hashable {
     case person(String)
     case bank(recipientId: String)
+    case wallet(address: String)
 }
 
 /// The dollar wallet. Its address is never shown as a chain address.
@@ -126,6 +137,8 @@ protocol DollarAPI: Sendable {
     func wallet() async throws -> MoneyWallet
     func draftSend(to: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult
+    /// Where an approved send is: submitted until Solana confirms it, then confirmed or failed.
+    func sendStatus(id: String) async throws -> DollarSendStatus
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp
     func topUp(id: String) async throws -> BankTopUp
     func cashOut(id: String) async throws -> MoneyCashOut
@@ -144,6 +157,10 @@ enum KycStatus: String, Codable, Sendable {
 extension DollarAPI {
     func bankTopUp(naira: Int) async throws -> BankTopUp {
         try await bankTopUp(naira: naira, identity: nil)
+    }
+
+    func sendStatus(id: String) async throws -> DollarSendStatus {
+        DollarSendStatus(sendId: id, state: "submitted", signature: nil)
     }
 }
 
