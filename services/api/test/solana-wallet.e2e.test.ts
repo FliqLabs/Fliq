@@ -215,7 +215,9 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
 
   const onrampOrders: OnrampRequest[] = [];
   let onrampRefuses = false;
+  const delivered = new Map<string, bigint>();
   const onramp = {
+    deliveredUnits: async (providerOrderId: string) => delivered.get(providerOrderId) ?? null,
     createOrder: async (request: OnrampRequest) => {
       if (onrampRefuses)
         throw new ProviderError(
@@ -943,6 +945,42 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       (await webhook(orderId, "payment_order.settled", { status: "paid" })).json().outcome,
       "a late webhook changes nothing",
     ).toBe("ignored");
+  });
+
+  it("bridges what Paycrest delivered when it is less than the order promised, even after waiting short", async () => {
+    const user = await bridgeable("short2");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 9_500_000n;
+    const tokenAccount = await usdcAccountOf(user.address);
+    const { topUp, orderId } = await paidToHop(user.access);
+    await bridge.advance(unit);
+    expect((await stored(topUp.topup_id)).bridgeError).toBe("hop_short");
+    clockOffsetMs = 16 * 60_000;
+    try {
+      await bridge.advance(unit);
+    } finally {
+      clockOffsetMs = 0;
+    }
+    expect((await stored(topUp.topup_id)).state).toBe("bridge_failed");
+
+    delivered.set(orderId, 9_500_000n);
+    expect(await solanaTopUps.matchDeliveredAmounts(unit)).toBe(1);
+    expect(await stored(topUp.topup_id)).toMatchObject({
+      state: "bridging",
+      bridgeError: null,
+      hopUnits: 9_500_000n,
+      usdUnits: 9_410_000n,
+    });
+    await bridge.advance(unit);
+    const burns = signedBurns.filter((signed) => signed.burn.tokenAccount === tokenAccount);
+    expect(burns).toHaveLength(1);
+    expect(burns[0]!.burn.amount).toBe(9_500_000n);
+    expect(await solanaTopUps.matchDeliveredAmounts(unit), "a signed burn is never changed").toBe(0);
   });
 
   it("burns once when two API processes bridge the same top-up", async () => {
