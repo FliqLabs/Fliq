@@ -216,10 +216,21 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
 
   const onrampOrders: OnrampRequest[] = [];
   let onrampRefuses = false;
+  // Most bridge tests need Paycrest to turn down the direct Solana route, so the order falls back to the hop.
+  let solanaRouteDown = true;
   const delivered = new Map<string, bigint>();
   const onramp = {
     deliveredUnits: async (providerOrderId: string) => delivered.get(providerOrderId) ?? null,
     createOrder: async (request: OnrampRequest) => {
+      if (solanaRouteDown && request.recipient.network === "solana")
+        throw new ProviderError(
+          "paycrest",
+          "createOrder",
+          "rejected",
+          "http 400",
+          400,
+          "No provider available for this order",
+        );
       if (onrampRefuses)
         throw new ProviderError(
           "paycrest",
@@ -1129,18 +1140,45 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     });
   });
 
-  it("opens no order when the Base hop is not configured", async () => {
-    const user = await bridgeable("nohop");
+  it("tops up straight into the Solana wallet, and falls back to the hop only when Paycrest has no provider", async () => {
+    const user = await bridgeable("direct");
     await savedBank(user.userId);
-    const orders = onrampOrders.length;
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    solanaRouteDown = false;
+    try {
+      const reply = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+      expect(reply.statusCode).toBe(201);
+      const topUp = reply.json();
+      expect(topUp.usd, "no bridge fee on the direct route").toBe("10.00");
+      expect(onrampOrders.at(-1)?.recipient).toEqual({ address: user.address, network: "solana" });
+      expect((await stored(topUp.topup_id)).hopUnits).toBeNull();
+      const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+      await webhook(orderId, "payment_order.settled", { status: "paid" });
+      expect((await stored(topUp.topup_id)).state, "Paycrest delivered to the wallet itself").toBe(
+        "delivered",
+      );
+
+      const withoutHop = createSolanaTopUps({ config, onramp, now });
+      const direct = await withoutHop.create(unit, user.userId, { naira: "13763.20" });
+      expect(direct.usd, "the direct route needs no Base hop").toBe("10.00");
+    } finally {
+      solanaRouteDown = true;
+    }
+
+    const fallback = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+    expect(fallback.statusCode).toBe(201);
+    expect(onrampOrders.at(-1)?.recipient).toEqual({ address: HOP, network: "base" });
+    expect(fallback.json().usd).toBe("9.91");
+
     const withoutHop = createSolanaTopUps({ config, onramp, now });
-    await expect(
-      withoutHop.create(unit, user.userId, {
-        naira: "13763.20",
-        kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", bvn: "12345678901" },
-      }),
-    ).rejects.toMatchObject({ status: 503, code: "route_unavailable" });
-    expect(onrampOrders.length).toBe(orders);
+    await expect(withoutHop.create(unit, user.userId, { naira: "13763.20" })).rejects.toMatchObject({
+      status: 422,
+      code: "provider_rejected",
+    });
   });
 
   it("finds fliq people by name, and by email only in full and without showing it", async () => {

@@ -145,7 +145,7 @@ export function createSolanaTopUps(deps: {
     },
 
     async create(unit: Unit, userId: string, input: TopUpInput) {
-      if (!onramp || !bridge) throw new ApiError(503, "route_unavailable", UNAVAILABLE);
+      if (!onramp) throw new ApiError(503, "route_unavailable", UNAVAILABLE);
       const nairaMinor = nairaOf(input.naira);
       // KYC is kept in its own transaction, so a later refusal does not make the user type it again.
       const kyc = await unit((tx) => kycFor(tx, userId, input.kyc));
@@ -162,20 +162,26 @@ export function createSolanaTopUps(deps: {
         );
 
       const id = newId("stu");
+      const request = { reference: id, nairaMinor, refundAccount, kyc };
+      // Paycrest delivers USDC on Solana itself (it bridges through Base on its side), straight into the wallet.
+      // Only when it refuses that route for lack of liquidity does the order go to fliq's Base hop and Circle.
+      let viaHop = false;
       const order = await onramp
-        .createOrder({
-          reference: id,
-          nairaMinor,
-          recipient: { address: bridge.hopAddress, network: "base" },
-          refundAccount,
-          kyc,
-        })
-        .catch((error: unknown) => {
-          throw topUpError(error);
+        .createOrder({ ...request, recipient: { address: wallet.address, network: "solana" } })
+        .catch(async (error: unknown) => {
+          if (!bridge || !noLiquidity(error)) throw topUpError(error);
+          viaHop = true;
+          return onramp
+            .createOrder({ ...request, recipient: { address: bridge.hopAddress, network: "base" } })
+            .catch((fallback: unknown) => {
+              throw topUpError(fallback);
+            });
         });
-      const fee = await bridge.feeFor(order.usdUnits).catch(() => {
-        throw new ApiError(503, "route_unavailable", UNAVAILABLE);
-      });
+      const fee = viaHop
+        ? await (bridge as TopUpBridge).feeFor(order.usdUnits).catch(() => {
+            throw new ApiError(503, "route_unavailable", UNAVAILABLE);
+          })
+        : 0n;
       const landing = centsDown(order.usdUnits - fee);
       if (landing <= 0n) throw invalidRequest("That is too little to add. Try a larger amount.");
       const row = await unit((tx) =>
@@ -187,7 +193,7 @@ export function createSolanaTopUps(deps: {
             providerOrderId: order.providerOrderId,
             nairaMinor: order.pay.nairaMinor,
             usdUnits: landing,
-            hopUnits: order.usdUnits,
+            hopUnits: viaHop ? order.usdUnits : null,
             rate: order.rate,
             bankName: order.pay.bankName,
             accountNumber: order.pay.accountNumber,
@@ -397,4 +403,13 @@ function refusal(reason: string | undefined): string {
   return said
     ? `Paycrest refused this top-up: ${said}`
     : "Paycrest refused this top-up. Try again in a few minutes.";
+}
+
+// Paycrest's words when no provider can fill the order on that route right now.
+function noLiquidity(error: unknown): boolean {
+  return (
+    error instanceof ProviderError &&
+    error.kind === "rejected" &&
+    /no provider available/i.test(error.reason ?? "")
+  );
 }
