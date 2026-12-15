@@ -29,6 +29,7 @@ import {
 export const USDC_MINT = address("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
 export const USDC_DECIMALS = 6;
 export const SOLANA_MAINNET = "solana:mainnet";
+const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 export const MEMO_PROGRAM = address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
 
 export class SolanaError extends Error {
@@ -91,29 +92,44 @@ export async function usdcBalance(rpc: SolanaRpc, owner: string): Promise<bigint
   );
 }
 
-// The recipient's USDC account must already exist: the sender's wallet holds no SOL for rent, and Turnkey only
-// sponsors rent on Enterprise, so fliq's own fee payer creates accounts with prepareUsdcAccount (docs/adr/0002).
+// fliq's fee payer pays the network fee, so the sender's wallet needs no SOL and Turnkey needs no gas sponsorship:
+// the user's passkey signs only the transfer (docs/adr/0002). Without feePayer the sender pays its own fee.
+// The recipient's USDC account must exist, unless openAccount lets the fee payer open it in the same transaction.
 export async function prepareUsdcTransfer(
   rpc: SolanaRpc,
-  input: { from: string; to: string; units: bigint; memo?: string },
+  input: { from: string; to: string; units: bigint; memo?: string; feePayer?: string; openAccount?: boolean },
 ): Promise<UnsignedSolanaTransaction> {
   if (input.units <= 0n) throw new SolanaError("The amount must be above zero", "invalid_amount");
   const from = toAddress(input.from);
-  const destination = await usdcAccountOf(input.to);
-  if (!(await accountExists(rpc, destination)))
-    throw new SolanaError("The recipient has no USDC account yet", "no_usdc_account");
-  const instructions: Instruction[] = [
+  const to = toAddress(input.to);
+  const payer = input.feePayer ? toAddress(input.feePayer) : from;
+  const destination = await usdcAccountOf(to);
+  const instructions: Instruction[] = [];
+  if (!(await accountExists(rpc, destination))) {
+    if (!input.openAccount || payer === from)
+      throw new SolanaError("The recipient has no USDC account yet", "no_usdc_account");
+    instructions.push(
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer: createNoopSigner(payer),
+        ata: destination,
+        owner: to,
+        mint: USDC_MINT,
+      }),
+    );
+  }
+  instructions.push(
     getTransferCheckedInstruction({
       source: await usdcAccountOf(from),
       mint: USDC_MINT,
       destination,
-      authority: from,
+      // A signer, not a bare address: with fliq paying the fee the sender is no longer the fee payer.
+      authority: createNoopSigner(from),
       amount: input.units,
       decimals: USDC_DECIMALS,
     }),
-  ];
+  );
   if (input.memo) instructions.push(memoInstruction(input.memo));
-  return compile(rpc, from, instructions);
+  return compile(rpc, payer, instructions, from);
 }
 
 export async function prepareUsdcAccount(
@@ -185,6 +201,7 @@ async function compile(
   rpc: SolanaRpc,
   feePayer: Address,
   instructions: Instruction[],
+  signer: Address = feePayer,
 ): Promise<UnsignedSolanaTransaction> {
   const { value } = (await rpc.call("getLatestBlockhash", [{ commitment: "confirmed" }])) as {
     value: { blockhash: string; lastValidBlockHeight: number };
@@ -202,11 +219,84 @@ async function compile(
   const bytes = getTransactionEncoder().encode(compileTransaction(message));
   return {
     unsignedTransaction: Buffer.from(bytes as Uint8Array).toString("hex"),
-    signWiths: [feePayer],
+    signWiths: [signer],
     caip2: SOLANA_MAINNET,
     recentBlockhash: value.blockhash,
     lastValidBlockHeight: lifetime.lastValidBlockHeight,
   };
+}
+
+// The user's wallet signed (through Turnkey) the exact transaction fliq prepared; fliq's fee payer adds its signature
+// and sends it. Any change to the message is refused, so the fee payer never signs anything fliq did not build.
+export async function sendCoSigned(
+  rpc: SolanaRpc,
+  payer: FeePayer,
+  input: { unsignedTransaction: string; signedTransaction: string },
+): Promise<string> {
+  const decoder = getTransactionDecoder();
+  const unsigned = decoder.decode(Buffer.from(input.unsignedTransaction, "hex"));
+  const fromUser = decoder.decode(wireBytes(input.signedTransaction));
+  if (
+    Buffer.compare(
+      Buffer.from(unsigned.messageBytes as unknown as Uint8Array),
+      Buffer.from(fromUser.messageBytes as unknown as Uint8Array),
+    ) !== 0
+  )
+    throw new SolanaError("The signed transaction is not the one prepared", "rpc");
+  const signed = await signTransaction([payer.keyPair], fromUser);
+  const signature = await rpc.call("sendTransaction", [
+    getBase64EncodedWireTransaction(signed),
+    { encoding: "base64", preflightCommitment: "confirmed" },
+  ]);
+  if (typeof signature !== "string") throw new SolanaError("Solana returned no signature", "rpc");
+  return signature;
+}
+
+export type LandedState = "confirmed" | "failed" | "pending";
+
+// Confirmed once Solana confirms it; failed if it errored, or if it never landed before its blockhash expired.
+export async function signatureState(
+  rpc: SolanaRpc,
+  signature: string,
+  lastValidBlockHeight: bigint,
+): Promise<{ state: LandedState; error: string | null }> {
+  const result = (await rpc.call("getSignatureStatuses", [
+    [signature],
+    { searchTransactionHistory: true },
+  ])) as {
+    value?: ({ err: unknown; confirmationStatus?: string } | null)[];
+  };
+  const status = result.value?.[0] ?? null;
+  if (status?.err) return { state: "failed", error: JSON.stringify(status.err).slice(0, 200) };
+  if (status && ["confirmed", "finalized"].includes(status.confirmationStatus ?? ""))
+    return { state: "confirmed", error: null };
+  if (status) return { state: "pending", error: null };
+  const height = (await rpc.call("getBlockHeight", [{ commitment: "confirmed" }])) as number;
+  if (BigInt(height) > lastValidBlockHeight) return { state: "failed", error: "expired before it landed" };
+  return { state: "pending", error: null };
+}
+
+// A token account's address pasted as a wallet: USDC sent to an account it owns would be lost.
+export async function isTokenAccount(rpc: SolanaRpc, value: string): Promise<boolean> {
+  const result = (await rpc.call("getAccountInfo", [
+    toAddress(value),
+    { encoding: "base64", commitment: "confirmed" },
+  ])) as { value: { owner?: string } | null };
+  const owner = result.value?.owner;
+  return owner === TOKEN_PROGRAM_ADDRESS || owner === TOKEN_2022_PROGRAM;
+}
+
+export function isSolanaAddress(value: string): boolean {
+  try {
+    address(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function wireBytes(value: string): Uint8Array {
+  return /^[0-9a-f]+$/i.test(value) ? Buffer.from(value, "hex") : Buffer.from(value, "base64");
 }
 
 async function accountExists(rpc: SolanaRpc, account: Address): Promise<boolean> {
