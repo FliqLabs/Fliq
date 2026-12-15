@@ -3,7 +3,7 @@ import { decrypt, encrypt } from "../../../packages/db/src/crypto.js";
 import { newId } from "../../../packages/db/src/ids.js";
 import { ProviderError } from "../../../packages/providers/errors.js";
 import type { OnrampKyc, PaycrestOnramp } from "../../../packages/providers/paycrest/onramp.js";
-import type { OrderStatus } from "../../../packages/providers/types.js";
+import type { OrderSnapshot, OrderStatus } from "../../../packages/providers/types.js";
 import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
 import { findInstitution } from "../../../packages/providers/institutions/translate.js";
 import type { Config } from "./config.js";
@@ -28,6 +28,7 @@ const ELEVEN_DIGITS = /^[0-9]{11}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ORDER = ["created", "paid_in", "bridging", "delivered"];
 const FINAL = ["delivered", "refunded", "expired", "failed", "bridge_failed"];
+const POLL_WINDOW_MS = 6 * 60 * 60_000;
 const UNAVAILABLE = "Adding money from a bank is not available right now.";
 
 export function createSolanaTopUps(deps: {
@@ -170,6 +171,39 @@ export function createSolanaTopUps(deps: {
     },
 
     // A top-up still open after its pay-by time with no naira seen expires; nothing was paid in.
+    // Paycrest's webhook is not the only way to hear about a top-up: one that never arrives would leave the dollars
+    // on the hop. Every sweep asks Paycrest about top-ups still open from the last six hours.
+    async pollOpen(
+      unit: Unit,
+      readOrder: (providerOrderId: string) => Promise<OrderSnapshot | null>,
+    ): Promise<number> {
+      const open = await unit((tx) =>
+        tx.solanaTopUp.findMany({
+          where: {
+            provider: "paycrest",
+            state: { in: ["created", "paid_in"] },
+            createdAt: { gt: new Date(now().getTime() - POLL_WINDOW_MS) },
+          },
+          select: { providerOrderId: true },
+        }),
+      );
+      let advanced = 0;
+      for (const row of open) {
+        const order = await readOrder(row.providerOrderId).catch(() => null);
+        if (!order) continue;
+        const outcome = await unit((tx) =>
+          applyTopUpStatus(tx, {
+            provider: "paycrest",
+            eventId: `poll:${order.providerOrderId}:${order.status}`,
+            providerOrderId: order.providerOrderId,
+            order,
+          }),
+        );
+        if (outcome === "advanced") advanced++;
+      }
+      return advanced;
+    },
+
     async expireUnpaid(unit: Unit): Promise<number> {
       const { count } = await unit((tx) =>
         tx.solanaTopUp.updateMany({

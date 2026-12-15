@@ -913,6 +913,38 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(await stored(topUp.topup_id)).toMatchObject({ state: "delivered", mintSignature: "5lateSig" });
   });
 
+  it("finds a paid top-up by asking Paycrest when its webhook never arrives, then bridges it", async () => {
+    const user = await bridgeable("poll");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    hopState.usdc = 1_000n * DOLLAR;
+    const topUp = (await call(user.access, "POST", "/topups/bank", { naira: "13763.20" })).json();
+    const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+    const asked: string[] = [];
+    let paycrestSays: "awaiting_deposit" | "paid" = "awaiting_deposit";
+    const readOrder = async (providerOrderId: string) => {
+      asked.push(providerOrderId);
+      return providerOrderId === orderId ? { providerOrderId, status: paycrestSays } : null;
+    };
+
+    expect(await solanaTopUps.pollOpen(unit, readOrder as never)).toBe(0);
+    expect((await stored(topUp.topup_id)).state).toBe("created");
+    expect(asked).toContain(orderId);
+
+    paycrestSays = "paid";
+    expect(await solanaTopUps.pollOpen(unit, readOrder as never)).toBeGreaterThanOrEqual(1);
+    expect((await stored(topUp.topup_id)).state).toBe("bridging");
+    expect(await solanaTopUps.pollOpen(unit, readOrder as never), "asking again changes nothing").toBe(0);
+    expect(
+      (await webhook(orderId, "payment_order.settled", { status: "paid" })).json().outcome,
+      "a late webhook changes nothing",
+    ).toBe("ignored");
+  });
+
   it("burns once when two API processes bridge the same top-up", async () => {
     const user = await bridgeable("twoproc");
     await savedBank(user.userId);
