@@ -10,7 +10,7 @@ final class NairaTopUpModel {
         case amount, identity, paying, finished
     }
 
-    static let maxNaira = 50_000
+    static let maxNaira = 5_000_000
     static let pollInterval: Duration = .seconds(5)
 
     private(set) var stage: Stage = .amount
@@ -20,22 +20,42 @@ final class NairaTopUpModel {
     private(set) var problem: String?
     private(set) var isWorking = false
 
-    private let api: any DollarAPI
+    static let quickAmounts = [10_000, 50_000, 200_000, 1_000_000]
 
-    init(api: any DollarAPI) {
+    private let api: any DollarAPI
+    /// Naira for one dollar at the live rate, for the estimate shown while typing. The order sets the exact amount.
+    let rate: Double?
+    /// The identity details are not saved yet, so they are asked for before the bank details.
+    private(set) var needsIdentity: Bool
+
+    init(api: any DollarAPI, rate: Double? = nil, needsIdentity: Bool = false) {
         self.api = api
+        self.rate = rate
+        self.needsIdentity = needsIdentity
     }
 
     var naira: Int? { Int(text).flatMap { (1...Self.maxNaira).contains($0) ? $0 : nil } }
 
-    var amountNote: String? {
-        guard let typed = Int(text), typed > Self.maxNaira else { return nil }
-        return "The most you can add at once is ₦50,000."
+    var isOverLimit: Bool { (Int(text) ?? 0) > Self.maxNaira }
+
+    /// Roughly what lands, at the live rate. Nil until there is an amount and a rate.
+    var dollarsEstimate: Decimal? {
+        guard let typed = Int(text), typed > 0, let rate, rate > 0 else { return nil }
+        return Decimal(typed) / Decimal(rate)
+    }
+
+    func pick(_ amount: Int) {
+        text = String(amount)
+        problem = nil
+    }
+
+    func identitySaved() {
+        needsIdentity = false
     }
 
     func type(_ typed: String) -> String {
         let digits = String(typed.filter(\.isNumber).drop { $0 == "0" })
-        if digits.count <= 6 { text = digits }
+        if digits.count <= 8 { text = digits }
         problem = nil
         return text
     }
@@ -65,6 +85,7 @@ final class NairaTopUpModel {
             stage = .paying
         } catch APIError.server(_, let detail) where detail.code == "kyc_required" {
             problem = nil
+            needsIdentity = true
             stage = .identity
         } catch APIError.server(_, let detail) {
             problem = detail.message

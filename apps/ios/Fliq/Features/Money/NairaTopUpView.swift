@@ -3,6 +3,10 @@ import SwiftUI
 struct NairaTopUpView: View {
     @State var model: NairaTopUpModel
     let onDone: () -> Void
+    @Environment(AppEnvironment.self) private var environment
+    @State private var verifying = false
+
+    private var dollarAPI: any DollarAPI { environment.dollarAPI ?? FixtureDollarAPI() }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -15,59 +19,99 @@ struct NairaTopUpView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
-        .fliqScreen("Add money")
+        .fliqScreen()
         .task(id: model.stage) { await model.watch() }
     }
 
     private var amount: some View {
-        VStack(spacing: 16) {
-            Text("How much naira are you adding?")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.top, 24)
-            HeroAmount(symbol: "₦", value: model.text.isEmpty ? "0" : Money.grouped(Int(model.text) ?? 0))
-            Text("Pay from any Nigerian bank. Up to ₦50,000 at a time.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textMuted)
-            if let note = model.problem ?? model.amountNote {
-                Text(note).font(.system(size: 14)).foregroundStyle(Theme.warning).multilineTextAlignment(.center)
+        VStack(alignment: .leading, spacing: 14) {
+            AddNairaHeader()
+                .padding(.top, 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("You send").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                Text("₦" + (model.text.isEmpty ? "0" : Money.grouped(Int(model.text) ?? 0)))
+                    .font(.system(size: 46, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundStyle(model.text.isEmpty ? Theme.textTertiary : model.isOverLimit ? Theme.warning : Theme.textPrimary)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .animation(.snappy(duration: 0.2), value: model.text)
             }
-            Spacer()
+            HStack(spacing: 8) {
+                ForEach(NairaTopUpModel.quickAmounts, id: \.self) { value in
+                    Button(value >= 1_000_000 ? "₦\(value / 1_000_000)m" : "₦\(value / 1_000)k") { model.pick(value) }
+                        .font(.system(size: 14, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .background(Int(model.text) == value ? Color.white.opacity(0.18) : Theme.surface, in: Capsule())
+                        .buttonStyle(.pressable(scale: 0.96))
+                        .accessibilityLabel(Money.local(value, .ngn))
+                }
+            }
+            DetailCard {
+                DetailRow("You get", youGet)
+                DetailRow(label: "One top-up") {
+                    Text(model.isOverLimit ? "Over ₦5,000,000" : "Up to ₦5,000,000")
+                        .foregroundStyle(model.isOverLimit ? Theme.warning : Theme.textPrimary)
+                }
+                DetailRow("Identity", model.needsIdentity ? "Asked once, next" : "Verified", isLast: true)
+            }
+            if let note = model.problem {
+                HStack(alignment: .top, spacing: 10) {
+                    Icon("exclamationmark.circle", size: 16).foregroundStyle(Theme.warning)
+                    Text(note).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
+            }
+            Spacer(minLength: 0)
             AmountKeypad(text: model.text) { model.type($0) }
-            Button("Show bank details") { Task { await model.start() } }
-                .buttonStyle(PrimaryButtonStyle(filled: true))
-                .disabled(model.naira == nil || model.isWorking)
+            Button { next() } label: {
+                HStack(spacing: 10) {
+                    if model.isWorking { ProgressView().tint(.black) }
+                    Text(buttonTitle)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle(filled: true))
+            .disabled(model.naira == nil)
+            .allowsHitTesting(!model.isWorking)
+            .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
+        }
+        .sheet(isPresented: $verifying) {
+            VerifyIdentitySheet(api: dollarAPI) {
+                environment.kycSaved()
+                model.identitySaved()
+            }
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+            .presentationBackground(Color(hex: 0x161616))
+            .onDisappear { if !model.needsIdentity { Task { await model.start() } } }
         }
     }
 
+    private var youGet: String {
+        if model.text.isEmpty || model.isOverLimit { return "$0.00" }
+        guard let dollars = model.dollarsEstimate else { return "Checking the rate" }
+        return "About " + dollars.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")))
+    }
+
+    private var buttonTitle: String {
+        if model.isWorking { return "Getting bank details" }
+        if model.isOverLimit { return "₦5,000,000 at most per top-up" }
+        guard let naira = model.naira else { return "Enter an amount" }
+        return model.needsIdentity ? "Verify, then add \(Money.local(naira, .ngn))" : "Get bank details"
+    }
+
+    private func next() {
+        if model.needsIdentity { verifying = true } else { Task { await model.start() } }
+    }
+
     private func paying(_ topUp: BankTopUp) -> some View {
-        let received = topUp.state == .paidIn
-        return VStack(alignment: .leading, spacing: 16) {
-            Text(received ? "Payment received" : "Send exactly \(Money.local(Int(Double(topUp.naira) ?? 0), .ngn)) to this account")
-                .font(.system(size: 17, weight: .semibold))
-                .padding(.top, 24)
-            DetailCard {
-                DetailRow("Bank", topUp.bankName)
-                DetailRow("Account number", topUp.accountNumber)
-                DetailRow("Account name", topUp.accountName)
-                DetailRow("You get", DollarWords.dollars(topUp.usd))
-                DetailRow("Pay by", topUp.payBy.formatted(date: .omitted, time: .shortened), isLast: true)
-            }
-            if !received {
-                HStack(spacing: 10) {
-                    Button("Copy account number") { UIPasteboard.general.string = topUp.accountNumber }
-                        .buttonStyle(PrimaryButtonStyle())
-                    Button("Copy amount") { UIPasteboard.general.string = String(Int(Double(topUp.naira) ?? 0)) }
-                        .buttonStyle(PrimaryButtonStyle())
-                }
-            }
-            Text(received ? "Your dollars are on the way. You can leave this screen." : "Transfer from your bank app. We add it as soon as it lands.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textMuted)
-            Spacer()
-            Button(received ? "Done" : "I've sent it", action: onDone)
-                .buttonStyle(PrimaryButtonStyle(filled: true))
-        }
+        TopUpPayingView(topUp: topUp, onDone: onDone)
     }
 
     private func finished(_ topUp: BankTopUp) -> some View {
@@ -113,5 +157,40 @@ private struct IdentityForm: View {
                     .buttonStyle(PrimaryButtonStyle())
             }
         }
+    }
+}
+
+/// What this screen is for, in one look: naira from any Nigerian bank, landing as dollars.
+private struct AddNairaHeader: View {
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Add naira").font(.system(size: 26, weight: .bold))
+                Text("Pay from any Nigerian bank. It lands as dollars in your balance.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            ZStack(alignment: .bottomTrailing) {
+                NigeriaFlag(size: 46)
+                Icon("dollarsign", size: 16)
+                    .foregroundStyle(.black)
+                    .frame(width: 26, height: 26)
+                    .background(Theme.confirmed, in: Circle())
+                    .offset(x: 6, y: 6)
+            }
+            .padding(.trailing, 6)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.surface)
+                .overlay(
+                    RadialGradient(colors: [Theme.confirmed.opacity(0.35), .clear], center: .topTrailing, startRadius: 0, endRadius: 220)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                )
+        }
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
     }
 }

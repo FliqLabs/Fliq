@@ -338,7 +338,9 @@ struct RootView: View {
 
     private func startBankDeposit() {
         if environment.rail == .dollar, let dollarAPI = environment.dollarAPI {
-            nairaTopUp = NairaTopUpModel(api: dollarAPI)
+            nairaTopUp = NairaTopUpModel(
+                api: dollarAPI, rate: environment.home.rate(for: .ngn)?.rate, needsIdentity: environment.kyc == .required
+            )
             return environment.router.push(.nairaTopUp)
         }
         let deposits = environment.deposits

@@ -64,7 +64,7 @@ final class SolanaMoneyTests: XCTestCase {
         await model.start()
         XCTAssertEqual(model.stage, .identity)
 
-        model.identity = TopUpIdentity(fullName: "Ada Obi", birthDate: Date(timeIntervalSince1970: 0), document: .nin, number: "00000000000")
+        model.identity = TopUpIdentity(firstName: "Ada", lastName: "Obi", birthDate: Date(timeIntervalSince1970: 0), document: .nin, number: "00000000000")
         await model.confirmIdentity()
         XCTAssertEqual(model.stage, .paying)
         XCTAssertEqual(model.topUp?.accountNumber, "0000000000")
@@ -76,12 +76,12 @@ final class SolanaMoneyTests: XCTestCase {
         XCTAssertEqual(MoneyCashOut(cashOutId: "coo_1", state: "authorized", fiatReference: nil).payoutState, .created)
     }
 
-    func testTopUpsStopAtFiftyThousandNaira() {
+    func testTopUpsStopAtFiveMillionNaira() {
         let model = NairaTopUpModel(api: RecordingDollarAPI())
-        _ = model.type("60000")
+        _ = model.type("5000001")
         XCTAssertNil(model.naira)
-        XCTAssertNotNil(model.amountNote)
-        XCTAssertFalse(TopUpIdentity(fullName: "Ada", birthDate: .now, document: .bvn, number: "00000000000").isComplete)
+        XCTAssertTrue(model.isOverLimit)
+        XCTAssertFalse(TopUpIdentity(firstName: "Ada", lastName: "", birthDate: .now, document: .bvn, number: "00000000000").isComplete)
     }
 }
 

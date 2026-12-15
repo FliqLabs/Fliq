@@ -61,7 +61,7 @@ struct HomeCards: View {
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {
-                case .move: MoveDollarsSheet(balance: environment.vault.balance).presentationDetents([.medium])
+                case .move: MoveDollarsSheet(balance: environment.vault.balance).fittedSheet()
                 case .verify:
                     if let api = environment.dollarAPI {
                         VerifyIdentitySheet(api: api, onSaved: environment.kycSaved).presentationDetents([.large])
