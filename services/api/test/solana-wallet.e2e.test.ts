@@ -656,9 +656,9 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     const user = await holder("toaddr", 50n);
     const ready = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
     const fresh = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
-    const tokenAccount = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr";
+    const splHolding = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr";
     accounts.add(ready);
-    tokenAccounts.add(tokenAccount);
+    tokenAccounts.add(splHolding);
     const draft = (to: string, usd: string) =>
       call(user.access, "POST", "/sends/dollars", { to: { address: to }, usd });
 
@@ -666,7 +666,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(bad.statusCode).toBe(400);
     expect(bad.json().error.message).toMatch(/not a Solana wallet address/);
     expect((await draft(user.address, "2")).json().error.message).toMatch(/your own wallet/);
-    expect((await draft(tokenAccount, "2")).json().error.message).toMatch(/token account/);
+    expect((await draft(splHolding, "2")).json().error.message).toMatch(/token account/);
     expect(
       (await draft(fresh, "2")).json().error.message,
       "Without a fee payer no account can be opened",
