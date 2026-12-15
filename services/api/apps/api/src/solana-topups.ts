@@ -71,15 +71,26 @@ export function createSolanaTopUps(deps: {
     };
   }
 
-  // Paycrest refunds failed naira to a bank account in the payer's own name; the user's own saved account first.
+  // Paycrest refunds failed naira to a bank account in the payer's own name. Only an account the user marked as
+  // theirs is used: someone they once paid must never be where their money is sent back.
   async function refundAccountFor(tx: Db, userId: string, recipientId: string | undefined) {
     const row = await tx.recipient.findFirst({
-      where: { userId, savedAt: { not: null }, deletedAt: null, ...(recipientId ? { id: recipientId } : {}) },
-      orderBy: [{ own: "desc" }, { isDefault: "desc" }, { savedAt: "desc" }],
+      where: {
+        userId,
+        own: true,
+        savedAt: { not: null },
+        deletedAt: null,
+        ...(recipientId ? { id: recipientId } : {}),
+      },
+      orderBy: [{ isDefault: "desc" }, { savedAt: "desc" }],
     });
     if (!row) {
-      if (recipientId) throw notFound("No such saved recipient.");
-      throw new ApiError(422, "refund_account_required", "Save your own bank account first, for refunds.");
+      if (recipientId) throw notFound("No saved account of yours with that id.");
+      throw new ApiError(
+        422,
+        "refund_account_required",
+        "Add your own bank account and mark it as yours first. A top-up that fails is sent back there.",
+      );
     }
     // Saved banks keep fliq's code (the NIP code, such as 058); Paycrest wants its own (GTBINGLA).
     const institutionCode = findInstitution(row.institutionCode)?.providers.paycrest;

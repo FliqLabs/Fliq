@@ -55,7 +55,14 @@ struct NairaTopUpView: View {
                     Text(model.isOverLimit ? "Over ₦5,000,000" : "Up to ₦5,000,000")
                         .foregroundStyle(model.isOverLimit ? Theme.warning : Theme.textPrimary)
                 }
-                DetailRow("Identity", model.needsIdentity ? "Asked once, next" : "Verified", isLast: true)
+                DetailRow("Identity", model.needsIdentity ? "Asked once, next" : "Verified")
+                DetailRow(label: "Refunds to", isLast: true) {
+                    if let own = environment.accounts.own {
+                        Text("\(own.institution) •••\(own.number.suffix(4))")
+                    } else {
+                        Text("Mark your own bank first").foregroundStyle(Theme.warning)
+                    }
+                }
             }
             if let note = model.problem {
                 HStack(alignment: .top, spacing: 10) {
@@ -77,13 +84,13 @@ struct NairaTopUpView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(model.naira == nil)
+            .disabled(model.naira == nil || environment.accounts.own == nil)
             .allowsHitTesting(!model.isWorking)
             .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
         }
         .sheet(isPresented: $verifying) {
-            VerifyIdentitySheet(api: dollarAPI) {
-                environment.kycSaved()
+            VerifyIdentitySheet(api: dollarAPI) { name in
+                environment.kycSaved(name: name)
                 model.identitySaved()
             }
             .presentationDragIndicator(.visible)
@@ -103,6 +110,7 @@ struct NairaTopUpView: View {
         if model.isWorking { return "Getting bank details" }
         if model.isOverLimit { return "₦5,000,000 at most per top-up" }
         guard let naira = model.naira else { return "Enter an amount" }
+        if environment.accounts.own == nil { return "Mark one of your banks as yours" }
         return model.needsIdentity ? "Verify, then add \(Money.local(naira, .ngn))" : "Get bank details"
     }
 
@@ -111,14 +119,17 @@ struct NairaTopUpView: View {
     }
 
     private func paying(_ topUp: BankTopUp) -> some View {
-        TopUpPayingView(topUp: topUp, requested: model.naira, onDone: onDone)
+        TopUpPayingView(topUp: topUp, requested: model.naira, payerName: environment.verifiedName, onDone: onDone)
     }
 
     private func finished(_ topUp: BankTopUp) -> some View {
         let delivered = topUp.state == .delivered
         let (title, detail): (String, String) = switch topUp.state {
         case .delivered: ("\(DollarWords.dollars(topUp.usd)) added", "It is in your balance now.")
-        case .refunded: ("Money sent back", "We returned your naira to your bank account.")
+        case .refunded: (
+            "Your naira was sent back",
+            "It went back to the account you paid from. Top-ups are only accepted from a bank account in your own name, for the exact amount shown. Try again from one of yours."
+        )
         case .expired: ("This account expired", "Nothing was paid in. Start again when you are ready.")
         default: ("This top-up didn't go through", "If you paid, it will be sent back to your bank account.")
         }

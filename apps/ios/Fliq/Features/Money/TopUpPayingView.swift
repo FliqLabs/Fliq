@@ -5,6 +5,8 @@ struct TopUpPayingView: View {
     let topUp: BankTopUp
     /// The naira the person chose. Paycrest adds its fee, so the amount to send is a little higher.
     var requested: Int?
+    /// The verified name. Paycrest returns money paid from an account in any other name.
+    var payerName: String?
     let onDone: () -> Void
     @State private var copied: String?
     /// After "I've sent it" the screen stays and watches, the way a transfer feels in a bank app.
@@ -18,12 +20,9 @@ struct TopUpPayingView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
+                if !received { payFromCard }
                 accountCard
                 TopUpProgress(received: received, sent: sent)
-                Label("Pay from an account in your own name, or the bank sends it back.", systemImage: "person.crop.circle.badge.checkmark")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.horizontal, 4)
             }
             .padding(.top, 12)
         }
@@ -78,6 +77,32 @@ struct TopUpPayingView: View {
                 if !received { Countdown(until: topUp.payBy) }
             }
         }
+    }
+
+    /// Said before the account number, so nobody pays from someone else's account and waits for a refund.
+    private var payFromCard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Icon("person.crop.circle.badge.checkmark", size: 24)
+                .foregroundStyle(Theme.warning)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pay from an account in your name")
+                    .font(.system(size: 15, weight: .semibold))
+                if let payerName, !payerName.isEmpty {
+                    Text(payerName.uppercased())
+                        .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.textPrimary)
+                }
+                Text("Any of your banks works. Money from an account in another name goes back to it, and nothing is added.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Theme.warning.opacity(0.25)))
     }
 
     private var accountCard: some View {
@@ -195,9 +220,9 @@ private struct TopUpProgress: View {
         .onAppear { withAnimation(.easeInOut(duration: 1).repeatForever()) { pulse = true } }
     }
 
-    private enum State { case waiting, active, done }
+    private enum StepState { case waiting, active, done }
 
-    private func step(_ title: String, detail: String, state: State) -> some View {
+    private func step(_ title: String, detail: String, state: StepState) -> some View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
                 switch state {
