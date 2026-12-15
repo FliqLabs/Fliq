@@ -69,7 +69,7 @@ private struct LevelRing: View {
 /// Level 1 in two short steps: who you are, then a look over it before it is saved. Ends on the levels.
 struct VerifyIdentitySheet: View {
     let api: any DollarAPI
-    let onSaved: () -> Void
+    let onSaved: (String) -> Void
     @State private var identity = TopUpIdentity.blank
     @State private var stage = Stage.about
     @State private var problem: String?
@@ -219,7 +219,7 @@ struct VerifyIdentitySheet: View {
         defer { isSaving = false }
         do {
             try await api.saveKyc(identity)
-            onSaved()
+            onSaved(identity.fullName)
             stage = .done
         } catch APIError.server(_, let detail) {
             problem = detail.message

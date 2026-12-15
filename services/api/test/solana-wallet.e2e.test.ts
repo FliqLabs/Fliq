@@ -138,7 +138,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   const ownerRelays: StampedRequest[] = [];
   const created: string[] = [];
   const opened: string[] = [];
-  const accounts = new Set<string>();
+  // Paycrest's deposit address has its USDC account already, unless a test removes it.
+  const accounts = new Set<string>([PAYCREST_ADDRESS]);
   let feePayer: string | null = null;
   let openFails = false;
   let relayFails = false;
@@ -408,7 +409,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       headers: { authorization: `Bearer ${access}` },
     });
 
-  async function savedBank(userId: string) {
+  async function savedBank(userId: string, own = true) {
     const id = `rcp_${randomBytes(4).toString("hex")}`;
     await unit((tx) =>
       tx.recipient.create({
@@ -420,6 +421,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
           nameCipher: encrypt("Tobi A.", config.dataKey),
           lookupHash: keyedHash(`058:0123456789:${id}`, config.hashKey),
           savedAt: START,
+          own,
         },
       }),
     );
@@ -564,6 +566,30 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect((await call(user.access, "GET", `/money/sends/${draft.send_id}`)).json().state).toBe("failed");
     const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
     expect(hold?.released).toBe(true);
+  });
+
+  it("opens the USDC account of Paycrest's new deposit address before the cash-out transfer", async () => {
+    const user = await holder("cashacct", 60n);
+    const recipientId = await savedBank(user.userId);
+    accounts.delete(PAYCREST_ADDRESS);
+    const openUsdcAccount = wallets.openUsdcAccount;
+    const openedFor: string[] = [];
+    wallets.openUsdcAccount = async (wallet) => {
+      openedFor.push(wallet.address);
+      accounts.add(wallet.address);
+      return "open-deposit";
+    };
+    try {
+      const draft = await call(user.access, "POST", "/sends/dollars", {
+        to: { recipient_id: recipientId },
+        usd: "50",
+      });
+      expect(draft.statusCode).toBe(201);
+      expect(openedFor).toEqual([PAYCREST_ADDRESS]);
+    } finally {
+      wallets.openUsdcAccount = openUsdcAccount;
+      accounts.add(PAYCREST_ADDRESS);
+    }
   });
 
   it("cashes out to a saved bank through Paycrest and settles on validated", async () => {
@@ -1003,6 +1029,26 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     await solanaTopUps.pollOpen(unit, readOrder as never);
     expect((await stored(topUp.topup_id)).state).toBe("refunded");
     expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("refunded");
+  });
+
+  it("sends top-up refunds only to an account the user marked as theirs", async () => {
+    const user = await bridgeable("ownonly");
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    const someoneElse = await savedBank(user.userId, false);
+    const refused = await call(user.access, "POST", "/topups/bank", { naira: "13763.20" });
+    expect(refused.json().error.code).toBe("refund_account_required");
+    const named = await call(user.access, "POST", "/topups/bank", {
+      naira: "13763.20",
+      refund_recipient_id: someoneElse,
+    });
+    expect(named.statusCode, "naming someone else's account does not work either").toBe(404);
+
+    await savedBank(user.userId, true);
+    expect((await call(user.access, "POST", "/topups/bank", { naira: "13763.20" })).statusCode).toBe(201);
   });
 
   it("burns once when two API processes bridge the same top-up", async () => {

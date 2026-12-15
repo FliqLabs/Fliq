@@ -276,9 +276,17 @@ final class AppEnvironment {
         kyc = status
     }
 
-    func kycSaved() {
+    func kycSaved(name: String) {
         kyc = .done
+        try? Self.verifiedNames.save(name, for: Self.verifiedNameKey)
     }
+
+    /// The name the person verified with, kept on this iPhone so the pay screen can say whose account to pay from.
+    /// Nil when they verified on another device.
+    var verifiedName: String? { Self.verifiedNames.load(String.self, for: Self.verifiedNameKey) }
+
+    private static let verifiedNames = Keychain(service: "cash.fliq.verified-name")
+    private static let verifiedNameKey = "name"
 
     /// Once the account has its dollar wallet, its money is read from there.
     func movedToDollarWallet() async {
