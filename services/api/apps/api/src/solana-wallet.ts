@@ -630,6 +630,8 @@ function asApiError(error: unknown): unknown {
     );
   }
   if (error instanceof TurnkeyError) {
+    // Turnkey says why (a policy, gas sponsorship, a stamp from another passkey). Without it a refusal cannot be fixed.
+    console.warn(`turnkey refused: http ${error.status ?? "?"} ${error.message}`);
     if (error.status === 400 || error.status === 403) return conflict("The wallet refused this request.");
     return new ApiError(
       503,
