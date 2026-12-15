@@ -3,6 +3,8 @@ import crypto from "node:crypto";
 export const TURNKEY_BASE_URL = "https://api.turnkey.com";
 export const SOLANA_PATH = "m/44'/501'/0'/0'";
 export const SOL_SEND_TYPE = "ACTIVITY_TYPE_SOL_SEND_TRANSACTION_V2";
+// Sign only: Turnkey returns the signed transaction and fliq's fee payer adds its signature and sends it.
+export const SIGN_TX_TYPE = "ACTIVITY_TYPE_SIGN_TRANSACTION_V2";
 const SUB_ORG_TYPE = "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8";
 export const CREATE_USERS_TYPE = "ACTIVITY_TYPE_CREATE_USERS_V4";
 export const CREATE_POLICY_TYPE = "ACTIVITY_TYPE_CREATE_POLICY_V3";
@@ -65,6 +67,10 @@ export type TurnkeyClient = {
     subOrganizationId: string,
   ): Promise<{ sendTransactionStatusId: string }>;
   sendStatus(subOrganizationId: string, sendTransactionStatusId: string): Promise<SendStatus>;
+  relaySolSign(
+    stamped: StampedRequest,
+    wallet: { subOrganizationId: string; address: string },
+  ): Promise<string>;
   relayOwnerActivity(stamped: StampedRequest, subOrganizationId: string): Promise<OwnerActivityResult>;
   agentSolSend(body: string, agentKey: ApiKey): Promise<{ sendTransactionStatusId: string }>;
 };
@@ -282,6 +288,22 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
       return { sendTransactionStatusId: id };
     },
 
+    async relaySolSign(stamped, wallet) {
+      assertSignRelayable(stamped, wallet);
+      const activity = completed(
+        await post("/public/v1/submit/sign_transaction", stamped.body, [
+          stamped.stamp.header,
+          stamped.stamp.value,
+        ]),
+      );
+      const signedTransaction = (
+        activity.result?.signTransactionResult as { signedTransaction?: string } | undefined
+      )?.signedTransaction;
+      if (!signedTransaction)
+        throw new TurnkeyError("Turnkey returned no signed transaction", null, activity.id);
+      return signedTransaction;
+    },
+
     async sendStatus(subOrganizationId, sendTransactionStatusId) {
       const result = (await signed("/public/v1/query/get_send_transaction_status", {
         organizationId: subOrganizationId,
@@ -355,6 +377,26 @@ export function assertRelayable(stamped: StampedRequest, subOrganizationId: stri
   if (body.organizationId !== subOrganizationId)
     throw new TurnkeyError("The send is not from this user's wallet", 403);
   if (body.parameters?.sponsor !== true) throw new TurnkeyError("Only a sponsored send can be relayed", 400);
+}
+
+// Only a Solana sign request from the user's own wallet, stamped by their passkey. The result is never broadcast as
+// is: fliq co-signs it only if it is the exact transaction fliq prepared (sendCoSigned).
+export function assertSignRelayable(
+  stamped: StampedRequest,
+  wallet: { subOrganizationId: string; address: string },
+): void {
+  if (stamped.stamp.header !== "X-Stamp-WebAuthn" || !stamped.stamp.value)
+    throw new TurnkeyError("A passkey stamp is required", 400);
+  const body = parse(stamped.body) as {
+    type?: unknown;
+    organizationId?: unknown;
+    parameters?: { signWith?: unknown; type?: unknown };
+  } | null;
+  if (body?.type !== SIGN_TX_TYPE) throw new TurnkeyError("Only a Solana signature can be relayed", 400);
+  if (body.organizationId !== wallet.subOrganizationId || body.parameters?.signWith !== wallet.address)
+    throw new TurnkeyError("The request is not for this user's wallet", 403);
+  if (body.parameters?.type !== "TRANSACTION_TYPE_SOLANA")
+    throw new TurnkeyError("Only a Solana transaction can be signed", 400);
 }
 
 type Activity = { id: string | null; status: string | null; result: Record<string, unknown> | null };

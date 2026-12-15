@@ -144,6 +144,12 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   let openFails = false;
   let relayFails = false;
   let txStatus = "PENDING";
+  // Off by default so the older tests keep the sponsored path; the fee-payer tests switch it on.
+  let paysFees = false;
+  const coSigned: { stamped: StampedRequest; unsigned: string }[] = [];
+  const preparedOpen: boolean[] = [];
+  const tokenAccounts = new Set<string>();
+  let landed: "confirmed" | "failed" | "pending" = "pending";
   const wallets: WalletService = {
     createWallet: async ({ userId }) => {
       created.push(userId);
@@ -155,13 +161,16 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       };
     },
     getBalance: async (wallet: Wallet) => balances.get(wallet.address) ?? 0n,
-    prepareUsdcTransfer: async ({ from }) => ({
-      unsignedTransaction: "aa",
-      signWiths: [from.address],
-      caip2: "solana:mainnet",
-      recentBlockhash: "11111111111111111111111111111111",
-      lastValidBlockHeight: 100n,
-    }),
+    prepareUsdcTransfer: async ({ from, openAccount }) => (
+      preparedOpen.push(openAccount === true),
+      {
+        unsignedTransaction: "aa",
+        signWiths: [from.address],
+        caip2: "solana:mainnet",
+        recentBlockhash: "11111111111111111111111111111111",
+        lastValidBlockHeight: 100n,
+      }
+    ),
     sendSponsored: async (_wallet, stamped) => {
       if (relayFails) throw new TurnkeyError("policy denied", 403);
       relayed.push(stamped);
@@ -172,6 +181,17 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       signature: txStatus === "INCLUDED" ? "sig-1" : null,
       error: null,
     }),
+    paysFees: () => paysFees,
+    sendCoSigned: async (_wallet, stamped, unsigned) => {
+      if (relayFails) throw new TurnkeyError("policy denied", 403);
+      coSigned.push({ stamped, unsigned });
+      return `cosig-${coSigned.length}`;
+    },
+    signatureState: async () => ({
+      state: landed,
+      error: landed === "failed" ? "expired before it landed" : null,
+    }),
+    isTokenAccount: async (address) => tokenAccounts.has(address),
     feePayerAddress: async () => feePayer,
     usdcAccountReady: async (wallet) => accounts.has(wallet.address),
     openUsdcAccount: async (wallet) => {
@@ -577,6 +597,104 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect((await call(user.access, "GET", `/money/sends/${draft.send_id}`)).json().state).toBe("failed");
     const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
     expect(hold?.released).toBe(true);
+  });
+
+  it("lets fliq's fee payer pay the fee: the passkey signs only, fliq co-signs and follows the signature", async () => {
+    const payer = await holder("feepay", 50n);
+    const payee = await holder("feepayee", 0n);
+    paysFees = true;
+    try {
+      const body = (
+        await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "4" })
+      ).json();
+      expect(JSON.parse(body.approval.body)).toEqual({
+        type: "ACTIVITY_TYPE_SIGN_TRANSACTION_V2",
+        timestampMs: expect.any(String),
+        organizationId: payer.subOrg,
+        parameters: { signWith: payer.address, unsignedTransaction: "aa", type: "TRANSACTION_TYPE_SOLANA" },
+      });
+      const sponsoredBefore = relayed.length;
+      const approved = await call(payer.access, "POST", `/sends/${body.send_id}/approve`, { stamp: "pk" });
+      expect(approved.json()).toEqual({ send_id: body.send_id, state: "sending" });
+      expect(relayed.length, "No Turnkey sponsored send").toBe(sponsoredBefore);
+      expect(coSigned.at(-1)).toEqual({
+        stamped: { body: body.approval.body, stamp: { header: "X-Stamp-WebAuthn", value: "pk" } },
+        unsigned: "aa",
+      });
+      const sending = (await call(payer.access, "GET", `/money/sends/${body.send_id}`)).json();
+      expect(sending).toMatchObject({ state: "submitted", signature: `cosig-${coSigned.length}` });
+      landed = "confirmed";
+      const done = (await call(payer.access, "GET", `/money/sends/${body.send_id}`)).json();
+      expect(done).toMatchObject({ state: "confirmed", signature: `cosig-${coSigned.length}`, sign: null });
+    } finally {
+      paysFees = false;
+      landed = "pending";
+    }
+  });
+
+  it("frees the hold of a co-signed send that never landed", async () => {
+    const user = await holder("expire", 50n);
+    const other = await holder("expireto", 0n);
+    paysFees = true;
+    try {
+      const body = (
+        await call(user.access, "POST", "/sends/dollars", { to: { person: other.name }, usd: "2" })
+      ).json();
+      await call(user.access, "POST", `/sends/${body.send_id}/approve`, { stamp: "pk" });
+      landed = "failed";
+      const failed = (await call(user.access, "GET", `/money/sends/${body.send_id}`)).json();
+      expect(failed).toMatchObject({ state: "failed" });
+      const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${body.send_id}` } }));
+      expect(hold?.released).toBe(true);
+    } finally {
+      paysFees = false;
+      landed = "pending";
+    }
+  });
+
+  it("sends to any Solana wallet, opening its USDC account when it never held dollars", async () => {
+    const user = await holder("toaddr", 50n);
+    const ready = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+    const fresh = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+    const tokenAccount = "Gh9ZwEmdLJ8DscKNTkTqPbNwLNNBjuSzaG9Vp2KGtKJr";
+    accounts.add(ready);
+    tokenAccounts.add(tokenAccount);
+    const draft = (to: string, usd: string) =>
+      call(user.access, "POST", "/sends/dollars", { to: { address: to }, usd });
+
+    const bad = await draft("0x1234", "2");
+    expect(bad.statusCode).toBe(400);
+    expect(bad.json().error.message).toMatch(/not a Solana wallet address/);
+    expect((await draft(user.address, "2")).json().error.message).toMatch(/your own wallet/);
+    expect((await draft(tokenAccount, "2")).json().error.message).toMatch(/token account/);
+    expect(
+      (await draft(fresh, "2")).json().error.message,
+      "Without a fee payer no account can be opened",
+    ).toMatch(/cannot receive/);
+
+    paysFees = true;
+    try {
+      const toReady = await draft(ready, "3");
+      expect(toReady.statusCode).toBe(201);
+      expect(toReady.json()).toMatchObject({ to_name: "7xKX…gAsU", usd: "3.00", fee_usd: "0.00" });
+      expect(preparedOpen.at(-1)).toBe(false);
+
+      expect((await draft(fresh, "0.50")).json().error.message).toMatch(/at least \$1/);
+      const toFresh = await draft(fresh, "1");
+      expect(toFresh.statusCode).toBe(201);
+      expect(
+        preparedOpen.at(-1),
+        "The fee payer opens the new wallet's account in the same transaction",
+      ).toBe(true);
+      const sent = await call(user.access, "POST", `/sends/${toFresh.json().send_id}/approve`, {
+        stamp: "pk",
+      });
+      expect(sent.json().state).toBe("sending");
+      const view = (await call(user.access, "GET", `/money/sends/${toFresh.json().send_id}`)).json();
+      expect(view).toMatchObject({ kind: "send", to: fresh, amount: "1.00" });
+    } finally {
+      paysFees = false;
+    }
   });
 
   it("opens the USDC account of Paycrest's new deposit address before the cash-out transfer", async () => {

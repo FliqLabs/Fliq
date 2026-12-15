@@ -5,11 +5,15 @@ import {
   createSolanaRpc,
   feePayerFromKey,
   openUsdcAccount,
+  isTokenAccount,
   prepareUsdcTransfer,
+  sendCoSigned,
   sendTreasuryUsdc,
+  signatureState,
   usdcAccountReady,
   usdcBalance,
   type FeePayer,
+  type LandedState,
   type SolanaRpc,
   type UnsignedSolanaTransaction,
 } from "./solana";
@@ -27,7 +31,15 @@ import {
   type TurnkeyClient,
 } from "./turnkey";
 
-export { SolanaError, USDC_DECIMALS, USDC_MINT, prepareUsdcAccount, usdcAccountOf } from "./solana";
+export {
+  SolanaError,
+  USDC_DECIMALS,
+  USDC_MINT,
+  isSolanaAddress,
+  prepareUsdcAccount,
+  usdcAccountOf,
+} from "./solana";
+export type { LandedState } from "./solana";
 export { TurnkeyError, generateAgentKey } from "./turnkey";
 export type { ApiKey, OwnerActivityResult, PasskeyAttestation, SendStatus, StampedRequest } from "./turnkey";
 
@@ -38,12 +50,23 @@ export type PreparedTransfer = UnsignedSolanaTransaction;
 export interface WalletService {
   createWallet(input: { userId: string; attestation: PasskeyAttestation }): Promise<Wallet>;
   getBalance(wallet: Wallet): Promise<bigint>;
+  // fliq's fee payer pays the fee when a fee payer key is set. openAccount lets it open the recipient's USDC account.
   prepareUsdcTransfer(input: {
     from: Wallet;
     to: string;
     units: bigint;
     memo?: string;
+    openAccount?: boolean;
   }): Promise<PreparedTransfer>;
+  // True when fliq's fee payer pays fees: the passkey signs with sign_transaction and fliq co-signs and sends.
+  paysFees(): boolean;
+  // The passkey-stamped sign request goes to Turnkey; the signed transaction must match the prepared one.
+  sendCoSigned(wallet: Wallet, stamped: StampedRequest, unsignedTransaction: string): Promise<string>;
+  signatureState(
+    signature: string,
+    lastValidBlockHeight: bigint,
+  ): Promise<{ state: LandedState; error: string | null }>;
+  isTokenAccount(address: string): Promise<boolean>;
   // Turnkey answers with a status id; the Solana signature is known once sendStatus reports it.
   sendSponsored(wallet: Wallet, stamped: StampedRequest): Promise<{ sendTransactionStatusId: string }>;
   sendStatus(wallet: Wallet, sendTransactionStatusId: string): Promise<SendStatus>;
@@ -121,8 +144,22 @@ export function createWalletService(
       return turnkey.createSubOrganization({ name: userId, userName: userId, passkey: attestation });
     },
     getBalance: (wallet) => usdcBalance(rpc, wallet.address),
-    prepareUsdcTransfer: ({ from, to, units, memo }) =>
-      prepareUsdcTransfer(rpc, { from: from.address, to, units, memo }),
+    prepareUsdcTransfer: async ({ from, to, units, memo, openAccount }) =>
+      prepareUsdcTransfer(rpc, {
+        from: from.address,
+        to,
+        units,
+        memo,
+        openAccount,
+        ...(config.feePayerKey ? { feePayer: (await payer()).address } : {}),
+      }),
+    paysFees: () => config.feePayerKey !== null,
+    sendCoSigned: async (wallet, stamped, unsignedTransaction) => {
+      const signedTransaction = await turnkey.relaySolSign(stamped, wallet);
+      return sendCoSigned(rpc, await payer(), { unsignedTransaction, signedTransaction });
+    },
+    signatureState: (signature, lastValidBlockHeight) => signatureState(rpc, signature, lastValidBlockHeight),
+    isTokenAccount: (address) => isTokenAccount(rpc, address),
     sendSponsored: (wallet, stamped) => turnkey.relaySolSend(stamped, wallet.subOrganizationId),
     sendStatus: (wallet, id) => turnkey.sendStatus(wallet.subOrganizationId, id),
     feePayerAddress: async () => (config.feePayerKey ? (await payer()).address : null),
