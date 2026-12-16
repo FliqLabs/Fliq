@@ -15,6 +15,9 @@ final class AppEnvironment {
     let profile: ProfileStore
     let activity: ActivityStore
     let vault: VaultStore
+    /// On the dollar wallet: what is still in the old NEAR vault, such as a payment from an older app. Home offers to
+    /// move it over.
+    let oldVault = VaultStore()
     /// The amount that just landed, shown as a banner over any screen for a few seconds.
     private(set) var arrival: TokenAmount?
     /// A payment request link the app was opened with, waiting for Home to open it. Kept through sign-in.
@@ -244,6 +247,7 @@ final class AppEnvironment {
             guard let balance = try? await api.vaultBalance() else { return }
             vault.sync(balance)
         case .dollar:
+            if let old = try? await api.vaultBalance() { oldVault.sync(old) }
             guard let balance = try? await dollarAPI?.balance(), let usd = TokenAmount(decimalString: balance.usd) else { return }
             vault.sync(VaultBalance(account: profile.name ?? "", available: usd, reserved: .zero, total: usd, inSync: true))
         }
