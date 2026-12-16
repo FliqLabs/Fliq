@@ -93,6 +93,17 @@ final class SolanaMoneyTests: XCTestCase {
         XCTAssertEqual(model.explorer?.absoluteString, "https://solscan.io/tx/sig-1")
     }
 
+    func testOnlySignOnlySendsCanUseThisIPhonesKey() async throws {
+        XCTAssertTrue(DollarTransfers.isSignOnly(#"{"type":"ACTIVITY_TYPE_SIGN_TRANSACTION_V2","organizationId":"o"}"#))
+        XCTAssertFalse(DollarTransfers.isSignOnly(#"{"type":"ACTIVITY_TYPE_SOL_SEND_TRANSACTION_V2"}"#))
+        // The simulator has no Secure Enclave, so the passkey still signs and nothing else is asked.
+        let api = RecordingDollarAPI()
+        let transfers = DollarTransfers(api: api, stamp: { _ in "passkey" })
+        _ = try await transfers.send(TokenAmount(baseUnits: 1_000_000), to: "tobi")
+        let approved = await api.approved
+        XCTAssertEqual(approved, ["passkey"])
+    }
+
     func testCashOutStatesReadAsPayoutStates() {
         XCTAssertEqual(MoneyCashOut(cashOutId: "coo_1", state: "paying_out", fiatReference: nil).payoutState, .payingOut)
         XCTAssertEqual(MoneyCashOut(cashOutId: "coo_1", state: "settled", fiatReference: "ref").payoutState, .settled)

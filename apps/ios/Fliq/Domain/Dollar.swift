@@ -65,6 +65,15 @@ struct DollarSendResult: Codable, Sendable, Equatable {
     let state: State
 }
 
+/// `POST /money/device-keys`: pending with the request the passkey approves, or active.
+struct DeviceKeyState: Codable, Sendable, Equatable {
+    let deviceKeyId: String
+    let state: String
+    let approval: DollarApproval?
+
+    var isActive: Bool { state == "active" }
+}
+
 /// `GET /money/sends/{id}`: prepared, submitted, confirmed or failed, with the Solana signature once sent.
 struct DollarSendStatus: Codable, Sendable, Equatable {
     let sendId: String
@@ -137,6 +146,11 @@ protocol DollarAPI: Sendable {
     func wallet() async throws -> MoneyWallet
     func draftSend(to: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult
+    /// The same, signed by this iPhone's key after Face ID instead of the passkey.
+    func approveSend(id: String, deviceStamp: String) async throws -> DollarSendResult
+    /// Adding this iPhone's key: the passkey approves `approval` once, then sends need only Face ID.
+    func startDeviceKey(publicKey: String) async throws -> DeviceKeyState
+    func approveDeviceKey(id: String, stamp: String) async throws -> DeviceKeyState
     /// Where an approved send is: submitted until Solana confirms it, then confirmed or failed.
     func sendStatus(id: String) async throws -> DollarSendStatus
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp
@@ -161,6 +175,18 @@ extension DollarAPI {
 
     func sendStatus(id: String) async throws -> DollarSendStatus {
         DollarSendStatus(sendId: id, state: "submitted", signature: nil)
+    }
+
+    func approveSend(id: String, deviceStamp: String) async throws -> DollarSendResult {
+        throw TransferError.notSetUp
+    }
+
+    func startDeviceKey(publicKey: String) async throws -> DeviceKeyState {
+        throw TransferError.notSetUp
+    }
+
+    func approveDeviceKey(id: String, stamp: String) async throws -> DeviceKeyState {
+        throw TransferError.notSetUp
     }
 }
 
