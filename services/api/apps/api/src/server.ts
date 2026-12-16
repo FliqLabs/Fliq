@@ -330,6 +330,10 @@ if (solana && solanaTopUps) {
       await step("poll", () =>
         solanaTopUps.pollOpen(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId })),
       );
+    if (cashOutAdapter)
+      await step("cash-outs", () =>
+        solana.pollCashOuts(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId })),
+      );
     await step("delivered", () => solanaTopUps.matchDeliveredAmounts(unit));
     await step("expire", () => solanaTopUps.expireUnpaid(unit));
     await step("bridge", async () => topUpBridge?.advance(unit));
