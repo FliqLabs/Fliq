@@ -1,7 +1,7 @@
 import type { SolanaCashOut, SolanaDeviceKey, SolanaSend, SolanaWallet } from "@prisma/client";
 import { decrypt } from "../../../packages/db/src/crypto.js";
 import { newId } from "../../../packages/db/src/ids.js";
-import type { OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
+import type { OrderSnapshot, OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
 import {
   SolanaError,
   TurnkeyError,
@@ -61,6 +61,7 @@ const MAX_FEE_BPS = 1_000n;
 const ACCOUNT_CHECKS = 30;
 const ACCOUNT_CHECK_MS = 500;
 const FINAL_SENDS = ["confirmed", "failed"];
+const CASH_OUT_POLL_MS = 48 * 60 * 60_000;
 const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
@@ -407,6 +408,39 @@ export function createSolanaWallets({
 
     // Marks wallets whose USDC account now exists, opens the rest through fliq's fee payer, and counts the claims
     // of signups that never finished.
+    // Paycrest's webhook is not the only way to hear about a cash-out: without it a paid cash-out would stay "on its
+    // way" for good. Every sweep asks Paycrest about cash-outs still open from the last two days.
+    async pollCashOuts(
+      unit: Unit,
+      readOrder: (providerOrderId: string) => Promise<OrderSnapshot | null>,
+    ): Promise<number> {
+      const open = await unit((tx) =>
+        tx.solanaCashOut.findMany({
+          where: {
+            provider: "paycrest",
+            state: { in: ["funding", "with_provider", "paying_out", "refunding"] },
+            createdAt: { gt: new Date(now().getTime() - CASH_OUT_POLL_MS) },
+          },
+          select: { providerOrderId: true },
+        }),
+      );
+      let advanced = 0;
+      for (const row of open) {
+        const order = await readOrder(row.providerOrderId).catch(() => null);
+        if (!order) continue;
+        const outcome = await unit((tx) =>
+          applyCashOutStatus(tx, {
+            provider: "paycrest",
+            eventId: `poll:${order.providerOrderId}:${order.status}`,
+            providerOrderId: order.providerOrderId,
+            order,
+          }),
+        );
+        if (outcome === "advanced") advanced++;
+      }
+      return advanced;
+    },
+
     async sweep(unit: Unit): Promise<{ ready: number; opened: number; orphans: number }> {
       const waiting = await unit((tx) =>
         tx.solanaWallet.findMany({

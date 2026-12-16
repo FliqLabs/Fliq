@@ -847,6 +847,31 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     });
   });
 
+  it("settles a cash-out by asking Paycrest when its webhook never arrives", async () => {
+    const user = await holder("cashpoll", 60n);
+    const recipientId = await savedBank(user.userId);
+    const body = (
+      await call(user.access, "POST", "/sends/dollars", { to: { recipient_id: recipientId }, usd: "50" })
+    ).json();
+    await call(user.access, "POST", `/sends/${body.send_id}/approve`, { stamp: "s" });
+    const cashOutId = body.cash_out_id as string;
+    const orderId = orders.at(-1) as string;
+    let paycrestSays: OrderStatus = { status: "processing" };
+    const readOrder = async (providerOrderId: string) =>
+      providerOrderId === orderId ? { providerOrderId, ...paycrestSays } : null;
+
+    await solana.pollCashOuts(unit, readOrder);
+    const polled = (await call(user.access, "GET", `/money/cash-outs/${cashOutId}`)).json();
+    expect(polled.state, JSON.stringify({ body, polled })).toBe("paying_out");
+    paycrestSays = { status: "paid", fiatReference: "NIP-POLL" };
+    await solana.pollCashOuts(unit, readOrder);
+    expect((await call(user.access, "GET", `/money/cash-outs/${cashOutId}`)).json()).toMatchObject({
+      state: "settled",
+      fiat_reference: "NIP-POLL",
+    });
+    expect(await solana.pollCashOuts(unit, readOrder), "a settled cash-out is not asked about again").toBe(0);
+  });
+
   it("refuses a cash-out whose provider asks for far more than was asked", async () => {
     const user = await holder("greedy", 100n);
     const recipientId = await savedBank(user.userId);
