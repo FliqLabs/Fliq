@@ -1,4 +1,8 @@
-import type { OneClickClient, OneClickQuote, OneClickToken } from "../../../packages/chains/oneclick/index.js";
+import type {
+  OneClickClient,
+  OneClickQuote,
+  OneClickToken,
+} from "../../../packages/chains/oneclick/index.js";
 import type { HopPricer } from "../../../packages/domain/routing.js";
 import type { Asset, Chain } from "../../../packages/providers/types.js";
 
@@ -54,7 +58,9 @@ export class OneClickHops implements HopPricer {
     if (!this.#tokens || this.#now().getTime() - this.#tokens.at > TOKENS_TTL_MS) {
       this.#tokens = { at: this.#now().getTime(), list: await this.#options.client.tokens() };
     }
-    return this.#tokens.list.find((token) => token.blockchain === name && token.symbol === asset)?.assetId ?? null;
+    return (
+      this.#tokens.list.find((token) => token.blockchain === name && token.symbol === asset)?.assetId ?? null
+    );
   }
 
   async reachable(asset: Asset, from: Chain, to: Chain): Promise<boolean> {
@@ -67,7 +73,10 @@ export class OneClickHops implements HopPricer {
     const cached = this.#priced.get(key);
     const nowMs = this.#now().getTime();
     if (cached && nowMs - cached.at < (this.#options.cacheMs ?? 10_000)) return cached.value;
-    const [originAsset, destinationAsset] = await Promise.all([this.#assetId(from, asset), this.#assetId(to, asset)]);
+    const [originAsset, destinationAsset] = await Promise.all([
+      this.#assetId(from, asset),
+      this.#assetId(to, asset),
+    ]);
     if (!originAsset || !destinationAsset) throw new Error("no 1Click route");
     const quote = await this.#options.client.quote({
       dry: true,
@@ -81,7 +90,10 @@ export class OneClickHops implements HopPricer {
       deadline: new Date(nowMs + DRY_DEADLINE_MS),
       appFees: [],
     });
-    const value = { amount: swapType === "EXACT_INPUT" ? quote.amountOut : quote.amountIn, seconds: quote.timeEstimateSeconds };
+    const value = {
+      amount: swapType === "EXACT_INPUT" ? quote.amountOut : quote.amountIn,
+      seconds: quote.timeEstimateSeconds,
+    };
     this.#priced.set(key, { at: nowMs, value });
     return value;
   }
@@ -98,7 +110,10 @@ export class OneClickHops implements HopPricer {
 
   // The real quote: exactly what the provider needs, with the provider's address as recipient and the sender as refund address.
   async depositQuote(input: DepositQuoteInput): Promise<OneClickQuote> {
-    const [originAsset, destinationAsset] = await Promise.all([this.#assetId(input.from, input.asset), this.#assetId(input.to, input.asset)]);
+    const [originAsset, destinationAsset] = await Promise.all([
+      this.#assetId(input.from, input.asset),
+      this.#assetId(input.to, input.asset),
+    ]);
     if (!originAsset || !destinationAsset) throw new Error("no 1Click route");
     return this.#options.client.quote({
       dry: false,

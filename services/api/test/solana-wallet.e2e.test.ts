@@ -219,9 +219,16 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
         organizationId: wallet.subOrganizationId,
         agentUserId,
       }),
+    deviceKeyBody: async (wallet, publicKey, name) =>
+      JSON.stringify({
+        type: "ACTIVITY_TYPE_CREATE_API_KEYS_V2",
+        organizationId: wallet.subOrganizationId,
+        parameters: { apiKeys: [{ apiKeyName: name, publicKey }], userId: "root-user" },
+      }),
     relayOwnerActivity: async (_wallet, stamped) => {
       ownerRelays.push(stamped);
       const type = (JSON.parse(stamped.body) as { type: string }).type;
+      if (type === "ACTIVITY_TYPE_CREATE_API_KEYS_V2") return { type, apiKeyIds: ["tk-device-key"] };
       if (type === "ACTIVITY_TYPE_CREATE_USERS_V4") return { type, userId: "tk-agent-user" };
       if (type === "ACTIVITY_TYPE_CREATE_POLICY_V3") return { type, policyId: "tk-policy" };
       return { type: "ACTIVITY_TYPE_DELETE_USERS", userIds: ["tk-agent-user"] };
@@ -475,6 +482,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   afterAll(async () => {
     await unit(async (tx) => {
       await tx.solanaSend.deleteMany({ where: { userId: { in: userIds } } });
+      await tx.solanaDeviceKey.deleteMany({ where: { userId: { in: userIds } } });
       await tx.solanaTopUp.deleteMany({ where: { userId: { in: userIds } } });
       await tx.kycProfile.deleteMany({ where: { userId: { in: userIds } } });
       await tx.agentSolanaSigner.deleteMany({ where: { userId: { in: userIds } } });
@@ -632,6 +640,68 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     }
   });
 
+  it("adds this iPhone's key with one passkey approval, then sends with Face ID alone", async () => {
+    const user = await holder("device", 50n);
+    const other = await holder("deviceto", 0n);
+    const publicKey = `02${"ab".repeat(32)}`;
+    const deviceStamp = (key: string) =>
+      Buffer.from(
+        JSON.stringify({ publicKey: key, scheme: "SIGNATURE_SCHEME_TK_API_P256", signature: "30" }),
+      ).toString("base64url");
+    paysFees = true;
+    try {
+      expect((await call(user.access, "POST", "/money/device-keys", { public_key: "nope" })).statusCode).toBe(
+        400,
+      );
+      const started = (
+        await call(user.access, "POST", "/money/device-keys", { public_key: publicKey })
+      ).json();
+      expect(started).toMatchObject({ state: "pending", approval: { rp_id: config.rpId } });
+      expect(JSON.parse(started.approval.body)).toMatchObject({
+        type: "ACTIVITY_TYPE_CREATE_API_KEYS_V2",
+        organizationId: user.subOrg,
+        parameters: { apiKeys: [{ publicKey }] },
+      });
+      const again = (await call(user.access, "POST", "/money/device-keys", { public_key: publicKey })).json();
+      expect(again.device_key_id, "Asking twice reuses the request").toBe(started.device_key_id);
+
+      const draft = (
+        await call(user.access, "POST", "/sends/dollars", { to: { person: other.name }, usd: "2" })
+      ).json();
+      const early = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, {
+        device_stamp: deviceStamp(publicKey),
+      });
+      expect(early.statusCode, "A key the passkey has not approved cannot send").toBe(409);
+
+      const active = (
+        await call(user.access, "POST", `/money/device-keys/${started.device_key_id}/approve`, {
+          stamp: "pk",
+        })
+      ).json();
+      expect(active).toEqual({ device_key_id: started.device_key_id, state: "active", approval: null });
+      expect(ownerRelays.at(-1)).toEqual({
+        body: started.approval.body,
+        stamp: { header: "X-Stamp-WebAuthn", value: "pk" },
+      });
+
+      const stranger = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, {
+        device_stamp: deviceStamp(`03${"cd".repeat(32)}`),
+      });
+      expect(stranger.statusCode, "Another phone's key cannot send").toBe(409);
+
+      const sent = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, {
+        device_stamp: deviceStamp(publicKey),
+      });
+      expect(sent.json()).toEqual({ send_id: draft.send_id, state: "sending" });
+      expect(coSigned.at(-1)?.stamped).toEqual({
+        body: draft.approval.body,
+        stamp: { header: "X-Stamp", value: deviceStamp(publicKey) },
+      });
+    } finally {
+      paysFees = false;
+    }
+  });
+
   it("frees the hold of a co-signed send that never landed", async () => {
     const user = await holder("expire", 50n);
     const other = await holder("expireto", 0n);
@@ -775,6 +845,31 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       total: "50.34",
       fiat_reference: "NIP-1",
     });
+  });
+
+  it("settles a cash-out by asking Paycrest when its webhook never arrives", async () => {
+    const user = await holder("cashpoll", 60n);
+    const recipientId = await savedBank(user.userId);
+    const body = (
+      await call(user.access, "POST", "/sends/dollars", { to: { recipient_id: recipientId }, usd: "50" })
+    ).json();
+    await call(user.access, "POST", `/sends/${body.send_id}/approve`, { stamp: "s" });
+    const cashOutId = body.cash_out_id as string;
+    const orderId = orders.at(-1) as string;
+    let paycrestSays: OrderStatus = { status: "processing" };
+    const readOrder = async (providerOrderId: string) =>
+      providerOrderId === orderId ? { providerOrderId, ...paycrestSays } : null;
+
+    await solana.pollCashOuts(unit, readOrder);
+    const polled = (await call(user.access, "GET", `/money/cash-outs/${cashOutId}`)).json();
+    expect(polled.state, JSON.stringify({ body, polled })).toBe("paying_out");
+    paycrestSays = { status: "paid", fiatReference: "NIP-POLL" };
+    await solana.pollCashOuts(unit, readOrder);
+    expect((await call(user.access, "GET", `/money/cash-outs/${cashOutId}`)).json()).toMatchObject({
+      state: "settled",
+      fiat_reference: "NIP-POLL",
+    });
+    expect(await solana.pollCashOuts(unit, readOrder), "a settled cash-out is not asked about again").toBe(0);
   });
 
   it("refuses a cash-out whose provider asks for far more than was asked", async () => {

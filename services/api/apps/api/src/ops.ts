@@ -24,7 +24,9 @@ const MESSAGES: Record<Pausable, string> = {
 };
 
 // FLIQ_PAUSED is a comma list ("payouts,deposits"). FLIQ_VAULT_CAP_USDC is whole dollars; unset means no cap.
-export function opsConfigFromEnv(env: Record<string, string | undefined>): Pick<OpsConfig, "paused" | "vaultCapUnits"> {
+export function opsConfigFromEnv(
+  env: Record<string, string | undefined>,
+): Pick<OpsConfig, "paused" | "vaultCapUnits"> {
   const named = (env.FLIQ_PAUSED ?? "").split(",").map((part) => part.trim().toLowerCase());
   const cap = (env.FLIQ_VAULT_CAP_USDC ?? "").trim();
   if (cap && !/^\d+$/.test(cap)) throw new Error("FLIQ_VAULT_CAP_USDC must be a whole number of dollars");
@@ -50,8 +52,14 @@ export function createOps(config: OpsConfig): Ops {
         return;
       }
       if (held < config.vaultCapUnits) return;
-      config.log?.(`[ops] vault cap reached: ${held} of ${config.vaultCapUnits} units; new deposits are refused`);
-      throw new ApiError(503, "paused", "fliq is full for now while we grow safely. Try again soon. Nothing has been taken.");
+      config.log?.(
+        `[ops] vault cap reached: ${held} of ${config.vaultCapUnits} units; new deposits are refused`,
+      );
+      throw new ApiError(
+        503,
+        "paused",
+        "fliq is full for now while we grow safely. Try again soon. Nothing has been taken.",
+      );
     },
   };
 }

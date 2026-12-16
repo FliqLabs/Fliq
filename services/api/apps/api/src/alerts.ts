@@ -47,7 +47,9 @@ export function createAlerts(deps: AlertDeps): (message: string) => void {
     sentInWindow += 1;
     lastSent.set(message, at);
     if (lastSent.size > 5_000) lastSent.clear();
-    void send(config, `fliq: ${message}`).catch((error: Error) => deps.log(`[alerts] not delivered: ${error.name}`));
+    void send(config, `fliq: ${message}`).catch((error: Error) =>
+      deps.log(`[alerts] not delivered: ${error.name}`),
+    );
   };
 }
 

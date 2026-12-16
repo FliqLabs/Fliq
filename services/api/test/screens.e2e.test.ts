@@ -254,6 +254,28 @@ describe.skipIf(!enabled)("the app's activity, agents, requests and settings", (
     expect((await get("/v1/notifications", tobi.headers)).json().items[0]).toMatchObject({ kind: "received", title: "Received" });
   }, 90_000);
 
+  it("refuses a vault transfer to someone who moved to a dollar wallet, before anything is relayed", async () => {
+    const payer = await holder("oldapp");
+    const moved = await holder("moved");
+    await fund(payer.account, 10_000_000n);
+    const movedId = (await unit((tx) => tx.user.findFirst({ where: { nearAccount: moved.account }, select: { id: true } })))?.id as string;
+    await unit((tx) => tx.solanaWallet.create({ data: { id: `sow_moved${suffix}`, userId: movedId, subOrganizationId: `org-moved${suffix}`, walletId: "w", address: `moved${suffix}`.padEnd(32, "1") } }));
+    try {
+      let relayed = 0;
+      nextRelay = () => {
+        relayed += 1;
+        return { status: "succeeded", tx_hash: `tx-moved-${suffix}`, delegate_hash: "d9", sender_id: payer.account, receiver_id: config.vaultAccount, failures: [] };
+      };
+      const pay = await signDelegate({ ...newUser(payer.account), accountId: payer.account }, { receiverId: config.vaultAccount, methodName: "transfer", deposit: 1n, args: { to_account: moved.account, amount: "5000000" } });
+      const refused = await send("POST", "/v1/relays", { signed_delegate: pay.base64 }, payer.headers);
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json().error).toMatchObject({ code: "conflict", message: "This person has moved to the new fliq. Update your app to pay them." });
+      expect(relayed).toBe(0);
+    } finally {
+      await unit((tx) => tx.solanaWallet.deleteMany({ where: { userId: movedId } }));
+    }
+  });
+
   it("shows a payout's public receipt to anyone, with the account holder masked", async () => {
     const frank = await holder("receipt");
     const quote = (await send("POST", "/v1/quotes", { token: "usdc", currency: "ngn", amount: "50.00", source_chain: "base" }, frank.headers)).json();

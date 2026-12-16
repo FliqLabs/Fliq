@@ -1,12 +1,13 @@
-import type { SolanaCashOut, SolanaSend, SolanaWallet } from "@prisma/client";
+import type { SolanaCashOut, SolanaDeviceKey, SolanaSend, SolanaWallet } from "@prisma/client";
 import { decrypt } from "../../../packages/db/src/crypto.js";
 import { newId } from "../../../packages/db/src/ids.js";
-import type { OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
+import type { OrderSnapshot, OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
 import {
   SolanaError,
   TurnkeyError,
   USDC_DECIMALS,
   isSolanaAddress,
+  stampPublicKey,
   type PasskeyAttestation,
   type Wallet,
   type WalletService,
@@ -60,6 +61,7 @@ const MAX_FEE_BPS = 1_000n;
 const ACCOUNT_CHECKS = 30;
 const ACCOUNT_CHECK_MS = 500;
 const FINAL_SENDS = ["confirmed", "failed"];
+const CASH_OUT_POLL_MS = 48 * 60 * 60_000;
 const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
@@ -406,6 +408,39 @@ export function createSolanaWallets({
 
     // Marks wallets whose USDC account now exists, opens the rest through fliq's fee payer, and counts the claims
     // of signups that never finished.
+    // Paycrest's webhook is not the only way to hear about a cash-out: without it a paid cash-out would stay "on its
+    // way" for good. Every sweep asks Paycrest about cash-outs still open from the last two days.
+    async pollCashOuts(
+      unit: Unit,
+      readOrder: (providerOrderId: string) => Promise<OrderSnapshot | null>,
+    ): Promise<number> {
+      const open = await unit((tx) =>
+        tx.solanaCashOut.findMany({
+          where: {
+            provider: "paycrest",
+            state: { in: ["funding", "with_provider", "paying_out", "refunding"] },
+            createdAt: { gt: new Date(now().getTime() - CASH_OUT_POLL_MS) },
+          },
+          select: { providerOrderId: true },
+        }),
+      );
+      let advanced = 0;
+      for (const row of open) {
+        const order = await readOrder(row.providerOrderId).catch(() => null);
+        if (!order) continue;
+        const outcome = await unit((tx) =>
+          applyCashOutStatus(tx, {
+            provider: "paycrest",
+            eventId: `poll:${order.providerOrderId}:${order.status}`,
+            providerOrderId: order.providerOrderId,
+            order,
+          }),
+        );
+        if (outcome === "advanced") advanced++;
+      }
+      return advanced;
+    },
+
     async sweep(unit: Unit): Promise<{ ready: number; opened: number; orphans: number }> {
       const waiting = await unit((tx) =>
         tx.solanaWallet.findMany({
@@ -487,12 +522,85 @@ export function createSolanaWallets({
       };
     },
 
+    // Step one of adding this iPhone: the request the passkey approves, once. Asking again for the same key returns
+    // the same request, and an active key answers active, so a retry never asks twice.
+    async startDeviceKey(unit: Unit, userId: string, input: { public_key?: unknown; name?: unknown }) {
+      const publicKey = typeof input.public_key === "string" ? input.public_key.toLowerCase() : "";
+      if (!/^0[23][0-9a-f]{64}$/.test(publicKey))
+        throw invalidRequest("public_key must be a compressed P-256 key.");
+      const name = (typeof input.name === "string" && input.name.trim() ? input.name.trim() : "iPhone").slice(
+        0,
+        40,
+      );
+      const wallet = await unit((tx) => walletOf(tx, userId));
+      const existing = await unit((tx) =>
+        tx.solanaDeviceKey.findUnique({ where: { userId_publicKey: { userId, publicKey } } }),
+      );
+      if (existing && existing.state !== "revoked" && (existing.state === "active" || existing.pendingBody))
+        return deviceKeyView(unit, existing, config.rpId);
+      const body = await call(() => wallets.deviceKeyBody(toWallet(wallet), publicKey, `fliq ${name}`));
+      const row = await unit((tx) =>
+        tx.solanaDeviceKey.upsert({
+          where: { userId_publicKey: { userId, publicKey } },
+          create: { id: newId("sdk"), userId, publicKey, name, pendingBody: body },
+          update: { state: "pending", pendingBody: body, apiKeyId: null },
+        }),
+      );
+      return deviceKeyView(unit, row, config.rpId);
+    },
+
+    async approveDeviceKey(unit: Unit, userId: string, deviceKeyId: string, stamp: string) {
+      if (typeof stamp !== "string" || !stamp) throw invalidRequest("stamp is required.");
+      const { row, wallet } = await unit(async (tx) => ({
+        row: await tx.solanaDeviceKey.findFirst({ where: { id: deviceKeyId, userId } }),
+        wallet: await walletOf(tx, userId),
+      }));
+      if (!row) throw notFound("No such device key.");
+      if (row.state === "active" || !row.pendingBody) return deviceKeyView(unit, row, config.rpId);
+      const result = await call(() =>
+        wallets.relayOwnerActivity(toWallet(wallet), {
+          body: row.pendingBody as string,
+          stamp: { header: "X-Stamp-WebAuthn", value: stamp },
+        }),
+      );
+      const apiKeyId = "apiKeyIds" in result ? (result.apiKeyIds[0] ?? null) : null;
+      const updated = await unit((tx) =>
+        tx.solanaDeviceKey.update({
+          where: { id: row.id },
+          data: { state: "active", pendingBody: null, apiKeyId },
+        }),
+      );
+      return deviceKeyView(unit, updated, config.rpId);
+    },
+
     // Only the stamp comes from the device: the body is the one stored at prepare, so nothing else can be relayed.
-    async approve(unit: Unit, userId: string, sendId: string, stamp: string) {
+    // stamp is the passkey's; device_stamp is an X-Stamp from this user's active iPhone key, after Face ID.
+    async approve(
+      unit: Unit,
+      userId: string,
+      sendId: string,
+      input: { stamp?: unknown; device_stamp?: unknown },
+    ) {
       const send = await unit((tx) => tx.solanaSend.findFirst({ where: { id: sendId, userId } }));
       if (!send) throw notFound("No such send.");
       if (send.state !== "prepared") return approvalView(await refresh(unit, send));
-      if (!stamp) throw invalidRequest("stamp is required.");
+      const header =
+        typeof input.device_stamp === "string" && input.device_stamp ? "X-Stamp" : "X-Stamp-WebAuthn";
+      const stamp = header === "X-Stamp" ? (input.device_stamp as string) : input.stamp;
+      if (typeof stamp !== "string" || !stamp) throw invalidRequest("stamp is required.");
+      if (header === "X-Stamp") {
+        const publicKey = stampPublicKey(stamp);
+        const device = publicKey
+          ? await unit((tx) =>
+              tx.solanaDeviceKey.findUnique({
+                where: { userId_publicKey: { userId, publicKey: publicKey.toLowerCase() } },
+              }),
+            )
+          : null;
+        if (device?.state !== "active") throw conflict("Set up this iPhone for sending again.");
+        if (JSON.parse(send.activityBody).type !== SIGN_TX_TYPE)
+          throw invalidRequest("This send must be approved with your passkey.");
+      }
       const wallet = await unit(async (tx) => {
         await holdSpend(tx, userId, holdRef(send.id), send.units, now());
         if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "authorized");
@@ -501,7 +609,7 @@ export function createSolanaWallets({
       try {
         const stamped = {
           body: send.activityBody,
-          stamp: { header: "X-Stamp-WebAuthn" as const, value: stamp },
+          stamp: { header: header as "X-Stamp" | "X-Stamp-WebAuthn", value: stamp },
         };
         const signed = JSON.parse(send.activityBody) as {
           type?: string;
@@ -636,6 +744,22 @@ export const toWallet = (row: Pick<SolanaWallet, "subOrganizationId" | "walletId
   walletId: row.walletId,
   address: row.address,
 });
+
+async function deviceKeyView(unit: Unit, row: SolanaDeviceKey, rpId: string) {
+  const credentials = row.pendingBody
+    ? await unit((tx) =>
+        tx.passkeyCredential.findMany({ where: { userId: row.userId }, select: { credentialId: true } }),
+      )
+    : [];
+  return {
+    device_key_id: row.id,
+    state: row.state,
+    // The passkey stamps this exact string once; null once the key is active.
+    approval: row.pendingBody
+      ? { body: row.pendingBody, rp_id: rpId, credential_ids: credentials.map((c) => c.credentialId) }
+      : null,
+  };
+}
 
 // The web shows three states: on its way, done, or failed and nothing moved.
 function approvalView(send: SolanaSend) {

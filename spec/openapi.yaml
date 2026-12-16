@@ -706,6 +706,70 @@ paths:
           $ref: "#/components/responses/Error"
         "503":
           $ref: "#/components/responses/Error"
+  /money/device-keys:
+    post:
+      operationId: startDeviceKey
+      summary: Start adding this iPhone's key, so sends need Face ID instead of the passkey sheet
+      description: >-
+        Returns the request the passkey approves once. The key is added to the user's own wallet user, like a second
+        passkey that stays in this iPhone's Secure Enclave. Asking again for the same key returns the same request,
+        or state active. Exists only when FLIQ_SOLANA_WALLETS is on.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeviceKeyRequest"
+      responses:
+        "200":
+          description: The device key and the request to approve, if any
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceKey"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /money/device-keys/{deviceKeyId}/approve:
+    post:
+      operationId: approveDeviceKey
+      summary: Approve adding this iPhone's key with the passkey's stamp
+      tags: [money]
+      parameters:
+        - name: deviceKeyId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stamp]
+              properties:
+                stamp:
+                  type: string
+      responses:
+        "200":
+          description: The device key, active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceKey"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /money/sends/{sendId}:
     get:
       operationId: getMoneySend
@@ -3167,11 +3231,39 @@ components:
           type: boolean
     MoneySendStamp:
       type: object
-      required: [stamp]
+      description: Send stamp (the passkey) or device_stamp (this iPhone's key, after Face ID).
       properties:
         stamp:
           type: string
           description: The X-Stamp-WebAuthn value the passkey produced over sign.body
+        device_stamp:
+          type: string
+          description: >-
+            An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key
+            this user added with /money/device-keys.
+    DeviceKeyRequest:
+      type: object
+      required: [public_key]
+      properties:
+        public_key:
+          type: string
+          description: Compressed P-256 public key in hex, from the iPhone's Secure Enclave
+        name:
+          type: string
+          maxLength: 40
+    DeviceKey:
+      type: object
+      required: [device_key_id, state, approval]
+      properties:
+        device_key_id:
+          type: string
+        state:
+          type: string
+          enum: [pending, active, revoked]
+        approval:
+          oneOf:
+            - $ref: "#/components/schemas/DollarSendApprovalRequest"
+            - type: "null"
     MoneySendSign:
       type: object
       required: [body]

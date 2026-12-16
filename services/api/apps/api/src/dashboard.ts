@@ -18,13 +18,19 @@ export const workspaceView = (workspace: WorkspaceRow) => ({
 });
 
 export async function currentWorkspace(db: Db, userId: string): Promise<WorkspaceRow> {
-  const workspace = await db.workspace.findFirst({ where: { ownerId: userId }, orderBy: { createdAt: "desc" } });
+  const workspace = await db.workspace.findFirst({
+    where: { ownerId: userId },
+    orderBy: { createdAt: "desc" },
+  });
   if (!workspace) throw notFound("Create a workspace first.");
   return workspace;
 }
 
 export async function listKeys(db: Db, workspaceId: string) {
-  const keys = await db.apiKey.findMany({ where: { workspaceId, revokedAt: null }, orderBy: { createdAt: "desc" } });
+  const keys = await db.apiKey.findMany({
+    where: { workspaceId, revokedAt: null },
+    orderBy: { createdAt: "desc" },
+  });
   return { items: keys.map(keyView) };
 }
 
@@ -44,11 +50,16 @@ const TOKEN_DECIMALS = 6n;
 
 export function formatTokenAmount(baseUnits: bigint): string {
   const scale = 10n ** TOKEN_DECIMALS;
-  const fraction = (baseUnits % scale).toString().padStart(Number(TOKEN_DECIMALS), "0").replace(/0+$/, "").padEnd(2, "0");
+  const fraction = (baseUnits % scale)
+    .toString()
+    .padStart(Number(TOKEN_DECIMALS), "0")
+    .replace(/0+$/, "")
+    .padEnd(2, "0");
   return `${baseUnits / scale}.${fraction}`;
 }
 
-const encodeCursor = (createdAt: Date, id: string) => Buffer.from(`${createdAt.toISOString()}|${id}`).toString("base64url");
+const encodeCursor = (createdAt: Date, id: string) =>
+  Buffer.from(`${createdAt.toISOString()}|${id}`).toString("base64url");
 
 function decodeCursor(cursor: string): { createdAt: Date; id: string } {
   const [iso, id] = Buffer.from(cursor, "base64url").toString("utf8").split("|");
@@ -75,13 +86,29 @@ export const payoutSummary = (row: PayoutWithRecipient, config: Config) => ({
 
 const NO_FILTER: PayoutFilter = { statuses: [] };
 
-export async function listPayouts(db: Db, config: Config, workspaceId: string, limit: number, cursor: string | undefined, filter: PayoutFilter = NO_FILTER) {
+export async function listPayouts(
+  db: Db,
+  config: Config,
+  workspaceId: string,
+  limit: number,
+  cursor: string | undefined,
+  filter: PayoutFilter = NO_FILTER,
+) {
   const after = cursor ? decodeCursor(cursor) : undefined;
   const rows = await db.payout.findMany({
     where: {
       AND: [
         payoutWhere(workspaceId, filter),
-        ...(after ? [{ OR: [{ createdAt: { lt: after.createdAt } }, { createdAt: after.createdAt, id: { lt: after.id } }] }] : []),
+        ...(after
+          ? [
+              {
+                OR: [
+                  { createdAt: { lt: after.createdAt } },
+                  { createdAt: after.createdAt, id: { lt: after.id } },
+                ],
+              },
+            ]
+          : []),
       ],
     },
     include: historyInclude,
@@ -99,7 +126,8 @@ export async function listPayouts(db: Db, config: Config, workspaceId: string, l
 export function parseLimit(raw: unknown): number {
   if (raw === undefined) return 25;
   const limit = Number(raw);
-  if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw invalidRequest("limit must be a whole number from 1 to 100.");
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100)
+    throw invalidRequest("limit must be a whole number from 1 to 100.");
   return limit;
 }
 

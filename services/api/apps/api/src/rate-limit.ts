@@ -22,7 +22,11 @@ export interface Limiter {
   take(key: string, policy: Policy): Promise<Decision>;
 }
 
-const perMinute = (name: string, capacity: number): Policy => ({ name, capacity, refillPerSecond: capacity / 60 });
+const perMinute = (name: string, capacity: number): Policy => ({
+  name,
+  capacity,
+  refillPerSecond: capacity / 60,
+});
 
 // Sign-in endpoints are the brute-force target, so they get the smallest bucket and are always keyed by IP.
 export const POLICIES = {
@@ -53,7 +57,10 @@ export class MemoryLimiter implements Limiter {
     const now = this.now();
     const id = `${policy.name}:${key}`;
     const bucket = this.buckets.get(id) ?? { tokens: policy.capacity, at: now };
-    const refilled = Math.min(policy.capacity, bucket.tokens + ((now - bucket.at) / 1000) * policy.refillPerSecond);
+    const refilled = Math.min(
+      policy.capacity,
+      bucket.tokens + ((now - bucket.at) / 1000) * policy.refillPerSecond,
+    );
     const decision = decide(refilled, policy);
     this.buckets.set(id, { tokens: decision.allowed ? refilled - 1 : refilled, at: now });
     return decision;
@@ -79,7 +86,9 @@ export class RedisLimiter implements Limiter {
   constructor(private readonly redis: Redis) {}
 
   async take(key: string, policy: Policy): Promise<Decision> {
-    const tokens = await withReconnect(this.redis, () => this.redis.eval(TAKE_SCRIPT, 1, `rl:${policy.name}:${key}`, policy.capacity, policy.refillPerSecond));
+    const tokens = await withReconnect(this.redis, () =>
+      this.redis.eval(TAKE_SCRIPT, 1, `rl:${policy.name}:${key}`, policy.capacity, policy.refillPerSecond),
+    );
     return decide(Number(tokens), policy);
   }
 }
@@ -133,7 +142,9 @@ const keyHash = (token: string) => sha256Hex(token).slice(0, 32);
 function identify(request: FastifyRequest, accessSecret: string, provenKeys: ProvenKeys): Identity {
   const anonymous = { policy: POLICIES.anonymous, key: `ip:${request.ip}` };
   if (request.url.startsWith("/v1/auth/")) return { policy: POLICIES.auth, key: `ip:${request.ip}` };
-  const token = request.headers.authorization?.startsWith("Bearer ") ? request.headers.authorization.slice(7) : null;
+  const token = request.headers.authorization?.startsWith("Bearer ")
+    ? request.headers.authorization.slice(7)
+    : null;
   if (token?.startsWith("rt_")) {
     return provenKeys.has(token) ? { policy: POLICIES.apiKey, key: `key:${keyHash(token)}` } : anonymous;
   }

@@ -15,7 +15,10 @@ export function maskAccount(name: string, number: string): string {
 }
 
 export async function publicReceipt(tx: Db, config: Config, payoutId: string) {
-  const payout = await tx.payout.findUnique({ where: { id: payoutId }, include: { recipient: true, events: { orderBy: { version: "asc" } } } });
+  const payout = await tx.payout.findUnique({
+    where: { id: payoutId },
+    include: { recipient: true, events: { orderBy: { version: "asc" } } },
+  });
   if (!payout) throw notFound("No such receipt.");
   const at = (state: string) => payout.events.find((event) => event.toState === state)?.createdAt;
   const settledAt = at("settled");
@@ -25,7 +28,10 @@ export async function publicReceipt(tx: Db, config: Config, payoutId: string) {
     state: payout.state,
     receive: Number(payout.amountOutMinor / 100n),
     currency: payout.currency,
-    account_masked: maskAccount(decrypt(payout.recipient.nameCipher, config.dataKey), decrypt(payout.recipient.accountCipher, config.dataKey)),
+    account_masked: maskAccount(
+      decrypt(payout.recipient.nameCipher, config.dataKey),
+      decrypt(payout.recipient.accountCipher, config.dataKey),
+    ),
     institution: payout.recipient.institutionCode,
     provider: payout.provider,
     created_at: payout.createdAt.toISOString(),

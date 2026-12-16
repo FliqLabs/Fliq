@@ -9,11 +9,14 @@ const SUB_ORG_TYPE = "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8";
 export const CREATE_USERS_TYPE = "ACTIVITY_TYPE_CREATE_USERS_V4";
 export const CREATE_POLICY_TYPE = "ACTIVITY_TYPE_CREATE_POLICY_V3";
 export const DELETE_USERS_TYPE = "ACTIVITY_TYPE_DELETE_USERS";
+// Adds this iPhone's Secure Enclave key to the wallet's own user, so sends need Face ID, not the passkey sheet.
+export const CREATE_API_KEYS_TYPE = "ACTIVITY_TYPE_CREATE_API_KEYS_V2";
 // Activities the owner's passkey approves for an agent, and where each one is submitted.
 const OWNER_PATHS: Record<string, string> = {
   [CREATE_USERS_TYPE]: "/public/v1/submit/create_users",
   [CREATE_POLICY_TYPE]: "/public/v1/submit/create_policy",
   [DELETE_USERS_TYPE]: "/public/v1/submit/delete_users",
+  [CREATE_API_KEYS_TYPE]: "/public/v1/submit/create_api_keys",
 };
 const COMPLETED = "ACTIVITY_STATUS_COMPLETED";
 const MAX_MESSAGE_LENGTH = 200;
@@ -40,7 +43,11 @@ export type PasskeyAttestation = {
 export type CreatedSubOrganization = { subOrganizationId: string; walletId: string; address: string };
 
 // The body and the passkey stamp exactly as the user's device signed them; one changed byte invalidates the stamp.
-export type StampedRequest = { body: string; stamp: { header: "X-Stamp-WebAuthn"; value: string } };
+// X-Stamp-WebAuthn is the passkey; X-Stamp is this iPhone's device key.
+export type StampedRequest = {
+  body: string;
+  stamp: { header: "X-Stamp-WebAuthn" | "X-Stamp"; value: string };
+};
 
 export type SendStatus = { status: string; signature: string | null; error: string | null };
 
@@ -72,13 +79,16 @@ export type TurnkeyClient = {
     wallet: { subOrganizationId: string; address: string },
   ): Promise<string>;
   relayOwnerActivity(stamped: StampedRequest, subOrganizationId: string): Promise<OwnerActivityResult>;
+  // The wallet's own user: the one the passkey belongs to, the only member of its root quorum.
+  rootUserId(subOrganizationId: string): Promise<string>;
   agentSolSend(body: string, agentKey: ApiKey): Promise<{ sendTransactionStatusId: string }>;
 };
 
 export type OwnerActivityResult =
   | { type: typeof CREATE_USERS_TYPE; userId: string }
   | { type: typeof CREATE_POLICY_TYPE; policyId: string }
-  | { type: typeof DELETE_USERS_TYPE; userIds: string[] };
+  | { type: typeof DELETE_USERS_TYPE; userIds: string[] }
+  | { type: typeof CREATE_API_KEYS_TYPE; apiKeyIds: string[] };
 
 // An agent signs with its own P-256 API key, never the owner's passkey. Turnkey takes the compressed public key.
 export function generateAgentKey(): ApiKey {
@@ -142,6 +152,41 @@ export function agentPolicyBody(input: {
       notes: "Set by fliq when the owner approved this agent",
     },
   });
+}
+
+// A Secure Enclave P-256 key from the user's iPhone, added to their own wallet user. Like the passkey it never leaves
+// the phone and needs Face ID for each use; unlike it, iOS asks with Face ID alone, not the passkey sheet.
+export function deviceKeyBody(input: {
+  subOrganizationId: string;
+  userId: string;
+  publicKey: string;
+  name: string;
+  timestampMs: number;
+}): string {
+  return JSON.stringify({
+    type: CREATE_API_KEYS_TYPE,
+    timestampMs: String(input.timestampMs),
+    organizationId: input.subOrganizationId,
+    parameters: {
+      apiKeys: [{ apiKeyName: input.name, publicKey: input.publicKey, curveType: "API_KEY_CURVE_P256" }],
+      userId: input.userId,
+    },
+  });
+}
+
+// The public key inside a device X-Stamp, so fliq relays only stamps from a key it knows belongs to this user.
+export function stampPublicKey(stamp: string): string | null {
+  try {
+    const parsed = JSON.parse(Buffer.from(stamp, "base64url").toString("utf8")) as {
+      publicKey?: unknown;
+      scheme?: unknown;
+    };
+    return parsed.scheme === "SIGNATURE_SCHEME_TK_API_P256" && typeof parsed.publicKey === "string"
+      ? parsed.publicKey
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export function revokeAgentBody(input: {
@@ -332,8 +377,25 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
         if (!policyId) throw new TurnkeyError("Turnkey created no policy", null, activity.id);
         return { type, policyId };
       }
+      if (type === CREATE_API_KEYS_TYPE) {
+        const apiKeyIds =
+          (result.createApiKeysResult as { apiKeyIds?: string[] } | undefined)?.apiKeyIds ?? [];
+        if (apiKeyIds.length === 0) throw new TurnkeyError("Turnkey added no device key", null, activity.id);
+        return { type, apiKeyIds };
+      }
       const userIds = (result.deleteUsersResult as { userIds?: string[] } | undefined)?.userIds ?? [];
       return { type: DELETE_USERS_TYPE, userIds };
+    },
+
+    async rootUserId(subOrganizationId) {
+      const result = (await signed("/public/v1/query/get_organization", {
+        organizationId: subOrganizationId,
+      })) as {
+        organizationData?: { rootQuorum?: { userIds?: string[] } };
+      };
+      const userId = result.organizationData?.rootQuorum?.userIds?.[0];
+      if (!userId) throw new TurnkeyError("The wallet has no owner", null);
+      return userId;
     },
 
     async agentSolSend(body, agentKey) {
@@ -385,8 +447,8 @@ export function assertSignRelayable(
   stamped: StampedRequest,
   wallet: { subOrganizationId: string; address: string },
 ): void {
-  if (stamped.stamp.header !== "X-Stamp-WebAuthn" || !stamped.stamp.value)
-    throw new TurnkeyError("A passkey stamp is required", 400);
+  if (!["X-Stamp-WebAuthn", "X-Stamp"].includes(stamped.stamp.header) || !stamped.stamp.value)
+    throw new TurnkeyError("A passkey or device stamp is required", 400);
   const body = parse(stamped.body) as {
     type?: unknown;
     organizationId?: unknown;

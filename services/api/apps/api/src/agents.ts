@@ -45,10 +45,12 @@ type Caps = { currency: string; dailyMinor: bigint; perPayoutMinor: bigint };
 
 function capsOf(limits: AgentLimits): Caps {
   const { daily_cap: daily, per_payout_cap: perPayout } = limits;
-  if (daily.currency !== perPayout.currency) throw invalidRequest("daily_cap and per_payout_cap must be in the same currency.");
+  if (daily.currency !== perPayout.currency)
+    throw invalidRequest("daily_cap and per_payout_cap must be in the same currency.");
   if (!(daily.currency in CORRIDORS)) throw invalidRequest("Caps must be in NGN or KES.");
   const whole = (money: Money, field: string) => {
-    if (!/^[1-9]\d{0,12}$/.test(money.amount)) throw invalidRequest(`${field} must be a whole positive amount.`);
+    if (!/^[1-9]\d{0,12}$/.test(money.amount))
+      throw invalidRequest(`${field} must be a whole positive amount.`);
     return BigInt(money.amount) * 100n;
   };
   const dailyMinor = whole(daily, "daily_cap");
@@ -63,7 +65,11 @@ function capsOf(limits: AgentLimits): Caps {
 // The vault caps are USDC. Converting down at the live rate keeps the chain's cap at or under what the user chose.
 async function usdcCaps(deps: AgentDeps, caps: Caps) {
   const rate = await deps.rate("usdc", caps.currency.toLowerCase()).catch(() => {
-    throw new ApiError(503, "route_unavailable", `No ${caps.currency} rate is available to set the caps right now. Try again in a moment.`);
+    throw new ApiError(
+      503,
+      "route_unavailable",
+      `No ${caps.currency} rate is available to set the caps right now. Try again in a moment.`,
+    );
   });
   const toUnits = (minor: bigint) => BigInt(Math.floor((Number(minor) / 100 / rate.rate) * USDC_SCALE));
   const daily = toUnits(caps.dailyMinor);
@@ -72,7 +78,11 @@ async function usdcCaps(deps: AgentDeps, caps: Caps) {
   return { daily, perPayout };
 }
 
-function setAgentStep(deps: AgentDeps, agent: Pick<Agent, "id" | "publicKey" | "currencies" | "expiresAt">, units: { daily: bigint; perPayout: bigint }) {
+function setAgentStep(
+  deps: AgentDeps,
+  agent: Pick<Agent, "id" | "publicKey" | "currencies" | "expiresAt">,
+  units: { daily: bigint; perPayout: bigint },
+) {
   return {
     kind: "function_call" as const,
     receiver_id: deps.config.vaultAccount,
@@ -111,7 +121,11 @@ function agentView(agent: Agent, state: Agent["state"], spentMinor: bigint) {
 
 // The agent account sits under fliq's root so the relayer can create it: <agent>-<user>.<root>.
 export function agentAccountFor(name: string, owner: string, config: Config): string {
-  const agent = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "agent";
+  const agent =
+    name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "agent";
   const user = owner.replace(`.${config.nearRootAccount}`, "");
   const label = `${agent}-${user}`.replace(/-+/g, "-").slice(0, LABEL_MAX).replace(/-+$/, "");
   return `${label}.${config.nearRootAccount}`;
@@ -131,8 +145,11 @@ export async function connectAgent(unit: Unit, deps: AgentDeps, userId: string, 
   const owner = await unit((tx) => ownerOf(tx, userId));
   const agentId = agentAccountFor(name, owner, deps.config);
   const existing = await unit((tx) => tx.agent.findUnique({ where: { id: agentId } }));
-  const taken = existing && (existing.userId !== userId || (existing.state !== "revoked" && existing.publicKey !== input.public_key));
-  if (taken) throw conflict(`An agent called ${name} is already connected. Pick another name or revoke it first.`);
+  const taken =
+    existing &&
+    (existing.userId !== userId || (existing.state !== "revoked" && existing.publicKey !== input.public_key));
+  if (taken)
+    throw conflict(`An agent called ${name} is already connected. Pick another name or revoke it first.`);
   const units = await usdcCaps(deps, caps);
   // The agent's account only signs. It holds no USDC and no vault balance, so it needs no storage registration.
   await deps.provisioner.createAccount(agentId, input.public_key, { registerStorage: false });
@@ -175,14 +192,26 @@ async function ownedAgent(tx: Db, userId: string, agentId: string): Promise<Agen
   return agent;
 }
 
-export async function updateAgentLimits(unit: Unit, deps: AgentDeps, userId: string, agentId: string, limits: AgentLimits) {
+export async function updateAgentLimits(
+  unit: Unit,
+  deps: AgentDeps,
+  userId: string,
+  agentId: string,
+  limits: AgentLimits,
+) {
   const caps = capsOf(limits);
   await unit((tx) => ownedAgent(tx, userId, agentId));
   const units = await usdcCaps(deps, caps);
   const agent = await unit((tx) =>
     tx.agent.update({
       where: { id: agentId },
-      data: { capCurrency: caps.currency, dailyCapMinor: caps.dailyMinor, perPayoutCapMinor: caps.perPayoutMinor, currencies: limits.currencies, savedAccountsOnly: limits.saved_accounts_only },
+      data: {
+        capCurrency: caps.currency,
+        dailyCapMinor: caps.dailyMinor,
+        perPayoutCapMinor: caps.perPayoutMinor,
+        currencies: limits.currencies,
+        savedAccountsOnly: limits.saved_accounts_only,
+      },
     }),
   );
   return { agent: agentView(agent, agent.state, 0n), steps: [setAgentStep(deps, agent, units)] };
@@ -221,9 +250,15 @@ export async function listAgents(unit: Unit, deps: AgentDeps, userId: string) {
       if (policy === undefined) return agentView(agent, agent.state, 0n);
       const state = stateFrom(agent, policy);
       if (state !== agent.state) {
-        await unit((tx) => tx.agent.update({ where: { id: agent.id }, data: { state, revokedAt: state === "revoked" ? new Date() : null } }));
+        await unit((tx) =>
+          tx.agent.update({
+            where: { id: agent.id },
+            data: { state, revokedAt: state === "revoked" ? new Date() : null },
+          }),
+        );
       }
-      const spentMinor = policy && policy.dailyCap > 0n ? (policy.spentToday * agent.dailyCapMinor) / policy.dailyCap : 0n;
+      const spentMinor =
+        policy && policy.dailyCap > 0n ? (policy.spentToday * agent.dailyCapMinor) / policy.dailyCap : 0n;
       return agentView(agent, state, spentMinor);
     }),
   );

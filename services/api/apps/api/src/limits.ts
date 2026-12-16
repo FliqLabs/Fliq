@@ -22,7 +22,11 @@ export type LimitsView = {
   pending: { daily_limit: string | null; effective_at: string } | null;
 };
 
-type Stored = { dailyLimitUnits: bigint | null; pendingDailyLimitUnits: bigint | null; pendingDailyLimitAt: Date | null };
+type Stored = {
+  dailyLimitUnits: bigint | null;
+  pendingDailyLimitUnits: bigint | null;
+  pendingDailyLimitAt: Date | null;
+};
 
 const SELECT = { dailyLimitUnits: true, pendingDailyLimitUnits: true, pendingDailyLimitAt: true } as const;
 const dollars = (units: bigint) => formatUnits(units, DECIMALS);
@@ -34,7 +38,11 @@ export const lockSpending = (tx: Db, userId: string) =>
 async function stored(tx: Db, userId: string, now: Date): Promise<Stored> {
   const row = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: SELECT });
   if (!row.pendingDailyLimitAt || row.pendingDailyLimitAt > now) return row;
-  const matured = { dailyLimitUnits: row.pendingDailyLimitUnits, pendingDailyLimitUnits: null, pendingDailyLimitAt: null };
+  const matured = {
+    dailyLimitUnits: row.pendingDailyLimitUnits,
+    pendingDailyLimitUnits: null,
+    pendingDailyLimitAt: null,
+  };
   await tx.user.update({ where: { id: userId }, data: matured });
   return matured;
 }
@@ -43,10 +51,17 @@ async function spentToday(tx: Db, userId: string, now: Date): Promise<bigint> {
   const since = new Date(now.getTime() - WINDOW_MS);
   const [payouts, holds] = await Promise.all([
     tx.payout.aggregate({
-      where: { developerId: await developerIdFor(tx, userId), createdAt: { gt: since }, state: { notIn: [...UNSPENT_STATES] } },
+      where: {
+        developerId: await developerIdFor(tx, userId),
+        createdAt: { gt: since },
+        state: { notIn: [...UNSPENT_STATES] },
+      },
       _sum: { amountIn: true },
     }),
-    tx.spendHold.aggregate({ where: { userId, released: false, createdAt: { gt: since } }, _sum: { units: true } }),
+    tx.spendHold.aggregate({
+      where: { userId, released: false, createdAt: { gt: since } },
+      _sum: { units: true },
+    }),
   ]);
   return (payouts._sum.amountIn ?? 0n) + (holds._sum.units ?? 0n);
 }
@@ -72,12 +87,17 @@ export async function limitsOf(tx: Db, userId: string, now: Date): Promise<Limit
 
 function parseLimit(input: unknown): bigint | null {
   if (input === null) return null;
-  const units = typeof input === "string" && /^\d+(\.\d{1,2})?$/.test(input.trim()) ? parseUnits(input, DECIMALS) : null;
-  if (units === null || units > MAX_LIMIT_UNITS) throw invalidRequest("daily_limit must be a dollar amount such as \"500\" or \"500.00\", or null for no limit.");
+  const units =
+    typeof input === "string" && /^\d+(\.\d{1,2})?$/.test(input.trim()) ? parseUnits(input, DECIMALS) : null;
+  if (units === null || units > MAX_LIMIT_UNITS)
+    throw invalidRequest(
+      'daily_limit must be a dollar amount such as "500" or "500.00", or null for no limit.',
+    );
   return units;
 }
 
-const isRaise = (current: bigint | null, wanted: bigint | null) => current !== null && (wanted === null || wanted > current);
+const isRaise = (current: bigint | null, wanted: bigint | null) =>
+  current !== null && (wanted === null || wanted > current);
 
 // Setting the limit it already has cancels a pending raise. A lower limit, or a first limit, also clears one: asking
 // for less is never held up by an earlier request for more.
@@ -85,13 +105,24 @@ export async function setDailyLimit(tx: Db, userId: string, input: unknown, now:
   const wanted = parseLimit(input);
   await lockSpending(tx, userId);
   const row = await stored(tx, userId, now);
-  await tx.limitChange.updateMany({ where: { userId, cancelledAt: null, effectiveAt: { gt: now } }, data: { cancelledAt: now } });
+  await tx.limitChange.updateMany({
+    where: { userId, cancelledAt: null, effectiveAt: { gt: now } },
+    data: { cancelledAt: now },
+  });
   if (isRaise(row.dailyLimitUnits, wanted)) {
     const effectiveAt = new Date(now.getTime() + RAISE_DELAY_MS);
-    await tx.user.update({ where: { id: userId }, data: { pendingDailyLimitUnits: wanted, pendingDailyLimitAt: effectiveAt } });
-    await tx.limitChange.create({ data: { id: newId("lim"), userId, toUnits: wanted, effectiveAt, createdAt: now } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { pendingDailyLimitUnits: wanted, pendingDailyLimitAt: effectiveAt },
+    });
+    await tx.limitChange.create({
+      data: { id: newId("lim"), userId, toUnits: wanted, effectiveAt, createdAt: now },
+    });
   } else {
-    await tx.user.update({ where: { id: userId }, data: { dailyLimitUnits: wanted, pendingDailyLimitUnits: null, pendingDailyLimitAt: null } });
+    await tx.user.update({
+      where: { id: userId },
+      data: { dailyLimitUnits: wanted, pendingDailyLimitUnits: null, pendingDailyLimitAt: null },
+    });
   }
   return limitsOf(tx, userId, now);
 }
@@ -99,13 +130,24 @@ export async function setDailyLimit(tx: Db, userId: string, input: unknown, now:
 export async function cancelPendingLimit(tx: Db, userId: string, now: Date): Promise<LimitsView> {
   await lockSpending(tx, userId);
   await stored(tx, userId, now);
-  await tx.user.update({ where: { id: userId }, data: { pendingDailyLimitUnits: null, pendingDailyLimitAt: null } });
-  await tx.limitChange.updateMany({ where: { userId, cancelledAt: null, effectiveAt: { gt: now } }, data: { cancelledAt: now } });
+  await tx.user.update({
+    where: { id: userId },
+    data: { pendingDailyLimitUnits: null, pendingDailyLimitAt: null },
+  });
+  await tx.limitChange.updateMany({
+    where: { userId, cancelledAt: null, effectiveAt: { gt: now } },
+    data: { cancelledAt: now },
+  });
   return limitsOf(tx, userId, now);
 }
 
 // The caller holds lockSpending, so the read and whatever it then records cannot interleave with another spend.
-export async function assertWithinDailyLimit(tx: Db, userId: string, units: bigint, now: Date): Promise<void> {
+export async function assertWithinDailyLimit(
+  tx: Db,
+  userId: string,
+  units: bigint,
+  now: Date,
+): Promise<void> {
   const { dailyLimitUnits: limit } = await stored(tx, userId, now);
   if (limit === null) return;
   const spent = await spentToday(tx, userId, now);
@@ -121,7 +163,13 @@ export async function assertWithinDailyLimit(tx: Db, userId: string, units: bigi
 export const spendRef = (signedDelegate: string) => createHash("sha256").update(signedDelegate).digest("hex");
 
 // Holds a relayed send against the limit before it goes out. The same delegate relayed again holds nothing new.
-export async function holdSpend(tx: Db, userId: string, ref: string, units: bigint, now: Date): Promise<void> {
+export async function holdSpend(
+  tx: Db,
+  userId: string,
+  ref: string,
+  units: bigint,
+  now: Date,
+): Promise<void> {
   await lockSpending(tx, userId);
   const existing = await tx.spendHold.findUnique({ where: { ref }, select: { released: true } });
   if (existing && !existing.released) return;

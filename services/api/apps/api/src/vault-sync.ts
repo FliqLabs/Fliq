@@ -31,7 +31,14 @@ export type SyncedPayout = {
 export const UNSIGNED_MS = 3 * 60_000;
 
 // Backend states the receipt mirrors by name. refunded is reached only through recredit, after the refund is verified.
-const MIRRORED: ReadonlySet<PayoutState> = new Set(["routing", "with_provider", "paying_out", "settled", "refunding", "failed"]);
+const MIRRORED: ReadonlySet<PayoutState> = new Set([
+  "routing",
+  "with_provider",
+  "paying_out",
+  "settled",
+  "refunding",
+  "failed",
+]);
 const NEEDS_DISPATCH: ReadonlySet<PayoutState> = new Set(["paying_out", "settled"]);
 const ENDED_UNPAID: ReadonlySet<PayoutState> = new Set(["expired", "failed"]);
 
@@ -40,7 +47,8 @@ export function planVaultSync(payout: SyncedPayout, receipt: VaultReceipt | null
   if (receipt.state === "released") return { kind: "none", reason: "released" };
   if (receipt.state === "registered") {
     const unsigned = receipt.transferState === "registered" && payout.state === "awaiting_deposit";
-    if (unsigned && payout.createdAt && now && now.getTime() - payout.createdAt.getTime() > UNSIGNED_MS) return { kind: "abandon" };
+    if (unsigned && payout.createdAt && now && now.getTime() - payout.createdAt.getTime() > UNSIGNED_MS)
+      return { kind: "abandon" };
     return ENDED_UNPAID.has(payout.state) ? { kind: "release" } : { kind: "none", reason: "awaiting_payout" };
   }
   if (!MIRRORED.has(payout.state)) return { kind: "none", reason: "not_mirrored" };
@@ -48,7 +56,8 @@ export function planVaultSync(payout: SyncedPayout, receipt: VaultReceipt | null
     return { kind: "none", reason: "transfer_not_dispatched" };
   }
   const refs = newRefs(payout, receipt.refs);
-  if (receipt.status === payout.state && Object.keys(refs).length === 0) return { kind: "none", reason: "in_sync" };
+  if (receipt.status === payout.state && Object.keys(refs).length === 0)
+    return { kind: "none", reason: "in_sync" };
   return { kind: "set_status", status: payout.state as ReceiptStatus, refs };
 }
 
@@ -109,14 +118,21 @@ export async function syncVaultReceipts(deps: VaultSyncDeps): Promise<SyncResult
       if (done.has(payout.id)) continue;
       const result = await syncOne(deps, payout);
       if (result.settled) done.add(payout.id);
-      results.push({ payoutId: result.payoutId, action: result.action, ...(result.error ? { error: result.error } : {}) });
+      results.push({
+        payoutId: result.payoutId,
+        action: result.action,
+        ...(result.error ? { error: result.error } : {}),
+      });
     }
     if (payouts.length < size) return results;
     after = payouts[payouts.length - 1]!.id;
   }
 }
 
-async function syncOne(deps: VaultSyncDeps, payout: SyncedPayout): Promise<SyncResult & { settled?: boolean }> {
+async function syncOne(
+  deps: VaultSyncDeps,
+  payout: SyncedPayout,
+): Promise<SyncResult & { settled?: boolean }> {
   try {
     const receipt = await deps.vault.getReceipt(payout.id);
     const action = planVaultSync(payout, receipt, deps.now());
@@ -144,7 +160,8 @@ async function syncOne(deps: VaultSyncDeps, payout: SyncedPayout): Promise<SyncR
 const endUnsigned = (unit: Unit) => (payoutId: string) =>
   unit(async (tx) => {
     const moved = await transitionPayout(tx, { payoutId, target: "expired", cause: "not_signed" });
-    if (moved.outcome === "advanced") await tx.payout.update({ where: { id: payoutId }, data: { failureReason: "not_signed" } });
+    if (moved.outcome === "advanced")
+      await tx.payout.update({ where: { id: payoutId }, data: { failureReason: "not_signed" } });
   });
 
 export function startVaultSync(deps: VaultSyncDeps, intervalMs = 15_000): () => void {

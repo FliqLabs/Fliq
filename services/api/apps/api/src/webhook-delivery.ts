@@ -213,7 +213,11 @@ async function attempt(deps: DeliveryDeps, deliveryId: string): Promise<void> {
   let outcome: Outcome;
   try {
     const body = JSON.stringify(delivery.payload);
-    const signature = signatureHeader(secretsOf(delivery.endpoint, deps.config.dataKey, started), timestamp, body);
+    const signature = signatureHeader(
+      secretsOf(delivery.endpoint, deps.config.dataKey, started),
+      timestamp,
+      body,
+    );
     outcome = await withDeadline(
       deps.transport({
         url: delivery.endpoint.url,

@@ -1,7 +1,12 @@
 import type { WalletSend } from "@prisma/client";
 import { createHash } from "node:crypto";
 import { baseDecode } from "near-api-js";
-import { OneClickError, type OneClickClient, type OneClickExecution, type OneClickToken } from "../../../packages/chains/oneclick/index.js";
+import {
+  OneClickError,
+  type OneClickClient,
+  type OneClickExecution,
+  type OneClickToken,
+} from "../../../packages/chains/oneclick/index.js";
 import { newId } from "../../../packages/db/src/ids.js";
 import type { Db, Unit } from "./db.js";
 import { formatUnits, parseUnits } from "./deposits.js";
@@ -46,7 +51,9 @@ const isTronAddress = (text: string) => {
   try {
     const bytes = Buffer.from(baseDecode(text));
     if (bytes.length !== 25 || bytes[0] !== 0x41) return false;
-    const check = createHash("sha256").update(createHash("sha256").update(bytes.subarray(0, 21)).digest()).digest();
+    const check = createHash("sha256")
+      .update(createHash("sha256").update(bytes.subarray(0, 21)).digest())
+      .digest();
     return check.subarray(0, 4).equals(bytes.subarray(21));
   } catch {
     return false;
@@ -55,10 +62,46 @@ const isTronAddress = (text: string) => {
 
 // The order the app lists them in. The minimum keeps a send above what the network fee would mostly eat.
 export const SEND_NETWORKS: readonly Network[] = [
-  { chain: "solana", name: "Solana", blockchain: "sol", token: "usdc", decimals: 6, minimum: "1", etaSeconds: 40, isAddress: isSolanaAddress },
-  { chain: "base", name: "Base", blockchain: "base", token: "usdc", decimals: 6, minimum: "1", etaSeconds: 40, isAddress: isEvmAddress },
-  { chain: "tron", name: "Tron", blockchain: "tron", token: "usdt", decimals: 6, minimum: "10", etaSeconds: 75, isAddress: isTronAddress },
-  { chain: "bnb", name: "BNB Chain", blockchain: "bsc", token: "usdt", decimals: 18, minimum: "1", etaSeconds: 25, isAddress: isEvmAddress },
+  {
+    chain: "solana",
+    name: "Solana",
+    blockchain: "sol",
+    token: "usdc",
+    decimals: 6,
+    minimum: "1",
+    etaSeconds: 40,
+    isAddress: isSolanaAddress,
+  },
+  {
+    chain: "base",
+    name: "Base",
+    blockchain: "base",
+    token: "usdc",
+    decimals: 6,
+    minimum: "1",
+    etaSeconds: 40,
+    isAddress: isEvmAddress,
+  },
+  {
+    chain: "tron",
+    name: "Tron",
+    blockchain: "tron",
+    token: "usdt",
+    decimals: 6,
+    minimum: "10",
+    etaSeconds: 75,
+    isAddress: isTronAddress,
+  },
+  {
+    chain: "bnb",
+    name: "BNB Chain",
+    blockchain: "bsc",
+    token: "usdt",
+    decimals: 18,
+    minimum: "1",
+    etaSeconds: 25,
+    isAddress: isEvmAddress,
+  },
 ];
 
 // Clients that predate USDT only know how to check Solana and Base addresses, so they are shown USDC networks only.
@@ -68,7 +111,9 @@ export function parseSendTokens(text: string | undefined): ReadonlySet<SendToken
 }
 
 const sixDecimals = (units: bigint, decimals: number) =>
-  decimals >= DECIMALS ? units / 10n ** BigInt(decimals - DECIMALS) : units * 10n ** BigInt(DECIMALS - decimals);
+  decimals >= DECIMALS
+    ? units / 10n ** BigInt(decimals - DECIMALS)
+    : units * 10n ** BigInt(DECIMALS - decimals);
 
 const DECIMALS = 6;
 const TOKENS_TTL_MS = 60_000;
@@ -107,9 +152,15 @@ export interface SendDeps {
   log?: (message: string) => void;
 }
 
-const unavailable = (name: string) => new ApiError(503, "chain_unavailable", `Sending to ${name} is not available right now. Try again in a moment.`);
+const unavailable = (name: string) =>
+  new ApiError(
+    503,
+    "chain_unavailable",
+    `Sending to ${name} is not available right now. Try again in a moment.`,
+  );
 
-const tokenOf = (chain: string): SendToken => SEND_NETWORKS.find((network) => network.chain === chain)?.token ?? "usdc";
+const tokenOf = (chain: string): SendToken =>
+  SEND_NETWORKS.find((network) => network.chain === chain)?.token ?? "usdc";
 
 export function sendView(row: WalletSend) {
   return {
@@ -120,7 +171,10 @@ export function sendView(row: WalletSend) {
     to: row.toAddress,
     amount: formatUnits(row.amountUnits, DECIMALS),
     receives: formatUnits(row.deliveredUnits ?? row.receivesUnits, DECIMALS),
-    fee: formatUnits(row.amountUnits > row.receivesUnits ? row.amountUnits - row.receivesUnits : 0n, DECIMALS),
+    fee: formatUnits(
+      row.amountUnits > row.receivesUnits ? row.amountUnits - row.receivesUnits : 0n,
+      DECIMALS,
+    ),
     eta_seconds: row.etaSeconds,
     deposit: { address: row.depositAddress, memo: row.depositMemo, expires_at: row.expiresAt.toISOString() },
     origin_tx: row.originTx,
@@ -132,7 +186,11 @@ export function sendView(row: WalletSend) {
 export type SendView = ReturnType<typeof sendView>;
 
 // What one 1Click answer, or the lack of one, does to a send. A final state is final.
-export function nextSend(current: Pick<WalletSend, "state" | "expiresAt">, execution: OneClickExecution | undefined, now: Date): SendState {
+export function nextSend(
+  current: Pick<WalletSend, "state" | "expiresAt">,
+  execution: OneClickExecution | undefined,
+  now: Date,
+): SendState {
   if (FINAL.has(current.state)) return current.state as SendState;
   const reported = execution ? STATE_OF[execution.status] : (current.state as SendState);
   // A send that is moving never goes back to waiting, or expires, because one status read was stale.
@@ -148,7 +206,8 @@ export function createSends(deps: SendDeps) {
   const asked = new Map<string, number>();
 
   async function tokenList(client: NonNullable<SendDeps["client"]>): Promise<OneClickToken[]> {
-    if (!tokens || now().getTime() - tokens.at > TOKENS_TTL_MS) tokens = { at: now().getTime(), list: await client.tokens() };
+    if (!tokens || now().getTime() - tokens.at > TOKENS_TTL_MS)
+      tokens = { at: now().getTime(), list: await client.tokens() };
     return tokens.list;
   }
 
@@ -170,17 +229,27 @@ export function createSends(deps: SendDeps) {
       throw unavailable(network.name);
     });
     const origin = list.find((item) => item.blockchain === "near" && item.symbol === "USDC");
-    const destination = list.find((item) => item.blockchain === network.blockchain && item.symbol === network.token.toUpperCase());
+    const destination = list.find(
+      (item) => item.blockchain === network.blockchain && item.symbol === network.token.toUpperCase(),
+    );
     if (!origin || !destination || destination.decimals !== network.decimals) throw unavailable(network.name);
     // The USDC the user holds is the one the vault accepts. Any other NEAR "USDC" is a different token.
-    if (origin.contractAddress !== undefined && origin.contractAddress !== deps.usdcContract) throw unavailable(network.name);
+    if (origin.contractAddress !== undefined && origin.contractAddress !== deps.usdcContract)
+      throw unavailable(network.name);
     return { origin, destination, client: deps.client };
   }
 
   async function networks(tokens: ReadonlySet<SendToken> = parseSendTokens(undefined)) {
     const list = deps.client ? await tokenList(deps.client).catch(() => null) : null;
     const listed = (network: Network) =>
-      Boolean(list?.some((item) => item.blockchain === network.blockchain && item.symbol === network.token.toUpperCase() && item.decimals === network.decimals));
+      Boolean(
+        list?.some(
+          (item) =>
+            item.blockchain === network.blockchain &&
+            item.symbol === network.token.toUpperCase() &&
+            item.decimals === network.decimals,
+        ),
+      );
     return {
       networks: SEND_NETWORKS.filter((network) => tokens.has(network.token)).map((network) => ({
         chain: network.chain,
@@ -199,11 +268,15 @@ export function createSends(deps: SendDeps) {
     const account = await unit((tx) => accountOf(tx, userId));
     const network = networkOf(input.chain);
     const address = typeof input.address === "string" ? input.address.trim() : "";
-    if (!network.isAddress(address)) throw invalidRequest(`That is not a ${network.name} address. Check it and try again.`);
+    if (!network.isAddress(address))
+      throw invalidRequest(`That is not a ${network.name} address. Check it and try again.`);
     const units = typeof input.amount === "string" ? parseUnits(input.amount, DECIMALS) : null;
     if (units === null || units <= 0n) throw invalidRequest("amount must be a positive decimal string.");
     const minimum = parseUnits(network.minimum, DECIMALS) as bigint;
-    if (units < minimum) throw invalidRequest(`The smallest amount you can send to ${network.name} is $${formatUnits(minimum, DECIMALS)}.`);
+    if (units < minimum)
+      throw invalidRequest(
+        `The smallest amount you can send to ${network.name} is $${formatUnits(minimum, DECIMALS)}.`,
+      );
 
     const picked = await route(network);
     const at = now();
@@ -245,7 +318,16 @@ export function createSends(deps: SendDeps) {
     } catch {
       throw unavailable(network.name);
     }
-    return { account, network, address, units, swap, receives, minReceives: sixDecimals(swap.minAmountOut, network.decimals), at };
+    return {
+      account,
+      network,
+      address,
+      units,
+      swap,
+      receives,
+      minReceives: sixDecimals(swap.minAmountOut, network.decimals),
+      at,
+    };
   }
 
   async function save(tx: Db, userId: string, quoted: Awaited<ReturnType<typeof quote>>): Promise<SendView> {
@@ -283,13 +365,27 @@ export function createSends(deps: SendDeps) {
     const destinationTx = execution?.destinationTxHashes[0] ?? row.destinationTx;
     const originTx = row.originTx ?? execution?.nearTxHashes[0] ?? execution?.originTxHashes[0] ?? null;
     const decimals = SEND_NETWORKS.find((network) => network.chain === row.chain)?.decimals ?? DECIMALS;
-    const reported = execution?.amountOut === undefined ? undefined : sixDecimals(execution.amountOut, decimals);
+    const reported =
+      execution?.amountOut === undefined ? undefined : sixDecimals(execution.amountOut, decimals);
     const deliveredUnits = state === "delivered" ? (reported ?? row.deliveredUnits) : row.deliveredUnits;
-    if (state === row.state && destinationTx === row.destinationTx && originTx === row.originTx && deliveredUnits === row.deliveredUnits) return row;
+    if (
+      state === row.state &&
+      destinationTx === row.destinationTx &&
+      originTx === row.originTx &&
+      deliveredUnits === row.deliveredUnits
+    )
+      return row;
     if (state === "refunded" || state === "failed") {
-      deps.log?.(`[sends] ${row.id}: 1Click ${execution?.status ?? state} a send to ${row.chain}; the USDC returns to ${row.account}`);
+      deps.log?.(
+        `[sends] ${row.id}: 1Click ${execution?.status ?? state} a send to ${row.chain}; the USDC returns to ${row.account}`,
+      );
     }
-    return unit((tx) => tx.walletSend.update({ where: { id: row.id }, data: { state, destinationTx, originTx, deliveredUnits } }));
+    return unit((tx) =>
+      tx.walletSend.update({
+        where: { id: row.id },
+        data: { state, destinationTx, originTx, deliveredUnits },
+      }),
+    );
   }
 
   // The app polls its own send while the user watches. 1Click is asked at most every REFRESH_MS per send.
@@ -308,7 +404,10 @@ export function createSends(deps: SendDeps) {
   async function sweep(unit: Unit): Promise<number> {
     const since = new Date(now().getTime() - FOLLOW_MS);
     const open = await unit((tx) =>
-      tx.walletSend.findMany({ where: { state: { in: ["awaiting", "moving"] }, createdAt: { gt: since } }, orderBy: { id: "asc" } }),
+      tx.walletSend.findMany({
+        where: { state: { in: ["awaiting", "moving"] }, createdAt: { gt: since } },
+        orderBy: { id: "asc" },
+      }),
     );
     let changed = 0;
     for (const row of open) if ((await follow(unit, row)).state !== row.state) changed += 1;
@@ -321,14 +420,25 @@ export function createSends(deps: SendDeps) {
 export type Sends = ReturnType<typeof createSends>;
 
 // The user's own ft_transfer to a send's deposit address is the moment it starts moving. Recorded from the relay.
-export async function markSendStarted(tx: Db, userId: string, depositAddress: string, txHash: string): Promise<boolean> {
+export async function markSendStarted(
+  tx: Db,
+  userId: string,
+  depositAddress: string,
+  txHash: string,
+): Promise<boolean> {
   const send = await tx.walletSend.findUnique({ where: { depositAddress } });
   if (!send || send.userId !== userId) return false;
-  if (send.state === "awaiting") await tx.walletSend.update({ where: { id: send.id }, data: { state: "moving", originTx: txHash } });
+  if (send.state === "awaiting")
+    await tx.walletSend.update({ where: { id: send.id }, data: { state: "moving", originTx: txHash } });
   return true;
 }
 
-export function startSendWatch(unit: Unit, sends: Sends, intervalMs: number, log: (message: string) => void): () => void {
+export function startSendWatch(
+  unit: Unit,
+  sends: Sends,
+  intervalMs: number,
+  log: (message: string) => void,
+): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;

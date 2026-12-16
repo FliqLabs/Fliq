@@ -29,26 +29,50 @@ function countryOf(code: string | undefined): Country {
 }
 
 // Table institutions come first in the table's order, then any a provider lists that the table does not know.
-export async function listInstitutions(adapters: readonly ProviderAdapter[], countryParam: string | undefined) {
+export async function listInstitutions(
+  adapters: readonly ProviderAdapter[],
+  countryParam: string | undefined,
+) {
   const country = countryOf(countryParam);
   const lower = country.toLowerCase();
-  const fromProviders = await Promise.all(adapters.map((adapter) => adapter.institutions(country).catch(() => [])));
+  const fromProviders = await Promise.all(
+    adapters.map((adapter) => adapter.institutions(country).catch(() => [])),
+  );
   const offered = new Map(fromProviders.flat().map((institution) => [institution.code, institution]));
   const featured = institutionsIn(country).filter((entry) => FEATURED_CODES.includes(entry.code));
-  for (const entry of featured) if (!offered.has(entry.code)) offered.set(entry.code, { code: entry.code, name: entry.name, type: entry.type });
+  for (const entry of featured)
+    if (!offered.has(entry.code))
+      offered.set(entry.code, { code: entry.code, name: entry.name, type: entry.type });
   const rank = new Map(institutionsIn(country).map((entry, index) => [entry.code, index]));
   const items = [...offered.values()]
-    .sort((a, b) => (rank.get(a.code) ?? Infinity) - (rank.get(b.code) ?? Infinity) || a.name.localeCompare(b.name))
-    .map((institution) => ({ code: institution.code, name: institutionName(institution.code), type: institution.type, country: lower, logo_key: logoKeyFor(institution.code) }));
+    .sort(
+      (a, b) =>
+        (rank.get(a.code) ?? Infinity) - (rank.get(b.code) ?? Infinity) || a.name.localeCompare(b.name),
+    )
+    .map((institution) => ({
+      code: institution.code,
+      name: institutionName(institution.code),
+      type: institution.type,
+      country: lower,
+      logo_key: logoKeyFor(institution.code),
+    }));
   return { items };
 }
 
 // Paycrest answers "OK" instead of a name for banks it cannot look up. Then the sender supplies the name
 // and the response says it was not confirmed by the bank.
-export function resolveName(bankName: string | null, supplied: string | undefined): { name: string; verified: boolean } {
+export function resolveName(
+  bankName: string | null,
+  supplied: string | undefined,
+): { name: string; verified: boolean } {
   if (bankName) return { name: bankName, verified: true };
   const name = supplied?.trim();
-  if (!name) throw new ApiError(422, "account_name_required", "The bank cannot confirm names for this account. Enter the account name.");
+  if (!name)
+    throw new ApiError(
+      422,
+      "account_name_required",
+      "The bank cannot confirm names for this account. Enter the account name.",
+    );
   return { name, verified: false };
 }
 
@@ -58,10 +82,20 @@ export async function verifyAccount(adapters: readonly ProviderAdapter[], lookup
   const country = countryOf(lookup.country);
   for (const adapter of adapters) {
     try {
-      const result = await lookupOnce(adapter, { institutionCode: lookup.bank, accountNumber: lookup.number, country });
+      const result = await lookupOnce(adapter, {
+        institutionCode: lookup.bank,
+        accountNumber: lookup.number,
+        country,
+      });
       if (!result.found) continue;
       const { name, verified } = resolveName(result.accountName, lookup.account_name);
-      return { bank: lookup.bank, number: lookup.number, account_name: name, institution: institutionName(lookup.bank), name_verified: verified };
+      return {
+        bank: lookup.bank,
+        number: lookup.number,
+        account_name: name,
+        institution: institutionName(lookup.bank),
+        name_verified: verified,
+      };
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
     }
@@ -82,11 +116,26 @@ async function lookupOnce(adapter: ProviderAdapter, check: Parameters<ProviderAd
 
 const CURRENCY: Record<Country, FiatCurrency> = { NG: "NGN", KE: "KES", GH: "GHS", ID: "IDR", PH: "PHP" };
 
-function view(config: Config, recipient: { id: string; institutionCode: string; accountCipher: Uint8Array; nameCipher: Uint8Array; createdAt: Date; own: boolean; isDefault: boolean }) {
+function view(
+  config: Config,
+  recipient: {
+    id: string;
+    institutionCode: string;
+    accountCipher: Uint8Array;
+    nameCipher: Uint8Array;
+    createdAt: Date;
+    own: boolean;
+    isDefault: boolean;
+  },
+) {
   return {
     recipient_id: recipient.id,
     account_name: decrypt(recipient.nameCipher, config.dataKey),
-    bank: { code: recipient.institutionCode, name: institutionName(recipient.institutionCode), logo_key: logoKeyFor(recipient.institutionCode) },
+    bank: {
+      code: recipient.institutionCode,
+      name: institutionName(recipient.institutionCode),
+      logo_key: logoKeyFor(recipient.institutionCode),
+    },
     account_last4: decrypt(recipient.accountCipher, config.dataKey).slice(-4),
     // So an app paying it later pays in the right currency. Nigerian unless the institution says otherwise.
     country: (findInstitution(recipient.institutionCode)?.country ?? "NG").toLowerCase(),
@@ -100,8 +149,15 @@ function view(config: Config, recipient: { id: string; institutionCode: string; 
 
 // A payout to a saved account by its id. The full number stays on the server: lists only ever show the last four,
 // so an app reinstalled from scratch can still pay the accounts it saved.
-export async function savedAccount(tx: Db, config: Config, userId: string, recipientId: string): Promise<{ bank: string; number: string }> {
-  const row = await tx.recipient.findFirst({ where: { id: recipientId, userId, savedAt: { not: null }, deletedAt: null } });
+export async function savedAccount(
+  tx: Db,
+  config: Config,
+  userId: string,
+  recipientId: string,
+): Promise<{ bank: string; number: string }> {
+  const row = await tx.recipient.findFirst({
+    where: { id: recipientId, userId, savedAt: { not: null }, deletedAt: null },
+  });
   if (!row) throw notFound("No such saved recipient.");
   return { bank: row.institutionCode, number: decrypt(row.accountCipher, config.dataKey) };
 }
@@ -115,7 +171,10 @@ export async function saveRecipient(unit: Unit, deps: RecipientDeps, userId: str
     const existing = await tx.recipient.findUnique({ where: { userId_lookupHash: { userId, lookupHash } } });
     if (existing?.savedAt && !existing.deletedAt) return { status: 200, body: view(deps.config, existing) };
     const saved = existing
-      ? await tx.recipient.update({ where: { id: existing.id }, data: { savedAt: new Date(), deletedAt: null } })
+      ? await tx.recipient.update({
+          where: { id: existing.id },
+          data: { savedAt: new Date(), deletedAt: null },
+        })
       : await tx.recipient.create({
           data: {
             id: newId("rcp"),
@@ -132,24 +191,45 @@ export async function saveRecipient(unit: Unit, deps: RecipientDeps, userId: str
 }
 
 export async function listRecipients(tx: Db, config: Config, userId: string) {
-  const rows = await tx.recipient.findMany({ where: { userId, savedAt: { not: null }, deletedAt: null }, orderBy: [{ own: "desc" }, { savedAt: "desc" }] });
+  const rows = await tx.recipient.findMany({
+    where: { userId, savedAt: { not: null }, deletedAt: null },
+    orderBy: [{ own: "desc" }, { savedAt: "desc" }],
+  });
   return { items: rows.map((row) => view(config, row)) };
 }
 
 // Only one default: setting it clears the previous one. The user's own accounts are listed first.
-export async function updateRecipient(tx: Db, config: Config, userId: string, recipientId: string, input: { own?: boolean; default?: boolean }) {
-  const recipient = await tx.recipient.findFirst({ where: { id: recipientId, userId, savedAt: { not: null }, deletedAt: null } });
+export async function updateRecipient(
+  tx: Db,
+  config: Config,
+  userId: string,
+  recipientId: string,
+  input: { own?: boolean; default?: boolean },
+) {
+  const recipient = await tx.recipient.findFirst({
+    where: { id: recipientId, userId, savedAt: { not: null }, deletedAt: null },
+  });
   if (!recipient) throw notFound("No such saved recipient.");
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`recipient:${userId}`}, 0))`;
-  if (input.default === true) await tx.recipient.updateMany({ where: { userId, isDefault: true, id: { not: recipientId } }, data: { isDefault: false } });
+  if (input.default === true)
+    await tx.recipient.updateMany({
+      where: { userId, isDefault: true, id: { not: recipientId } },
+      data: { isDefault: false },
+    });
   const updated = await tx.recipient.update({
     where: { id: recipientId },
-    data: { ...(input.own === undefined ? {} : { own: input.own }), ...(input.default === undefined ? {} : { isDefault: input.default }) },
+    data: {
+      ...(input.own === undefined ? {} : { own: input.own }),
+      ...(input.default === undefined ? {} : { isDefault: input.default }),
+    },
   });
   return view(config, updated);
 }
 
 export async function deleteRecipient(tx: Db, userId: string, recipientId: string): Promise<void> {
-  const removed = await tx.recipient.updateMany({ where: { id: recipientId, userId, savedAt: { not: null }, deletedAt: null }, data: { deletedAt: new Date(), isDefault: false } });
+  const removed = await tx.recipient.updateMany({
+    where: { id: recipientId, userId, savedAt: { not: null }, deletedAt: null },
+    data: { deletedAt: new Date(), isDefault: false },
+  });
   if (removed.count === 0) throw notFound("No such saved recipient.");
 }
