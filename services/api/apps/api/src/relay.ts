@@ -10,7 +10,7 @@ import {
 import { VaultError } from "../../../packages/chains/vault/index.js";
 import { newId } from "../../../packages/db/src/ids.js";
 import type { Db, Unit } from "./db.js";
-import { ApiError, invalidRequest, notFound } from "./errors.js";
+import { ApiError, conflict, invalidRequest, notFound } from "./errors.js";
 import type { Reply } from "./idempotency.js";
 import { holdSpend, releaseSpend, spendRef } from "./limits.js";
 import { recordObservedTransfer, recordOutsideSend } from "./people.js";
@@ -239,6 +239,23 @@ function spendOf(call: DelegateCall | null, contracts: RelayContracts): bigint |
   return leaves && UNITS.test(amount) ? BigInt(amount) : null;
 }
 
+// A person who moved to a dollar wallet no longer sees their vault balance, so a vault transfer from an older app
+// would land where they cannot see it. It is refused before anything is signed on chain, and the sender is told why.
+async function refuseUpgradedRecipient(
+  unit: Unit,
+  call: DelegateCall | null,
+  contracts: RelayContracts,
+): Promise<void> {
+  if (!call || call.receiverId !== contracts.vault || call.method !== "transfer") return;
+  const to = String(call.args.to_account ?? "");
+  if (!to) return;
+  const upgraded = await unit(async (tx) => {
+    const user = await tx.user.findFirst({ where: { nearAccount: to }, select: { id: true } });
+    return user ? tx.solanaWallet.findUnique({ where: { userId: user.id }, select: { id: true } }) : null;
+  });
+  if (upgraded) throw conflict("This person has moved to the new fliq. Update your app to pay them.");
+}
+
 // Which key a key-change delegate adds or removes. The relayer has already verified it, so a failure to read it here
 // only costs the record, never the relay.
 function keyChangeOf(signedDelegate: string): KeyChange | null {
@@ -312,6 +329,7 @@ export async function relayDelegate(
   if (delegate.keyChange && delegate.sender !== account)
     throw new ApiError(403, "forbidden", "Only your own account's keys can be changed.");
   if (!relayer) throw unavailable();
+  await refuseUpgradedRecipient(unit, delegate.call, contracts);
   const spend = spendOf(delegate.call, contracts);
   const ref = spendRef(signedDelegate);
   if (spend !== null) await unit((tx) => holdSpend(tx, userId, ref, spend, now()));
