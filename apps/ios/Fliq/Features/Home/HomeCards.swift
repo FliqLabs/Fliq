@@ -10,10 +10,10 @@ struct HomeCards: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var page = 0
 
-    enum Page: Int, CaseIterable { case move, verify, month, getPaid, cashOut }
+    enum Page: Int, CaseIterable { case oldBalance, move, verify, month, getPaid, cashOut }
 
     enum Sheet: String, Identifiable {
-        case move, verify
+        case oldBalance, move, verify
         var id: String { rawValue }
     }
 
@@ -25,6 +25,7 @@ struct HomeCards: View {
     private var pages: [Page] {
         Page.allCases.filter { page in
             switch page {
+            case .oldBalance: environment.rail == .dollar && environment.oldVault.balance >= OldBalance.smallest
             case .move: environment.dollarAPI != nil && environment.rail == .vault
             case .verify: environment.rail == .dollar && environment.kyc == .required
             case .getPaid: environment.profile.name != nil
@@ -61,6 +62,7 @@ struct HomeCards: View {
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {
+                case .oldBalance: MoveOldBalanceSheet().fittedSheet()
                 case .move: MoveDollarsSheet(balance: environment.vault.balance).fittedSheet()
                 case .verify:
                     if let api = environment.dollarAPI {
@@ -87,6 +89,7 @@ struct HomeCards: View {
         case .month: MonthCard(history: history)
         case .getPaid: if let name = environment.profile.name { tappable(GetPaidCard(name: name), action: onGetPaid) }
         case .cashOut: tappable(CashOutCard(rate: rate), action: onSend)
+        case .oldBalance: tappable(OldBalanceCard(balance: environment.oldVault.balance)) { sheet = .oldBalance }
         case .move: tappable(MoveDollarsCard(balance: environment.vault.balance)) { sheet = .move }
         case .verify: tappable(VerifyIdentityCard()) { sheet = .verify }
         }
