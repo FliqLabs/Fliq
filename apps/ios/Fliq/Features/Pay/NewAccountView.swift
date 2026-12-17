@@ -37,23 +37,37 @@ struct CountryChips: View {
     let selected: Country
     let onSelect: (Country) -> Void
 
+    /// Scrolls sideways so every name shows in full, and the chosen one slides into view.
     var body: some View {
-        HStack(spacing: 8) {
-            ForEach(Country.payable, id: \.self) { country in
-                Button { onSelect(country) } label: {
-                    HStack(spacing: 8) {
-                        CountryFlag(country: country)
-                        Text(country.name)
+        ScrollViewReader { reader in
+            ScrollView(.horizontal) {
+                HStack(spacing: 8) {
+                    ForEach(Country.payable, id: \.self) { country in
+                        Button { onSelect(country) } label: {
+                            HStack(spacing: 8) {
+                                CountryFlag(country: country, size: 24)
+                                Text(country.name).fixedSize()
+                            }
+                            .foregroundStyle(country == selected ? .black : Theme.textPrimary)
+                            .padding(.leading, 8)
+                            .padding(.trailing, 16)
+                            .frame(height: 42)
+                            .background { if country == selected { Capsule().fill(Color.white) } }
+                            .fliqGlass(Capsule(), interactive: true)
+                        }
+                        .buttonStyle(.pressable(scale: 0.95))
+                        .id(country)
+                        .accessibilityAddTraits(country == selected ? .isSelected : [])
                     }
-                    .foregroundStyle(country == selected ? .black : Theme.textSecondary)
-                    .padding(.leading, 12)
-                    .padding(.trailing, 16)
-                    .frame(height: 40)
-                    .background(country == selected ? Color.white : Theme.field, in: Capsule())
                 }
+                .padding(.horizontal, 16)
             }
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, -16)
+            .font(.system(size: 16, weight: .medium))
+            .animation(.snappy(duration: 0.25), value: selected)
+            .onChange(of: selected) { _, now in withAnimation(.snappy) { reader.scrollTo(now, anchor: .center) } }
         }
-        .font(.system(size: 16, weight: .medium))
     }
 }
 
