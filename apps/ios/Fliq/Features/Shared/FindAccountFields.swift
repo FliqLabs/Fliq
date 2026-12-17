@@ -160,7 +160,7 @@ struct FindAccountFields: View {
             .fliqGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .transition(.opacity)
         } else {
-            let shown = entry.isVerifying ? entry.asking : Array(guesses(entry).filter { !entry.ruledOut.contains($0) }.prefix(3))
+            let shown = entry.asking.count > 1 ? entry.asking : Array(guesses(entry).filter { !entry.ruledOut.contains($0) }.prefix(3))
             FlowChips {
                 ForEach(shown, id: \.self) { bank in
                     Button {
@@ -175,13 +175,14 @@ struct FindAccountFields: View {
                         .padding(.trailing, 14)
                         .frame(height: 40)
                         .fliqGlass(Capsule(), interactive: true)
-                        .opacity(entry.isVerifying ? 0.6 : 1)
                     }
                     .buttonStyle(.pressable(scale: 0.95))
-                    .disabled(entry.isVerifying)
                     .accessibilityIdentifier("bank-\(bank.code)")
                 }
-                Button { choosingProvider = true } label: {
+                Button {
+                    entry.stopChecking()
+                    choosingProvider = true
+                } label: {
                     HStack(spacing: 6) {
                         Icon("magnifyingglass", size: 14)
                         Text(method == .bank ? "Other bank" : "Other network").font(.system(size: 15, weight: .medium))
@@ -191,7 +192,6 @@ struct FindAccountFields: View {
                     .fliqGlass(Capsule(), interactive: true)
                 }
                 .buttonStyle(.pressable(scale: 0.95))
-                .disabled(entry.isVerifying)
             }
             .foregroundStyle(Theme.textPrimary)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shown)
