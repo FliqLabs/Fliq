@@ -73,7 +73,7 @@ final class SolanaMoneyTests: XCTestCase {
     func testAWalletSendTakesOnlySolanaAddressesThenDraftsApprovesAndFollowsIt() async {
         let api = RecordingDollarAPI()
         let model = WalletSendModel(api: api, transfers: DollarTransfers(api: api, stamp: { _ in "stamp" }))
-        model.address = "0x1234567890abcdef1234567890abcdef12345678"
+        model.address = "not-an-address"
         XCTAssertNotNil(model.addressProblem)
         XCTAssertFalse(model.canContinue)
         model.paste("  7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU \n")
@@ -88,9 +88,64 @@ final class SolanaMoneyTests: XCTestCase {
         XCTAssertEqual(model.amount, TokenAmount(baseUnits: 10_000_000))
         await model.send()
         let drafted = await api.drafted
-        XCTAssertEqual(drafted, [.wallet(address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")])
+        XCTAssertEqual(drafted, [.wallet(address: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", chain: "solana")])
         XCTAssertEqual(model.stage, .done)
         XCTAssertEqual(model.explorer?.absoluteString, "https://solscan.io/tx/sig-1")
+    }
+
+    @MainActor
+    func testAWalletSentToComesBackAsRecentAndIsOfferedASave() async {
+        let api = RecordingDollarAPI()
+        let book = WalletBook(keychain: nil)
+        let model = WalletSendModel(api: api, transfers: DollarTransfers(api: api, stamp: { _ in "stamp" }), wallets: book)
+        XCTAssertTrue(model.recentWallets.isEmpty)
+        model.paste("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")
+        model.toAmount()
+        _ = model.type("2")
+        await model.send()
+        XCTAssertEqual(model.stage, .done)
+        XCTAssertTrue(model.offersToSave, "A new address is offered a name after the send")
+
+        let next = WalletSendModel(api: api, transfers: DollarTransfers(api: api, stamp: { _ in "stamp" }), wallets: book)
+        XCTAssertEqual(next.recentWallets.map(\.address), ["7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU"])
+        next.pick(address: next.recentWallets[0].address, chain: .solana)
+        XCTAssertEqual(next.stage, .amount, "A recent wallet goes straight to the amount")
+    }
+
+    func testAWalletAddressPicksItsNetworkAndAnOxAddressAsksWhich() {
+        let api = RecordingDollarAPI()
+        let model = WalletSendModel(api: api, transfers: DollarTransfers(api: api, stamp: { _ in "stamp" }))
+        model.paste("0x1234567890abcdef1234567890abcdef12345678")
+        XCTAssertNil(model.addressProblem, "An 0x address is valid on Base and the other EVM networks")
+        XCTAssertTrue(model.needsNetworkChoice)
+        XCTAssertEqual(model.chain, .base, "Base first, the cheapest and most used")
+        model.chain = .ethereum
+        _ = model.type("5")
+        XCTAssertTrue(model.isBelowMinimum, "Ethereum's fee makes $10 the smallest send")
+        XCTAssertNotNil(model.minimumNote)
+        model.paste("TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7")
+        XCTAssertEqual(model.chain, .tron)
+        XCTAssertFalse(model.needsNetworkChoice)
+        model.paste("7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU")
+        XCTAssertEqual(model.chain, .solana)
+        XCTAssertFalse(model.isCrossing)
+    }
+
+    func testASendToAnotherNetworkWaitsForTheCrossingBeforeDone() async {
+        let api = RecordingDollarAPI(crossing: "snd_1")
+        let sends = FixtureSendsAPI()
+        _ = try? await sends.start(chain: "base", address: "0x1234567890abcdef1234567890abcdef12345678", amount: TokenAmount(baseUnits: 5_000_000), idempotencyKey: "k")
+        let model = WalletSendModel(api: api, transfers: DollarTransfers(api: api, stamp: { _ in "stamp" }), sends: sends, address: "0x1234567890abcdef1234567890abcdef12345678")
+        XCTAssertEqual(model.chain, .base)
+        model.toAmount()
+        await model.loadBalance()
+        _ = model.type("5")
+        await model.send()
+        let drafted = await api.drafted
+        XCTAssertEqual(drafted, [.wallet(address: "0x1234567890abcdef1234567890abcdef12345678", chain: "base")])
+        XCTAssertTrue(model.leftSolana)
+        XCTAssertEqual(model.stage, .done, "Done only once the crossing is delivered")
+        XCTAssertEqual(model.explorer?.absoluteString, "https://basescan.org/tx/demo")
     }
 
     func testOnlySignOnlySendsCanUseThisIPhonesKey() async throws {
@@ -125,7 +180,10 @@ private actor RecordingDollarAPI: DollarAPI {
     private let outcome: DollarSendResult.State
     private let needsIdentity: Bool
 
-    init(outcome: DollarSendResult.State = .sending, needsIdentity: Bool = false) {
+    private let crossing: String?
+
+    init(outcome: DollarSendResult.State = .sending, needsIdentity: Bool = false, crossing: String? = nil) {
+        self.crossing = crossing
         self.outcome = outcome
         self.needsIdentity = needsIdentity
     }
@@ -136,11 +194,13 @@ private actor RecordingDollarAPI: DollarAPI {
 
     func draftSend(to recipient: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft {
         drafted.append(recipient)
-        return DollarSendDraft(
+        var draft = DollarSendDraft(
             sendId: "sos_1", toName: "Tobi A.", usd: usd.decimalString, feeUsd: "0.00",
             receive: .init(amount: usd.decimalString, currency: "USD"),
             approval: DollarApproval(body: "{\"send\":1}", rpId: "fliq.cash", credentialIds: [])
         )
+        draft.crossingId = crossing
+        return draft
     }
 
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {

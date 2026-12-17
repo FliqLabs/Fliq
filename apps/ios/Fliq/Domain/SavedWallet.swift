@@ -19,6 +19,17 @@ struct SavedWallet: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// An address sent to from this iPhone, kept only here.
+struct RecentWallet: Codable, Hashable, Identifiable, Sendable {
+    let chain: String
+    let address: String
+    let sentAt: Date
+
+    var id: String { "\(chain):\(address)" }
+    var network: WalletChain? { WalletChain(rawValue: chain) }
+    var shortAddress: String { WalletAddress.short(address, on: chain) }
+}
+
 struct SavedWalletList: Decodable, Sendable {
     let items: [SavedWallet]
 }
@@ -32,7 +43,7 @@ struct SavedWalletInput: Encodable, Equatable, Sendable {
 
 /// The networks a wallet can be saved on: the ones the send flow can reach.
 enum WalletChain: String, CaseIterable, Identifiable, Sendable {
-    case near, solana, base, tron, bnb
+    case near, solana, base, arbitrum, polygon, ethereum, bnb, tron
 
     var id: String { rawValue }
 
@@ -41,6 +52,9 @@ enum WalletChain: String, CaseIterable, Identifiable, Sendable {
         case .near: "NEAR"
         case .solana: "Solana"
         case .base: "Base"
+        case .arbitrum: "Arbitrum"
+        case .polygon: "Polygon"
+        case .ethereum: "Ethereum"
         case .tron: "Tron"
         case .bnb: "BNB Chain"
         }
@@ -52,6 +66,9 @@ enum WalletChain: String, CaseIterable, Identifiable, Sendable {
         case .near: "ChainNEAR"
         case .solana: "ChainSolana"
         case .base: "ChainBase"
+        case .arbitrum: "ChainArbitrum"
+        case .polygon: "ChainPolygon"
+        case .ethereum: "ChainEthereum"
         case .tron: "ChainTron"
         case .bnb: "ChainBnb"
         }
@@ -63,6 +80,27 @@ enum WalletChain: String, CaseIterable, Identifiable, Sendable {
     /// Enough of a network to check an address against.
     var network: SendNetwork {
         self == .near ? .near : SendNetwork(chain: rawValue, name: name, minimum: "0", etaSeconds: 0, available: true, token: token)
+    }
+
+    /// Networks that share 0x addresses: one address works on all of them, so the person picks which.
+    static let evm: [WalletChain] = [.base, .arbitrum, .polygon, .ethereum, .bnb]
+
+    /// The smallest send worth making there: below it the network fee would eat most of it.
+    var minimum: TokenAmount {
+        switch self {
+        case .ethereum, .tron: TokenAmount(decimalString: "10") ?? .zero
+        case .near, .solana: TokenAmount(decimalString: "0.01") ?? .zero
+        default: TokenAmount(decimalString: "1") ?? .zero
+        }
+    }
+
+    /// About how long a send takes to land there.
+    var eta: String {
+        switch self {
+        case .solana, .near: "a few seconds"
+        case .tron: "about a minute"
+        default: "under a minute"
+        }
     }
 
     /// The network an address plainly belongs to, so a pasted address picks its own. An 0x address fits Base and BNB

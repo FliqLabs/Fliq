@@ -48,7 +48,7 @@ struct HTTPDollarAPI: DollarAPI {
         let to: [String: String] = switch recipient {
         case .person(let handle): ["person": handle]
         case .bank(let recipientId): ["recipient_id": recipientId]
-        case .wallet(let address): ["address": address]
+        case .wallet(let address, let chain): chain == "solana" ? ["address": address] : ["address": address, "chain": chain]
         }
         return try await client.send("POST", "sends/dollars", body: Draft(to: to, usd: usd.decimalString))
     }
@@ -166,7 +166,7 @@ actor FixtureDollarAPI: DollarAPI {
         let name = switch recipient {
         case .person: "Tobi A."
         case .bank: "Ada Obi"
-        case .wallet(let address): "\(address.prefix(4))…\(address.suffix(4))"
+        case .wallet(let address, _): "\(address.prefix(4))…\(address.suffix(4))"
         }
         return DollarSendDraft(
             sendId: "sos_01m9kd2x4c8t7q6n5r3w2y1z0a", toName: name, usd: amount.decimalString, feeUsd: "0.00",
