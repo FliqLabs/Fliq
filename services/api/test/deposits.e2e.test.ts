@@ -7,7 +7,7 @@ import { buildApp } from "../apps/api/src/app.js";
 import type { EmailSender } from "../apps/api/src/auth/email-links.js";
 import { loadConfig } from "../apps/api/src/config.js";
 import { createDatabase, unitOf } from "../apps/api/src/db.js";
-import { createDeposits, numeric } from "../apps/api/src/deposits.js";
+import { createDeposits, numeric, SOLANA_USDC_MINT } from "../apps/api/src/deposits.js";
 import { createHandlers } from "../apps/api/src/handlers.js";
 import { DEFAULT_VELOCITY } from "../apps/api/src/payouts.js";
 import { sandboxAdapters } from "../apps/api/src/sandbox.js";
@@ -63,7 +63,7 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
     const client: OneClickClient = {
       ...real,
       // Live 1Click names each Solana token's mint; the mock does not.
-      tokens: async () => (await real.tokens()).map((token) => (token.blockchain === "sol" ? { ...token, contractAddress: `mint-${token.symbol}` } : token)),
+      tokens: async () => (await real.tokens()).map((token) => (token.blockchain === "sol" ? { ...token, contractAddress: token.symbol === "USDC" ? SOLANA_USDC_MINT : `mint-${token.symbol}` } : token)),
       quote: async (input, options) => {
         if (oneClick.quoteRefusals > 0) {
           oneClick.quoteRefusals -= 1;
@@ -134,6 +134,7 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
       await tx.$executeRaw`DELETE FROM ledger.balances WHERE account_id IN (SELECT id FROM ledger.accounts WHERE code LIKE ${`%${suffix}%`})`;
       await tx.$executeRaw`DELETE FROM ledger.accounts WHERE code LIKE ${`%${suffix}%`}`;
       await tx.$executeRaw`DELETE FROM core.vault_deposits WHERE user_id = ANY(${ids}::text[])`;
+      await tx.$executeRaw`DELETE FROM core.solana_wallets WHERE user_id = ANY(${ids}::text[])`;
       await tx.$executeRaw`DELETE FROM developer.idempotency_records WHERE scope = ANY(${ids}::text[])`;
       await tx.$executeRaw`DELETE FROM auth.sessions WHERE user_id = ANY(${ids}::text[])`;
       await tx.$executeRaw`DELETE FROM auth.users WHERE id = ANY(${ids}::text[])`;
@@ -249,6 +250,30 @@ describe.skipIf(!enabled)("topping up the vault from another chain", () => {
     await read(user.headers, deposit.deposit_id);
     expect(await vault.getBalance(user.account)).toMatchObject({ available: 199_800_199n });
     expect(landed.used).toBe(true);
+  }, 90_000);
+
+  it("reserves an address on Base that lands as USDC in the user's Solana wallet and leaves the vault alone", async () => {
+    const user = await holder("wallet");
+    const owner = await unit((tx) => tx.user.findFirstOrThrow({ where: { email: `deposits+wallet-${suffix}@example.test` } }));
+    const address = `So1${suffix}WaLLet${randomBytes(8).toString("hex")}`;
+    const payload = { token: "usdc", chain: "base", amount: "20.00", to: "wallet" };
+    // Not until fliq has opened the wallet's USDC account: before that, nothing can land in it.
+    await unit((tx) => tx.solanaWallet.create({ data: { id: `sw_${suffix}`, userId: owner.id, subOrganizationId: `sub_${suffix}`, walletId: `w_${suffix}`, address, usdcAccountReady: false } }));
+    expect((await reserve(user.headers, `w0-${suffix}`, payload)).statusCode).toBe(409);
+    await unit((tx) => tx.solanaWallet.update({ where: { address }, data: { usdcAccountReady: true } }));
+    expect((await reserve(user.headers, `ws-${suffix}`, { ...payload, chain: "solana" })).statusCode).toBe(400);
+
+    const created = await reserve(user.headers, `w-${suffix}`, payload);
+    expect(created.statusCode, created.body).toBe(201);
+    const deposit = created.json();
+    const row = await unit((tx) => tx.vaultDeposit.findUniqueOrThrow({ where: { id: deposit.deposit_id } }));
+    expect(row.solanaAddress).toBe(address);
+    expect(row.quote).toMatchObject({ quoteRequest: { recipient: address, destinationAsset: expect.stringContaining("sol") } });
+
+    await send(deposit.address, 20_000_000n);
+    await pollUntil(user.headers, deposit.deposit_id, "landed");
+    expect(await vault.getBalance(user.account)).toMatchObject({ available: 0n });
+    expect(await unit((tx) => vaultMirror(tx, user.account, "USDC"))).toEqual({ available: 0n, reserved: 0n });
   }, 90_000);
 
   // 5 Dec: a second transfer to an address that had taken one was lost. A retry of the key must not hand it back.

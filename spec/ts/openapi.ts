@@ -3316,6 +3316,11 @@ export interface components {
              * @enum {string}
              */
             via?: "wallet" | "bank";
+            /**
+             * @description wallet lands the money as USDC in the user's Solana dollar wallet instead of the NEAR vault. Defaults to vault.
+             * @enum {string}
+             */
+            to?: "vault" | "wallet";
         };
         /**
          * @description waiting: nothing has arrived. seen: the transfer is on the source chain. underpaid: less than minimum arrived; more can be sent until reserved_until, after that it is refunded. bridging: moving to NEAR. landed: in the vault. refunded: returned to the user's NEAR account. expired: nothing arrived in time. failed: NEAR Intents could not complete it and support has been told.

@@ -5436,6 +5436,10 @@ components:
           type: string
           enum: [wallet, bank]
           description: bank when the user pays from their bank through the on-ramp partner, so fliq names their bank and not the chain. Defaults to wallet.
+        to:
+          type: string
+          enum: [vault, wallet]
+          description: wallet lands the money as USDC in the user's Solana dollar wallet instead of the NEAR vault. Defaults to vault.
     DepositState:
       type: string
       description: >-

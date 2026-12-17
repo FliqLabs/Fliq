@@ -134,7 +134,12 @@ export interface DepositInput {
   chain: DepositChain;
   amount: string;
   via?: "wallet" | "bank";
+  // "wallet" lands in the user's Solana dollar wallet instead of the NEAR vault.
+  to?: "vault" | "wallet";
 }
+
+// The USDC a Solana dollar wallet holds. Checked against 1Click's token list on 17 Dec 2026.
+export const SOLANA_USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 
 export const topUpMessage = (account: string) => JSON.stringify({ top_up: { account_id: account } });
 
@@ -353,6 +358,15 @@ function intentsError(error: unknown, chain: string): ApiError {
   throw error;
 }
 
+// The user's Solana dollar wallet, once it can hold USDC.
+export async function solanaWalletOf(tx: Db, userId: string): Promise<string> {
+  const wallet = await tx.solanaWallet.findUnique({ where: { userId }, select: { address: true, usdcAccountReady: true } });
+  if (!wallet) throw notFound("You don't have a dollar wallet yet.");
+  if (!wallet.usdcAccountReady)
+    throw new ApiError(409, "conflict", "Your wallet is still being set up. Try again in a minute.");
+  return wallet.address;
+}
+
 export async function vaultAccountOf(tx: Db, userId: string): Promise<string> {
   const user = await tx.user.findUnique({ where: { id: userId }, select: { nearAccount: true } });
   if (!user?.nearAccount) throw notFound("Claim a fliq name to get a vault.");
@@ -360,6 +374,11 @@ export async function vaultAccountOf(tx: Db, userId: string): Promise<string> {
 }
 
 export function createDeposits(deps: DepositDeps) {
+  // Who 1Click delivers to: the vault with a message naming the account, or a Solana wallet straight.
+  const landing = (account: string, toSolana: string | undefined) =>
+    toSolana
+      ? { recipient: toSolana }
+      : { recipient: deps.vaultAccount, customRecipientMsg: topUpMessage(account) };
   const now = deps.now ?? (() => new Date());
   let tokens: { at: number; list: OneClickToken[] } | null = null;
 
@@ -370,7 +389,8 @@ export function createDeposits(deps: DepositDeps) {
   }
 
   // The destination must be the USDC the vault accepts: any other token is handed back by ft_on_transfer and lost to the sender.
-  async function route(token: DepositToken, chain: DepositChain) {
+  // With toSolana, the destination is USDC on Solana, delivered to that wallet; nothing touches the vault.
+  async function route(token: DepositToken, chain: DepositChain, toSolana?: string) {
     const source = DEPOSIT_SOURCES.find((item) => item.token === token && item.chain === chain);
     if (!source) throw invalidRequest(`${token.toUpperCase()} on ${chain} is not a way to top up.`);
     if (!deps.client) throw unavailable(chain);
@@ -380,11 +400,20 @@ export function createDeposits(deps: DepositDeps) {
     const origin = list.find(
       (item) => item.blockchain === ONECLICK_BLOCKCHAIN[chain] && item.symbol.toLowerCase() === token,
     );
+    if (toSolana) {
+      if (chain === "solana" && token === "usdc")
+        throw invalidRequest("USDC on Solana goes straight to your wallet address; there is no address to reserve.");
+      const destination = list.find(
+        (item) => item.blockchain === "sol" && item.symbol === "USDC" && item.contractAddress === SOLANA_USDC_MINT,
+      );
+      if (!origin || !destination) throw unavailable(chain);
+      return { source, origin, destination, client: deps.client, toSolana };
+    }
     const destination = list.find((item) => item.blockchain === "near" && item.symbol === "USDC");
     if (!origin || !destination) throw unavailable(chain);
     if (destination.contractAddress !== undefined && destination.contractAddress !== deps.usdcContract)
       throw unavailable(chain);
-    return { source, origin, destination, client: deps.client };
+    return { source, origin, destination, client: deps.client, toSolana: undefined as string | undefined };
   }
 
   function amountOf(input: { amount: string }, origin: OneClickToken, source: Source): bigint {
@@ -418,8 +447,7 @@ export function createDeposits(deps: DepositDeps) {
         // The sender's address on the origin chain is unknown, so refunds go to the user's own NEAR account.
         refundTo: account,
         refundType: "INTENTS",
-        recipient: deps.vaultAccount,
-        customRecipientMsg: topUpMessage(account),
+        ...landing(account, picked.toSolana),
         deadline,
         appFees: [],
       });
@@ -468,8 +496,7 @@ export function createDeposits(deps: DepositDeps) {
         amount: units,
         refundTo: account,
         refundType: "INTENTS",
-        recipient: deps.vaultAccount,
-        customRecipientMsg: topUpMessage(account),
+        ...landing(account, picked.toSolana),
         deadline,
         appFees: [],
       })
@@ -506,7 +533,8 @@ export function createDeposits(deps: DepositDeps) {
     const account = await unit((tx) => vaultAccountOf(tx, userId));
     if (input.chain === "near")
       throw invalidRequest("USDC on NEAR goes straight to your account; there is nothing to estimate.");
-    const picked = await route(input.token, input.chain);
+    const toSolana = input.to === "wallet" ? await unit((tx) => solanaWalletOf(tx, userId)) : undefined;
+    const picked = await route(input.token, input.chain, toSolana);
     const units = amountOf(input, picked.origin, picked.source);
     const quote = await flexQuote(
       true,
@@ -532,7 +560,8 @@ export function createDeposits(deps: DepositDeps) {
     const account = await vaultAccountOf(tx, userId);
     if (input.chain === "near")
       throw invalidRequest(`Send USDC on NEAR straight to ${account}; there is no address to reserve.`);
-    const picked = await route(input.token, input.chain);
+    const toSolana = input.to === "wallet" ? await solanaWalletOf(tx, userId) : undefined;
+    const picked = await route(input.token, input.chain, toSolana);
     const units = amountOf(input, picked.origin, picked.source);
     const reservedUntil = new Date(now().getTime() + picked.source.watchMinutes * 60_000);
     const quote = await addressQuote(account, picked, units, reservedUntil);
@@ -555,6 +584,7 @@ export function createDeposits(deps: DepositDeps) {
         etaSeconds: Math.max(quote.timeEstimateSeconds, 1),
         reservedUntil: quote.deadline ?? reservedUntil,
         quote: quote.raw as object,
+        solanaAddress: toSolana ?? null,
       },
     });
     return depositView(row, deps.publicBaseUrl);
@@ -630,7 +660,8 @@ export function createDeposits(deps: DepositDeps) {
         where: { id: row.id },
         data: { ...data, polledAt: at, updatedAt: next.state === current.state ? current.updatedAt : at },
       });
-      if (landedNow) {
+      // A deposit to a Solana wallet is already in the wallet when 1Click says it landed: the vault has nothing to credit.
+      if (landedNow && !saved.solanaAddress) {
         await postEntry(tx, vaultCredited(saved.id, saved.account, "USDC", saved.landedUnits as bigint));
         await markRequestPaid(tx, saved);
       }
@@ -643,7 +674,7 @@ export function createDeposits(deps: DepositDeps) {
     });
     if (problem) deps.alert?.(problem);
     if (sighted) tellOneClick(updated);
-    if (landed)
+    if (landed && !updated.solanaAddress)
       await deps.onLanded?.({
         account: updated.account,
         units: updated.landedUnits as bigint,
