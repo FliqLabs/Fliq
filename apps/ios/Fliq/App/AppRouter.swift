@@ -1,4 +1,5 @@
 import Observation
+import SwiftUI
 
 enum AppRoute: Hashable {
     case send
@@ -6,7 +7,6 @@ enum AppRoute: Hashable {
     case payPerson
     case payAmount
     case payQuote
-    case paySending
     case payPaid
     case payRefunded
     case agents
@@ -44,5 +44,12 @@ final class AppRouter {
 
     func reset() {
         path.removeAll()
+    }
+
+    /// Back to Home with no slide, for when something covers the screen while it changes.
+    func resetUnseen() {
+        var unseen = Transaction()
+        unseen.disablesAnimations = true
+        withTransaction(unseen) { path.removeAll() }
     }
 }

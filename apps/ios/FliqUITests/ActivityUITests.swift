@@ -45,10 +45,13 @@ final class ActivityUITests: XCTestCase {
         snap("a2-routes")
         app.buttons["Close"].tap()
 
-        app.buttons["Confirm with Face ID"].tap()
-        XCTAssertTrue(app.buttons["Keep it in the vault"].waitForExistence(timeout: 10))
+        app.slideToSend()
+        let back = app.buttons.matching(NSPredicate(format: "identifier == 'home.flight' AND label == 'Sent back to you'")).firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 25), "The top of Home says the money came back")
+        back.tap()
+        XCTAssertTrue(app.buttons["Keep it in my balance"].waitForExistence(timeout: 5))
         snap("a3-refunded")
-        app.buttons["Keep it in the vault"].tap()
+        app.buttons["Keep it in my balance"].tap()
 
         app.buttons["Activity"].tap()
         let refundedRow = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Refunded")).firstMatch

@@ -31,11 +31,8 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "No system keyboard for amounts")
         app.buttons["5"].tap()
         app.buttons["Continue"].tap()
-        XCTAssertTrue(app.buttons["Confirm with Face ID"].waitForExistence(timeout: 3))
-        app.buttons["Confirm with Face ID"].tap()
-        let close = app.buttons["Close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        close.tap()
+        app.slideToSend()
+        XCTAssertTrue(app.buttons["home.flight"].waitForExistence(timeout: 12))
 
         app.buttons["Profile"].tap()
         XCTAssertTrue(app.staticTexts["Live rates, all providers"].waitForExistence(timeout: 3))

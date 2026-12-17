@@ -45,7 +45,7 @@ extension ActivityItem {
         case .deposit, .transferIn: return "+" + dollars
         case .transferOut: return "-" + dollars
         default:
-            guard let local, let value = Int(local.amount) else { return dollars }
+            guard let local, let value = Int(local.amount) ?? Double(local.amount).map({ Int($0) }) else { return dollars }
             guard let currency = Currency(rawValue: local.currency.lowercased()) else { return "\(local.currency) \(local.amount)" }
             return Money.local(value, currency)
         }

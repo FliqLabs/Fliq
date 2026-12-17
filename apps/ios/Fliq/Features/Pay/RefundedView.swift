@@ -23,8 +23,9 @@ struct RefundedView: View {
             }
             .padding(.top, 36)
 
-            timeline
-                .padding(.top, 30)
+            if payout.history.contains(where: { title(for: $0.state) != nil }) {
+                timeline.padding(.top, 30)
+            }
 
             if let next = nextBest {
                 HStack(spacing: 14) {
@@ -50,7 +51,7 @@ struct RefundedView: View {
                 Button("Get a new quote", action: onTryAgain)
                     .buttonStyle(PrimaryButtonStyle(filled: true))
             }
-            Button("Keep it in the vault") { environment.router.reset() }
+            Button("Keep it in my balance") { environment.router.reset() }
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .frame(height: 40)

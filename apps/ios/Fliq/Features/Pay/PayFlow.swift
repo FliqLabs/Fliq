@@ -209,13 +209,14 @@ final class PayFlow {
     private var unsigned: (quoteId: String, account: Account, payout: Payout, at: Date)?
     static let unsignedReuse: TimeInterval = 120
 
-    func send() async -> Bool {
+    /// `onSigned` runs the moment Face ID has passed, before the send is handed over. Only the dollar wallet can tell.
+    func send(onSigned: @escaping @Sendable () async -> Void = {}) async -> Bool {
         guard let quote, let verified, !isSending else { return false }
         if let overBalanceWithFeesMessage {
             errorMessage = overBalanceWithFeesMessage
             return false
         }
-        if let dollar, let dollarDraft { return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar) }
+        if let dollar, let dollarDraft { return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar, onSigned: onSigned) }
         isSending = true
         defer { isSending = false }
         do {
@@ -333,11 +334,15 @@ final class PayFlow {
         return try await api.saveRecipient(input).recipientId
     }
 
-    private func sendCashOut(_ draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount, with dollar: DollarTransfers) async -> Bool {
+    private func sendCashOut(_ draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount, with dollar: DollarTransfers, onSigned: @escaping @Sendable () async -> Void) async -> Bool {
         isSending = true
         defer { isSending = false }
+        let signed = Signed()
         do {
-            try await dollar.approve(draft)
+            try await dollar.approve(draft) {
+                await signed.mark()
+                await onSigned()
+            }
             dollarDraft = nil
             cashOutId = draft.cashOutId
             let made = Self.payout(from: draft, quote: quote, to: account)
@@ -353,9 +358,21 @@ final class PayFlow {
         } catch APIError.server(_, let detail) {
             errorMessage = "\(detail.message) Nothing moved."
         } catch {
-            errorMessage = SignFailure.isCancel(error) ? nil : "The payout didn't start. Nothing moved."
+            if SignFailure.isCancel(error) {
+                errorMessage = nil
+            } else if await signed.isMarked {
+                // Approved, then the connection dropped: it may have gone, so nobody is told that it didn't.
+                errorMessage = "We lost the connection after you approved it. Check Activity before trying again."
+            } else {
+                errorMessage = "The payout didn't start. Nothing moved."
+            }
         }
         return false
+    }
+
+    private actor Signed {
+        private(set) var isMarked = false
+        func mark() { isMarked = true }
     }
 
     /// Follows an approved cash-out until the bank is paid or it closes, keeping the receipt and Activity current.
@@ -386,10 +403,10 @@ final class PayFlow {
         )
     }
 
-    /// What the receipt shows for an approved cash-out. Its progress is followed in Activity.
+    /// What the receipt shows for an approved cash-out, under the id Activity lists it by, so it never shows twice.
     static func payout(from draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount) -> Payout {
         Payout(
-            payoutId: draft.sendId, state: .withProvider, accountName: draft.toName,
+            payoutId: draft.cashOutId ?? draft.sendId, state: .withProvider, accountName: draft.toName,
             account: Account(bank: account.bank, number: account.number), amount: quote.amount, receive: quote.receive,
             currency: quote.currency, rate: quote.rate, fees: quote.fees, provider: quote.provider,
             deposit: Deposit(chain: "solana", address: "", amount: quote.debit ?? quote.amount), providerOrder: nil,

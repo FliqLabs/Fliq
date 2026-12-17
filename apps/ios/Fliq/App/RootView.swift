@@ -47,7 +47,7 @@ struct RootView: View {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) })
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onOpenFlight: openFlight)
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,
@@ -90,6 +90,25 @@ struct RootView: View {
         .task { await SigningAccess(recovery: environment.recovery, passkey: .signedIn).addThisIPhoneAfterSignIn() }
         .blur(radius: choice == nil ? 0 : 12)
         .overlay { choiceCard }
+        .overlay {
+            if environment.flight.isCovering, let trip = environment.flight.trip {
+                SendFlightView(flight: environment.flight, trip: trip)
+                    .id(trip.id)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: environment.flight.isCovering)
+        // Home means Home, even when the send started from Recipients.
+        .onChange(of: environment.flight.isAccepted) { _, accepted in
+            if accepted { showsRecipients = false }
+        }
+        .onChange(of: environment.flight.outcome) { _, outcome in
+            guard outcome != .moving else { return }
+            Task {
+                await environment.refreshVault()
+                await environment.refreshActivity()
+            }
+        }
         .alert("Sending to a wallet is coming soon", isPresented: $walletSendSoon) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -331,6 +350,8 @@ struct RootView: View {
         }
         let model = WalletSendModel(api: dollarAPI, transfers: transfers, sends: environment.sends, wallets: environment.wallets, address: address, chain: chain)
         if model.canContinue { model.toAmount() }
+        model.flight = environment.flight
+        model.onTaken = { environment.router.resetUnseen() }
         walletSend = model
         environment.router.push(.walletSend)
     }
@@ -348,6 +369,27 @@ struct RootView: View {
                 await environment.inbox.load()
             }
         )
+    }
+
+    /// The pill at the top of Home opens what it is about: the receipt, or where the money is now.
+    private func openFlight(_ trip: MoneyInFlight.Trip) {
+        let outcome = environment.flight.outcome
+        switch trip.source {
+        case .bank(let paid):
+            guard let payout = paid.payout else { return }
+            flow = paid
+            switch outcome {
+            case .sent: environment.router.push(.payPaid)
+            case .returned: environment.router.push(.payRefunded)
+            case .moving, .failed: environment.router.push(.receipt(payoutId: payout.payoutId))
+            }
+        case .wallet(let sent):
+            walletSend = sent
+            environment.router.push(.walletSend)
+        // Home shows a line from Activity itself.
+        case .line: break
+        }
+        if outcome != .moving { environment.flight.dismiss() }
     }
 
     private func startBankDeposit() {
@@ -388,7 +430,7 @@ struct RootView: View {
             } else {
                 PayoutLoader(id: id) { receipt(for: $0) }
             }
-        case .payNew, .payAmount, .payQuote, .paySending, .payPaid, .payRefunded:
+        case .payNew, .payAmount, .payQuote, .payPaid, .payRefunded:
             if let flow { payStep(route, flow) }
         case .payPerson:
             if let personFlow {
@@ -490,7 +532,6 @@ struct RootView: View {
         case .payNew: NewAccountView(flow: flow)
         case .payAmount: AmountView(flow: flow)
         case .payQuote: QuoteView(flow: flow)
-        case .paySending: SendingView(flow: flow)
         case .payPaid:
             if let payout = flow.payout { PaidView(payout: payout, justSent: true) }
         case .payRefunded:
@@ -547,7 +588,7 @@ private struct SendingReceipt: View {
     @Environment(AppEnvironment.self) private var environment
 
     var body: some View {
-        let started = payout.history.first?.at ?? .now
+        let started = environment.activity.entry(id: payout.payoutId)?.startedAt ?? payout.history.first?.at ?? .now
         let entry = ActivityStore.Entry(payout: payout, source: .mine, startedAt: started)
         ActivityDetailSheet(line: ActivityLine(.local(entry), institutions: environment.activity.institutions), closes: false)
             .toolbarTitleDisplayMode(.inline)

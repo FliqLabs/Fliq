@@ -34,6 +34,12 @@ final class WalletSendModel {
     /// Set once Face ID approved, so the progress shows that step done.
     private(set) var approved = false
     private(set) var signature: String?
+    /// The send's id in Activity, once drafted.
+    private(set) var sendId: String?
+    /// Shows the send crossing and then follows it at the top of Home. Without it the progress stays on this screen.
+    @ObservationIgnored var flight: MoneyInFlight?
+    /// Puts Home back, called once the animation covers the screen.
+    @ObservationIgnored var onTaken: () -> Void = {}
 
     init(api: any DollarAPI, transfers: DollarTransfers, sends: (any SendsAPI)? = nil, wallets: WalletBook? = nil, address: String = "", chain: WalletChain? = nil) {
         self.api = api
@@ -183,6 +189,7 @@ final class WalletSendModel {
         guard let amount, !isOverBalance, !isBelowMinimum, !isWorking else { return }
         isWorking = true
         problem = nil
+        var trip: MoneyInFlight.Trip?
         defer { isWorking = false }
         do {
             let draft = try await api.draftSend(to: .wallet(address: address, chain: chain.rawValue), usd: amount)
@@ -190,13 +197,21 @@ final class WalletSendModel {
                 receives = draft.receive.amount
                 receivesToken = draft.receive.currency
             }
-            try await transfers.approve(draft) { [weak self] in
-                await MainActor.run { self?.approved = true }
+            sendId = draft.sendId
+            trip = MoneyInFlight.Trip(self)
+            try await transfers.approve(draft) { [weak self, trip] in
+                await self?.signed(trip)
             }
             stage = .sending
+            if let trip {
+                await flight?.accept(trip.id)
+                if flight != nil { onTaken() }
+            }
             leavesSolanaOnly = draft.crossingId != nil
             await follow(draft.sendId)
             if leftSolana, let crossing = draft.crossingId { await followCrossing(crossing) }
+            if let trip { await land(trip) }
+            return
         } catch PasskeyError.cancelled {
             problem = nil
         } catch APIError.server(_, let detail) {
@@ -206,7 +221,25 @@ final class WalletSendModel {
         } catch TransferError.refused {
             stage = .failed
         } catch {
-            problem = "We couldn't send it just now. Nothing left your balance. Try again."
+            problem = approved
+                ? "We lost the connection after you approved it. Check Activity before trying again."
+                : "We couldn't send it just now. Nothing left your balance. Try again."
+        }
+        // Refused: back to this screen, which says why.
+        if let trip { flight?.cancel(trip.id) }
+        approved = false
+    }
+
+    private func signed(_ trip: MoneyInFlight.Trip?) {
+        approved = true
+        if let trip { flight?.begin(trip) }
+    }
+
+    private func land(_ trip: MoneyInFlight.Trip) async {
+        switch stage {
+        case .done: await flight?.finish(trip.id, .sent)
+        case .failed: await flight?.finish(trip.id, leftSolana ? .returned : .failed)
+        default: flight?.lose(trip.id)
         }
     }
 

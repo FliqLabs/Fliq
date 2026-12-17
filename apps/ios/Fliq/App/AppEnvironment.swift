@@ -54,6 +54,8 @@ final class AppEnvironment {
     let inbox: WalletInbox
     /// Made with everything else, so Home has something to draw on the app's first frame.
     let home: HomeModel
+    /// The send on its way: its animation, then the pill at the top of Home.
+    let flight = MoneyInFlight()
     let preferences: Preferences
     let biometrics: any Biometrics
     let lock: AppLock
@@ -229,6 +231,7 @@ final class AppEnvironment {
     /// The API refused the session for good: back to sign-in, keeping this iPhone's saved accounts and its device key.
     func signedOutByServer() {
         router.reset()
+        flight.forget()
         profile.signOut()
         vault.forget()
         activity.forget()
