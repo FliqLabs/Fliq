@@ -293,6 +293,7 @@ const solana = walletService
       wallets: walletService,
       unit,
       ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}),
+      crossings: sends,
     })
   : undefined;
 const hopKey = process.env.FLIQ_BASE_HOP_KEY?.trim();

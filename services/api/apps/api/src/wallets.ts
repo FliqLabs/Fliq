@@ -10,6 +10,8 @@ import { SEND_NETWORKS, type SendToken } from "./sends.js";
 // Wallets the user named so they can send to them again. NEAR is a direct transfer; the others go through NEAR Intents.
 export const WALLET_CHAINS = ["near", ...SEND_NETWORKS.map((network) => network.chain)] as const;
 export type WalletChain = (typeof WALLET_CHAINS)[number];
+// Addresses on these are hex, and the same in any case.
+const EVM_CHAINS: ReadonlySet<string> = new Set(["base", "arbitrum", "polygon", "ethereum", "bnb"]);
 
 export const LABEL_MAX = 40;
 
@@ -32,7 +34,7 @@ export function normalizeAddress(chain: string, typed: string): string {
 }
 
 const sameAddress = (chain: string, a: string, b: string) =>
-  chain === "base" || chain === "bnb" ? a.toLowerCase() === b.toLowerCase() : a === b;
+  EVM_CHAINS.has(chain) ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 export function isWalletAddress(chain: string, address: string): boolean {
   if (chain === "near") return NEAR_ACCOUNT.test(address);
@@ -66,7 +68,7 @@ export function parseWallet(input: WalletInput): {
 
 export const lookupHashOf = (chain: string, address: string, hashKey: Buffer) =>
   keyedHash(
-    `wallet:${chain}:${chain === "base" || chain === "bnb" ? address.toLowerCase() : address}`,
+    `wallet:${chain}:${EVM_CHAINS.has(chain) ? address.toLowerCase() : address}`,
     hashKey,
   );
 

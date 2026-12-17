@@ -18,7 +18,7 @@ import { retrying } from "./retry.js";
 // and NEAR Intents delivers it on the other chain. fliq never holds it. If the swap cannot complete, NEAR Intents
 // sends it back to the user's own NEAR account.
 
-export type SendChain = "solana" | "base" | "tron" | "bnb";
+export type SendChain = "solana" | "base" | "arbitrum" | "ethereum" | "polygon" | "tron" | "bnb";
 export type SendToken = "usdc" | "usdt";
 export type SendState = "awaiting" | "moving" | "delivered" | "refunded" | "failed" | "expired";
 
@@ -32,6 +32,8 @@ type Network = {
   minimum: string;
   etaSeconds: number;
   isAddress: (text: string) => boolean;
+  // Listed only to clients that ask for every network: older apps check addresses for the first four only.
+  newer?: boolean;
 };
 
 const isSolanaAddress = (text: string) => {
@@ -83,6 +85,39 @@ export const SEND_NETWORKS: readonly Network[] = [
     isAddress: isEvmAddress,
   },
   {
+    chain: "arbitrum",
+    name: "Arbitrum",
+    blockchain: "arb",
+    token: "usdc",
+    decimals: 6,
+    minimum: "1",
+    etaSeconds: 30,
+    isAddress: isEvmAddress,
+    newer: true,
+  },
+  {
+    chain: "polygon",
+    name: "Polygon",
+    blockchain: "pol",
+    token: "usdc",
+    decimals: 6,
+    minimum: "1",
+    etaSeconds: 35,
+    isAddress: isEvmAddress,
+    newer: true,
+  },
+  {
+    chain: "ethereum",
+    name: "Ethereum",
+    blockchain: "eth",
+    token: "usdc",
+    decimals: 6,
+    minimum: "10",
+    etaSeconds: 40,
+    isAddress: isEvmAddress,
+    newer: true,
+  },
+  {
     chain: "tron",
     name: "Tron",
     blockchain: "tron",
@@ -116,6 +151,7 @@ const sixDecimals = (units: bigint, decimals: number) =>
     : units * 10n ** BigInt(DECIMALS - decimals);
 
 const DECIMALS = 6;
+const SOLANA_USDC = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const TOKENS_TTL_MS = 60_000;
 // How long the user has to sign after seeing the quote, and how long 1Click may take before it must refund.
 const SIGN_WINDOW_MS = 10 * 60_000;
@@ -223,11 +259,22 @@ export function createSends(deps: SendDeps) {
     return network;
   }
 
-  async function route(network: Network) {
+  async function route(network: Network, fromSolana = false) {
     if (!deps.client) throw unavailable(network.name);
     const list = await tokenList(deps.client).catch(() => {
       throw unavailable(network.name);
     });
+    if (fromSolana) {
+      const origin = list.find(
+        (item) => item.blockchain === "sol" && item.symbol === "USDC" && item.contractAddress === SOLANA_USDC,
+      );
+      const destination = list.find(
+        (item) => item.blockchain === network.blockchain && item.symbol === network.token.toUpperCase(),
+      );
+      if (!origin || !destination || destination.decimals !== network.decimals)
+        throw unavailable(network.name);
+      return { origin, destination, client: deps.client };
+    }
     const origin = list.find((item) => item.blockchain === "near" && item.symbol === "USDC");
     const destination = list.find(
       (item) => item.blockchain === network.blockchain && item.symbol === network.token.toUpperCase(),
@@ -239,7 +286,7 @@ export function createSends(deps: SendDeps) {
     return { origin, destination, client: deps.client };
   }
 
-  async function networks(tokens: ReadonlySet<SendToken> = parseSendTokens(undefined)) {
+  async function networks(tokens: ReadonlySet<SendToken> = parseSendTokens(undefined), all = false) {
     const list = deps.client ? await tokenList(deps.client).catch(() => null) : null;
     const listed = (network: Network) =>
       Boolean(
@@ -251,22 +298,27 @@ export function createSends(deps: SendDeps) {
         ),
       );
     return {
-      networks: SEND_NETWORKS.filter((network) => tokens.has(network.token)).map((network) => ({
-        chain: network.chain,
-        name: network.name,
-        token: network.token,
-        minimum: formatUnits(parseUnits(network.minimum, DECIMALS) as bigint, DECIMALS),
-        eta_seconds: network.etaSeconds,
-        available: listed(network),
-      })),
+      networks: SEND_NETWORKS.filter((network) => tokens.has(network.token) && (all || !network.newer)).map(
+        (network) => ({
+          chain: network.chain,
+          name: network.name,
+          token: network.token,
+          minimum: formatUnits(parseUnits(network.minimum, DECIMALS) as bigint, DECIMALS),
+          eta_seconds: network.etaSeconds,
+          available: listed(network),
+        }),
+      ),
     };
   }
 
   // Asks NEAR Intents for the swap. Nothing is reserved and nothing moves until the user sends USDC to the deposit
   // address, so this runs outside any database transaction and a refusal is asked again before the user hears of it.
-  async function quote(unit: Unit, userId: string, input: SendInput) {
-    const account = await unit((tx) => accountOf(tx, userId));
+  // `from` is the user's dollar wallet on Solana: the USDC leaves from there, and a refund goes back there.
+  async function quote(unit: Unit, userId: string, input: SendInput, from?: { solanaAddress: string }) {
+    const account = from ? from.solanaAddress : await unit((tx) => accountOf(tx, userId));
     const network = networkOf(input.chain);
+    if (from && network.chain === "solana")
+      throw invalidRequest("A send to Solana goes straight from the wallet.");
     const address = typeof input.address === "string" ? input.address.trim() : "";
     if (!network.isAddress(address))
       throw invalidRequest(`That is not a ${network.name} address. Check it and try again.`);
@@ -278,7 +330,7 @@ export function createSends(deps: SendDeps) {
         `The smallest amount you can send to ${network.name} is $${formatUnits(minimum, DECIMALS)}.`,
       );
 
-    const picked = await route(network);
+    const picked = await route(network, Boolean(from));
     const at = now();
     const ask = () =>
       picked.client.quote({
@@ -312,11 +364,16 @@ export function createSends(deps: SendDeps) {
     const receives = sixDecimals(swap.amountOut, network.decimals);
     if (!swap.depositAddress || receives <= 0n) throw unavailable(network.name);
 
-    try {
-      await deps.tokenStorage?.ensure(swap.depositAddress);
-      await deps.tokenStorage?.ensure(account);
-    } catch {
-      throw unavailable(network.name);
+    if (from) {
+      // A Solana deposit is a plain USDC transfer: one that also needs a memo cannot be sent from the wallet.
+      if (swap.depositMemo) throw unavailable(network.name);
+    } else {
+      try {
+        await deps.tokenStorage?.ensure(swap.depositAddress);
+        await deps.tokenStorage?.ensure(account);
+      } catch {
+        throw unavailable(network.name);
+      }
     }
     return {
       account,

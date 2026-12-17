@@ -31,7 +31,7 @@ describe("checking a wallet before it is saved", () => {
     expect(() => parseWallet({ label: "x", chain: "base", address: "0x76b4c56085ed136a8744d52be956396624a730e" })).toThrow(/not a Base address/);
     expect(() => parseWallet({ label: "x", chain: "tron", address: `${TRON.slice(0, -1)}n` })).toThrow(/not a Tron address/);
     expect(() => parseWallet({ label: "x", chain: "near", address: "not a name!" })).toThrow(/not a NEAR address/);
-    expect(() => parseWallet({ label: "x", chain: "ethereum", address: BASE })).toThrow(/cannot send to ethereum/);
+    expect(() => parseWallet({ label: "x", chain: "monad", address: BASE })).toThrow(/cannot send to monad/);
     expect(() => parseWallet({ label: "x", chain: "tron", address: TRON, token: "usdc" })).toThrow(/sends USDT on Tron/);
   });
 

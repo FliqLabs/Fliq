@@ -19,6 +19,7 @@ import { formatUnits, parseUnits } from "./deposits.js";
 import { ApiError, conflict, invalidRequest, notFound } from "./errors.js";
 import { holdSpend, releaseSpend } from "./limits.js";
 import { fullName } from "./people.js";
+import type { Sends } from "./sends.js";
 
 export interface SolanaWalletDeps {
   config: Config;
@@ -27,6 +28,8 @@ export interface SolanaWalletDeps {
   unit: Unit;
   // The off-ramp for cash-outs. Absent means cash-outs answer route_unavailable.
   cashOut?: ProviderAdapter;
+  // NEAR Intents swaps, for a send to a wallet on another network: the USDC goes to the swap's Solana deposit address.
+  crossings?: Pick<Sends, "quote" | "save">;
   now?: () => Date;
 }
 
@@ -41,13 +44,14 @@ export type SolanaWallets = ReturnType<typeof createSolanaWallets>;
 
 // Who is paid: a fliq person, a saved bank account to cash out to, or any Solana wallet address.
 export type DraftInput = {
-  to: { person: string } | { recipient_id: string } | { address: string };
+  to: { person: string } | { recipient_id: string } | { address: string; chain?: string };
   usd: string;
 };
 // fliq's fee payer opens a new wallet's USDC account (about $0.30 of SOL rent), so a send that needs one has a floor.
 const MIN_NEW_ACCOUNT_UNITS = 1_000_000n;
 type Draft = {
   send: SolanaSend;
+  crossingId?: string;
   toName: string;
   feeUnits: bigint;
   receive: { amount: string; currency: string };
@@ -71,6 +75,7 @@ export function createSolanaWallets({
   wallets,
   unit: record,
   cashOut,
+  crossings,
   now = () => new Date(),
 }: SolanaWalletDeps) {
   async function claimNew(userId: string, credential: unknown) {
@@ -232,6 +237,37 @@ export function createSolanaWallets({
       toName: `${address.slice(0, 4)}…${address.slice(-4)}`,
       feeUnits: 0n,
       receive: { amount: dollars(units), currency: "USD" },
+    };
+  }
+
+  // A wallet on another network: NEAR Intents gives a Solana deposit address for the swap, and the wallet sends the
+  // USDC there like any other send. The crossing is followed under its own id, through GET /sends/{id}.
+  async function sendAcross(
+    unit: Unit,
+    userId: string,
+    chain: string,
+    to: string,
+    units: bigint,
+  ): Promise<Draft> {
+    if (!crossings)
+      throw new ApiError(503, "route_unavailable", "Sends to other networks are not available yet.");
+    const wallet = await unit((tx) => walletOf(tx, userId));
+    await spendable(toWallet(wallet), units);
+    const quoted = await crossings.quote(
+      unit,
+      userId,
+      { chain, address: to, amount: dollars(units) },
+      { solanaAddress: wallet.address },
+    );
+    const draft = await sendToAddress(unit, userId, quoted.swap.depositAddress as string, units);
+    const crossing = await unit((tx) => crossings.save(tx, userId, quoted));
+    const address = quoted.address;
+    return {
+      ...draft,
+      crossingId: crossing.send_id,
+      toName: `${address.slice(0, 6)}…${address.slice(-4)}`,
+      feeUnits: units > quoted.receives ? units - quoted.receives : 0n,
+      receive: { amount: dollars(quoted.receives), currency: quoted.network.token.toUpperCase() },
     };
   }
 
@@ -494,14 +530,21 @@ export function createSolanaWallets({
 
     async draft(unit: Unit, userId: string, input: DraftInput) {
       const units = amountOf(input.usd);
-      const to = (input.to ?? {}) as { person?: unknown; recipient_id?: unknown; address?: unknown };
+      const to = (input.to ?? {}) as {
+        person?: unknown;
+        recipient_id?: unknown;
+        address?: unknown;
+        chain?: unknown;
+      };
       const draft =
         typeof to.person === "string"
           ? await sendToPerson(unit, userId, to.person, units)
           : typeof to.recipient_id === "string"
             ? await cashOutTo(unit, userId, to.recipient_id, units)
             : typeof to.address === "string"
-              ? await sendToAddress(unit, userId, to.address, units)
+              ? typeof to.chain === "string" && to.chain !== "solana"
+                ? await sendAcross(unit, userId, to.chain, to.address, units)
+                : await sendToAddress(unit, userId, to.address, units)
               : null;
       if (!draft) throw invalidRequest("to must name a person, a recipient_id or an address.");
       const credentials = await unit((tx) =>
@@ -514,6 +557,7 @@ export function createSolanaWallets({
         fee_usd: dollars(draft.feeUnits),
         receive: draft.receive,
         cash_out_id: draft.send.cashOutId ?? null,
+        crossing_id: draft.crossingId ?? null,
         approval: {
           body: draft.send.activityBody,
           rp_id: config.rpId,

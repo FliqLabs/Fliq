@@ -859,7 +859,10 @@ export function createHandlers({
     }),
     listSendNetworks: async (request) => ({
       status: 200,
-      body: await sends.networks(parseSendTokens((request.query as { tokens?: string }).tokens)),
+      body: await sends.networks(
+        parseSendTokens((request.query as { tokens?: string }).tokens),
+        (request.query as { all?: string }).all === "true",
+      ),
     }),
     // The quote calls NEAR Intents, so it runs before the transaction that stores the send, never inside it.
     createSend: async (request) => {

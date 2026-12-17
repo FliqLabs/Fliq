@@ -861,6 +861,13 @@ paths:
           schema:
             type: string
             examples: ["usdc,usdt"]
+        - name: all
+          in: query
+          required: false
+          description: true lists every network, including Arbitrum, Polygon and Ethereum, which older apps cannot check.
+          schema:
+            type: string
+            enum: ["true", "false"]
       responses:
         "200":
           description: Networks in display order
@@ -3165,7 +3172,12 @@ components:
                   maxLength: 64
                   description: >-
                     Any Solana wallet address. fliq pays the network fee, and opens the wallet's USDC account when it
-                    never held dollars (then the send must be at least $1).
+                    never held dollars (then the send must be at least $1). With chain, an address on that network.
+                chain:
+                  type: string
+                  description: >-
+                    The network of address, as GET /sends/networks lists it. Omitted or solana sends on Solana.
+                    Another network goes through NEAR Intents: follow it with GET /sends/{crossing_id}.
         usd:
           type: string
           description: Dollars as a decimal string, such as "10.00"
@@ -3202,7 +3214,10 @@ components:
               type: string
             currency:
               type: string
-              enum: [USD, NGN, KES]
+              enum: [USD, NGN, KES, USDC, USDT]
+        crossing_id:
+          type: [string, "null"]
+          description: For a send to another network, the crossing to follow with GET /sends/{sendId}. Null otherwise.
         cash_out_id:
           type: [string, "null"]
           description: For a send to a bank account, the cash-out to follow with GET /money/cash-outs/{cashOutId}. Null for a send to a person.
@@ -5197,7 +5212,7 @@ components:
             $ref: "#/components/schemas/Institution"
     SavedWalletChain:
       type: string
-      enum: [near, solana, base, tron, bnb]
+      enum: [near, solana, base, arbitrum, polygon, ethereum, tron, bnb]
       description: NEAR, or a chain from GET /sends/networks
     SavedWallet:
       type: object

@@ -767,6 +767,59 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     }
   });
 
+  it("sends to a wallet on another network through a NEAR Intents deposit address on Solana", async () => {
+    const user = await holder("across", 50n);
+    const deposit = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+    accounts.add(deposit);
+    const asked: unknown[] = [];
+    const saved: string[] = [];
+    const across = createSolanaWallets({
+      config,
+      wallets,
+      unit,
+      now,
+      crossings: {
+        quote: async (_unit, _userId, input, from) => {
+          asked.push({ input, from });
+          return {
+            account: from?.solanaAddress ?? "",
+            network: { chain: "base", name: "Base", token: "usdc" },
+            address: input.address,
+            units: 5_000_000n,
+            receives: 4_990_000n,
+            minReceives: 4_980_000n,
+            swap: { depositAddress: deposit, depositMemo: undefined },
+            at: now(),
+          } as never;
+        },
+        save: async () => {
+          saved.push("snd_across");
+          return { send_id: "snd_across" } as never;
+        },
+      },
+    });
+    const evm = "0x1111111111111111111111111111111111111111";
+    const draft = await across.draft(unit, user.userId, { to: { address: evm, chain: "base" }, usd: "5" });
+    expect(asked).toEqual([
+      { input: { chain: "base", address: evm, amount: "5.00" }, from: { solanaAddress: user.address } },
+    ]);
+    expect(draft).toMatchObject({
+      crossing_id: "snd_across",
+      to_name: "0x1111…1111",
+      usd: "5.00",
+      fee_usd: "0.01",
+      receive: { amount: "4.99", currency: "USDC" },
+    });
+    const send = await unit((tx) => tx.solanaSend.findUniqueOrThrow({ where: { id: draft.send_id } }));
+    expect(send.toAddress, "The USDC goes to the swap's deposit address").toBe(deposit);
+    expect(saved).toEqual(["snd_across"]);
+    await expect(
+      across.draft(unit, user.userId, { to: { address: evm, chain: "base" }, usd: "500" }),
+      "The balance is checked before a swap is asked for",
+    ).rejects.toThrow(/You have/);
+    expect(asked).toHaveLength(1);
+  });
+
   it("opens the USDC account of Paycrest's new deposit address before the cash-out transfer", async () => {
     const user = await holder("cashacct", 60n);
     const recipientId = await savedBank(user.userId);
