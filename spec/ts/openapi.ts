@@ -2117,8 +2117,10 @@ export interface components {
                 /** @description A saved Nigerian bank account */
                 recipient_id: string;
             } | {
-                /** @description Any Solana wallet address. fliq pays the network fee, and opens the wallet's USDC account when it never held dollars (then the send must be at least $1). */
+                /** @description Any Solana wallet address. fliq pays the network fee, and opens the wallet's USDC account when it never held dollars (then the send must be at least $1). With chain, an address on that network. */
                 address: string;
+                /** @description The network of address, as GET /sends/networks lists it. Omitted or solana sends on Solana. Another network goes through NEAR Intents: follow it with GET /sends/{crossing_id}. */
+                chain?: string;
             };
             /** @description Dollars as a decimal string, such as "10.00" */
             usd: string;
@@ -2137,8 +2139,10 @@ export interface components {
             receive: {
                 amount: string;
                 /** @enum {string} */
-                currency: "USD" | "NGN" | "KES";
+                currency: "USD" | "NGN" | "KES" | "USDC" | "USDT";
             };
+            /** @description For a send to another network, the crossing to follow with GET /sends/{sendId}. Null otherwise. */
+            crossing_id?: string | null;
             /** @description For a send to a bank account, the cash-out to follow with GET /money/cash-outs/{cashOutId}. Null for a send to a person. */
             cash_out_id?: string | null;
             approval: components["schemas"]["DollarSendApprovalRequest"];
@@ -3177,7 +3181,7 @@ export interface components {
          * @description NEAR, or a chain from GET /sends/networks
          * @enum {string}
          */
-        SavedWalletChain: "near" | "solana" | "base" | "tron" | "bnb";
+        SavedWalletChain: "near" | "solana" | "base" | "arbitrum" | "polygon" | "ethereum" | "tron" | "bnb";
         SavedWallet: {
             wallet_id: string;
             /** @description The user's name for it */
@@ -4526,6 +4530,8 @@ export interface operations {
             query?: {
                 /** @description Comma separated tokens the client can show. Defaults to usdc. */
                 tokens?: string;
+                /** @description true lists every network, including Arbitrum, Polygon and Ethereum, which older apps cannot check. */
+                all?: "true" | "false";
             };
             header?: never;
             path?: never;

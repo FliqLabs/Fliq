@@ -118,7 +118,7 @@ describe.skipIf(!enabled)("saved wallets", () => {
     expect(wrong.json().error.message).toContain("Tron");
     expect((await save(user.headers, { label: "", chain: "tron", address: TRON })).statusCode).toBe(400);
     expect((await save(user.headers, { label: "a".repeat(41), chain: "tron", address: TRON })).statusCode).toBe(400);
-    expect((await save(user.headers, { label: "Ada", chain: "ethereum", address: BASE })).statusCode).toBe(400);
+    expect((await save(user.headers, { label: "Ada", chain: "monad", address: BASE })).statusCode).toBe(400);
     expect((await save(user.headers, { label: "Ada", chain: "tron", address: TRON, memo: "x" })).statusCode).toBe(400);
   }, 60_000);
 
