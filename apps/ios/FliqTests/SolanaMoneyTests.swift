@@ -238,3 +238,26 @@ private actor RecordingDollarAPI: DollarAPI {
 
     func createWallet(challengeId: String, credential: Data) async throws -> MoneyWallet { try await wallet() }
 }
+
+@MainActor
+final class DollarReceiveModelTests: XCTestCase {
+    func testReceiveStartsOnSolanaAndAnotherNetworkReservesAnAddressForTheWallet() async {
+        let api = RecordingDollarAPI()
+        let model = DollarReceiveModel(api: api, deposits: FixtureDepositAPI())
+        await model.start()
+        XCTAssertEqual(model.load, .ready)
+        XCTAssertTrue(model.isSolana)
+        XCTAssertEqual(model.fee, "Zero")
+        XCTAssertEqual(model.minimum, "None")
+        XCTAssertEqual(model.networks.first?.chainId, "solana")
+        XCTAssertFalse(model.networks.contains { $0.chainId == "near" || $0.group != .dollars }, "Only dollars, and never NEAR")
+        XCTAssertTrue(model.networks.allSatisfy(\.toWallet))
+
+        guard let base = model.networks.first(where: { $0.chainId == "base" }) else { return XCTFail("Base is offered") }
+        await model.pick(base)
+        XCTAssertFalse(model.isSolana)
+        XCTAssertNotNil(model.address)
+        XCTAssertNotEqual(model.fee, "Zero")
+        XCTAssertTrue(model.note.contains("once"), "A NEAR Intents address takes one transfer")
+    }
+}

@@ -46,6 +46,7 @@ struct HTTPDepositAPI: DepositAPI {
         let chain: String
         let amount: String
         var via: String?
+        var to: String?
     }
 
     func sources() async throws -> [DepositSource] {
@@ -69,7 +70,7 @@ struct HTTPDepositAPI: DepositAPI {
         }
         // The address takes any amount from its minimum up, so the smallest top-up is what gets quoted.
         let amount = (source.minimum ?? TokenAmount(baseUnits: TokenAmount.base)).decimalString
-        let request = DepositRequest(token: source.tokenId, chain: source.chainId, amount: amount, via: source.fromBank ? "bank" : nil)
+        let request = DepositRequest(token: source.tokenId, chain: source.chainId, amount: amount, via: source.fromBank ? "bank" : nil, to: source.toWallet ? "wallet" : nil)
         var attempt = 0
         while true {
             attempt += 1
