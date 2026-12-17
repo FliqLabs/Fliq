@@ -10,7 +10,7 @@ struct HomeCards: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var page = 0
 
-    enum Page: Int, CaseIterable { case oldBalance, move, verify, month, getPaid, cashOut }
+    enum Page: Int, CaseIterable { case oldBalance, move, verify, earn, month, getPaid, cashOut }
 
     enum Sheet: String, Identifiable {
         case oldBalance, move, verify
@@ -28,6 +28,7 @@ struct HomeCards: View {
             case .oldBalance: environment.rail == .dollar && environment.oldVault.balance >= OldBalance.smallest
             case .move: environment.dollarAPI != nil && environment.rail == .vault
             case .verify: environment.rail == .dollar && environment.kyc == .required
+            case .earn: environment.rail == .dollar && environment.earn?.enabled == true
             case .getPaid: environment.profile.name != nil
             case .month, .cashOut: true
             }
@@ -58,7 +59,10 @@ struct HomeCards: View {
             .animation(.snappy(duration: 0.2), value: page)
             .accessibilityHidden(true)
         }
-        .task(id: environment.rail) { await environment.refreshKyc() }
+        .task(id: environment.rail) {
+            await environment.refreshKyc()
+            await environment.refreshEarn()
+        }
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {
@@ -92,6 +96,7 @@ struct HomeCards: View {
         case .oldBalance: tappable(OldBalanceCard(balance: environment.oldVault.balance)) { sheet = .oldBalance }
         case .move: tappable(MoveDollarsCard(balance: environment.vault.balance)) { sheet = .move }
         case .verify: tappable(VerifyIdentityCard()) { sheet = .verify }
+        case .earn: if let earn = environment.earn { tappable(EarnCard(overview: earn)) { environment.router.push(.earn) } }
         }
     }
 
@@ -310,5 +315,46 @@ private struct HomeCardStyle: ViewModifier {
                     .overlay(RadialGradient(colors: [tint.opacity(strength), .clear], center: .topTrailing, startRadius: 0, endRadius: 260).clipShape(shape))
             }
             .overlay(shape.strokeBorder(Color.white.opacity(0.06)))
+    }
+}
+
+/// Earn on Home: before anything is in, the best rate on offer; after, what is earning and at what rate.
+struct EarnCard: View {
+    let overview: EarnOverview
+    @AppStorage("home.hidesBalance") private var hidesBalance = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            VStack(alignment: .leading, spacing: 6) {
+                if overview.hasMoney {
+                    Text("Earning \(EarnRate.percent(overview.apy)) a year")
+                        .font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    DimmedCents(text: hidesBalance ? HomeView.hiddenAmount : Money.dollars(overview.balance), size: 34)
+                    Text(hidesBalance ? "In Earn" : "+$\(Money.dollars(TokenAmount(decimalString: overview.earnedUsd) ?? .zero)) so far")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.confirmed)
+                } else {
+                    Text("Earn").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text("Up to \(EarnRate.percent(overview.bestApy ?? "0")) a year")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                    Text("Put your dollars to work. Take them out anytime.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: -14) {
+                ForEach(overview.products.prefix(2)) { product in
+                    EarnProductLogo(id: product.id, size: 52)
+                        .overlay(Circle().strokeBorder(Color(hex: 0x161616), lineWidth: 3).opacity(product.id == "jupiter" ? 1 : 0))
+                }
+            }
+        }
+        .modifier(HomeCardStyle(tint: Color(hex: 0x1FA463), strength: 0.45))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.earn")
     }
 }

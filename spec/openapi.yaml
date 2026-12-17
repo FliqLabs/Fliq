@@ -790,6 +790,59 @@ paths:
                 $ref: "#/components/schemas/MoneySend"
         "404":
           $ref: "#/components/responses/Error"
+  /earn:
+    get:
+      operationId: getEarn
+      summary: Earn products with live rates, and what the user has in each
+      description: >-
+        Exists only when FLIQ_SOLANA_WALLETS is on. Rates are read live from each lending protocol and change all the
+        time; apy fields are yearly fractions as strings ("0.0838" is 8.38%). enabled is false until Earn is open to
+        this user (FLIQ_EARN, or their name in FLIQ_EARN_NAMES). earned_usd is what the positions are worth above the
+        dollars put in.
+      tags: [money]
+      responses:
+        "200":
+          description: Products, balances and rates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EarnOverview"
+        "404":
+          $ref: "#/components/responses/Error"
+  /earn/moves:
+    post:
+      operationId: draftEarnMove
+      summary: Draft moving dollars into or out of an Earn product
+      description: >-
+        Drafted like a dollar send and approved the same way, with POST /sends/{sendId}/approve, then followed with
+        GET /money/sends/{sendId}. fliq pays the network fee and the receipt-token account. Taking out all, or within
+        a cent of all, empties the position. No daily limit applies: the dollars stay the user's.
+      tags: [money]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EarnMoveRequest"
+      responses:
+        "201":
+          description: Drafted, waiting for the passkey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DollarSendDraft"
+        "400":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "502":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /money/cash-outs/{cashOutId}:
     get:
       operationId: getMoneyCashOut
@@ -3286,6 +3339,66 @@ components:
         body:
           type: string
           description: The exact Turnkey request to stamp. One changed byte invalidates the stamp.
+    EarnOverview:
+      type: object
+      required: [enabled, balance_usd, earned_usd, apy, per_day_usd, products]
+      properties:
+        enabled:
+          type: boolean
+        balance_usd:
+          type: string
+          description: Everything in Earn, interest included
+        earned_usd:
+          type: string
+        apy:
+          type: string
+          description: The rate on the whole Earn balance, weighted by what is in each product
+        per_day_usd:
+          type: string
+          description: What the balance earns in a day at today's rates, an estimate
+        products:
+          type: array
+          items:
+            $ref: "#/components/schemas/EarnProduct"
+    EarnProduct:
+      type: object
+      required: [id, name, description, apy, supply_apy, rewards_apy, balance_usd, balance_known]
+      properties:
+        id:
+          type: string
+          enum: [kamino, jupiter]
+        name:
+          type: string
+        description:
+          type: string
+        apy:
+          type: string
+          description: supply_apy plus rewards_apy
+        supply_apy:
+          type: string
+        rewards_apy:
+          type: string
+        balance_usd:
+          type: string
+        balance_known:
+          type: boolean
+          description: False when the position could not be read just now
+    EarnMoveRequest:
+      type: object
+      required: [product, direction]
+      properties:
+        product:
+          type: string
+          enum: [kamino, jupiter]
+        direction:
+          type: string
+          enum: [in, out]
+        usd:
+          type: string
+          description: Dollars to move, such as "25.00". Not needed with all.
+        all:
+          type: boolean
+          description: With direction out, takes everything out of the product
     MoneySend:
       type: object
       required: [send_id, kind, to, amount, state, signature, sign, created_at]
@@ -3294,7 +3407,7 @@ components:
           type: string
         kind:
           type: string
-          enum: [send, cash_out]
+          enum: [send, cash_out, earn_in, earn_out]
         to:
           type: string
         amount:

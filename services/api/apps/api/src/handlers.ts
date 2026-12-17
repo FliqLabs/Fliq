@@ -87,6 +87,7 @@ import { withIdempotency } from "./idempotency.js";
 import type { DraftInput, HomeRate, SolanaWallets } from "./solana-wallet.js";
 import type { KycInput, SolanaTopUps, TopUpInput } from "./solana-topups.js";
 import type { AgentSigners } from "./solana-agents.js";
+import type { Earn } from "./earn.js";
 import { createPeopleFinder } from "./solana-people.js";
 import { createRefunds, type Refunds } from "./refunds.js";
 import { exportPayoutsCsv, parsePayoutFilter, type PayoutQuery } from "./payout-history.js";
@@ -162,6 +163,8 @@ export interface HandlerDeps {
   solanaTopUps?: SolanaTopUps;
   // Turnkey users that let an agent send dollars within its cap. Set with solana.
   agentSigners?: AgentSigners;
+  // Dollars lent to Kamino or Jupiter Lend from the user's wallet. Set with solana when fliq pays fees.
+  earn?: Earn;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -199,6 +202,7 @@ export function createHandlers({
   solana,
   solanaTopUps,
   agentSigners,
+  earn,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
@@ -280,6 +284,7 @@ export function createHandlers({
             String((await rates("usdc", currency.toLowerCase() as "ngn" | "kes")).rate),
           ...(solanaTopUps ? { topUps: solanaTopUps } : {}),
           ...(agentSigners ? { agentSigners } : {}),
+          ...(earn ? { earn } : {}),
         })
       : {}),
     getPaidNairaRate: paidNairaRate,
@@ -982,6 +987,7 @@ interface MoneyDeps {
   homeRate: HomeRate;
   topUps?: SolanaTopUps;
   agentSigners?: AgentSigners;
+  earn?: Earn;
 }
 
 function moneyHandlers({
@@ -991,6 +997,7 @@ function moneyHandlers({
   homeRate,
   topUps,
   agentSigners,
+  earn,
 }: MoneyDeps): Record<string, Handler> {
   const userId = (request: FastifyRequest) => auth(request).userId;
   const param = (request: FastifyRequest, name: string) =>
@@ -1085,6 +1092,22 @@ function moneyHandlers({
       status: 200,
       body: await solana.getSend(unit, userId(request), param(request, "sendId")),
     }),
+    ...(earn
+      ? {
+          getEarn: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await earn.overview(unit, userId(request)),
+          }),
+          draftEarnMove: async (request: FastifyRequest) => ({
+            status: 201,
+            body: await earn.draft(
+              unit,
+              userId(request),
+              body<{ product?: unknown; direction?: unknown; usd?: unknown; all?: unknown }>(request),
+            ),
+          }),
+        }
+      : {}),
     getMoneyCashOut: async (request) => ({
       status: 200,
       body: await solana.getCashOut(unit, userId(request), param(request, "cashOutId")),

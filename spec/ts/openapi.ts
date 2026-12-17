@@ -493,6 +493,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/earn": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Earn products with live rates, and what the user has in each
+         * @description Exists only when FLIQ_SOLANA_WALLETS is on. Rates are read live from each lending protocol and change all the time; apy fields are yearly fractions as strings ("0.0838" is 8.38%). enabled is false until Earn is open to this user (FLIQ_EARN, or their name in FLIQ_EARN_NAMES). earned_usd is what the positions are worth above the dollars put in.
+         */
+        get: operations["getEarn"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/earn/moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft moving dollars into or out of an Earn product
+         * @description Drafted like a dollar send and approved the same way, with POST /sends/{sendId}/approve, then followed with GET /money/sends/{sendId}. fliq pays the network fee and the receipt-token account. Taking out all, or within a cent of all, empties the position. No daily limit applies: the dollars stay the user's.
+         */
+        post: operations["draftEarnMove"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/money/cash-outs/{cashOutId}": {
         parameters: {
             query?: never;
@@ -2181,10 +2221,44 @@ export interface components {
             /** @description The exact Turnkey request to stamp. One changed byte invalidates the stamp. */
             body: string;
         };
+        EarnOverview: {
+            enabled: boolean;
+            /** @description Everything in Earn, interest included */
+            balance_usd: string;
+            earned_usd: string;
+            /** @description The rate on the whole Earn balance, weighted by what is in each product */
+            apy: string;
+            /** @description What the balance earns in a day at today's rates, an estimate */
+            per_day_usd: string;
+            products: components["schemas"]["EarnProduct"][];
+        };
+        EarnProduct: {
+            /** @enum {string} */
+            id: "kamino" | "jupiter";
+            name: string;
+            description: string;
+            /** @description supply_apy plus rewards_apy */
+            apy: string;
+            supply_apy: string;
+            rewards_apy: string;
+            balance_usd: string;
+            /** @description False when the position could not be read just now */
+            balance_known: boolean;
+        };
+        EarnMoveRequest: {
+            /** @enum {string} */
+            product: "kamino" | "jupiter";
+            /** @enum {string} */
+            direction: "in" | "out";
+            /** @description Dollars to move, such as "25.00". Not needed with all. */
+            usd?: string;
+            /** @description With direction out, takes everything out of the product */
+            all?: boolean;
+        };
         MoneySend: {
             send_id: string;
             /** @enum {string} */
-            kind: "send" | "cash_out";
+            kind: "send" | "cash_out" | "earn_in" | "earn_out";
             to: string;
             amount: string;
             /** @enum {string} */
@@ -4463,6 +4537,57 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    getEarn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Products, balances and rates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EarnOverview"];
+                };
+            };
+            404: components["responses"]["Error"];
+        };
+    };
+    draftEarnMove: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EarnMoveRequest"];
+            };
+        };
+        responses: {
+            /** @description Drafted, waiting for the passkey */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DollarSendDraft"];
+                };
+            };
+            400: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            502: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     getMoneyCashOut: {
