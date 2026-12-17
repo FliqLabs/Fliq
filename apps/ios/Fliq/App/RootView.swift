@@ -316,7 +316,7 @@ struct RootView: View {
     /// A saved wallet opens on the amount with its network and address already in, so Next goes to Review.
     private func startWithdraw(to wallet: SavedWallet) {
         guard environment.rail == .vault else {
-            return startWalletSend(to: wallet.chain == "solana" ? wallet.address : "")
+            return startWalletSend(to: wallet.address, chain: WalletChain(rawValue: wallet.chain))
         }
         let flow = makeWithdraw()
         withdrawFlow = flow
@@ -324,12 +324,12 @@ struct RootView: View {
         Task { await flow.startFromWallet(wallet) }
     }
 
-    /// The dollar balance sends to any Solana wallet; fliq pays the network fee.
-    private func startWalletSend(to address: String) {
+    /// The dollar balance sends to a wallet on any network; on Solana fliq pays the network fee.
+    private func startWalletSend(to address: String, chain: WalletChain? = nil) {
         guard let dollarAPI = environment.dollarAPI, let transfers = environment.transfers as? DollarTransfers else {
             return walletSendSoon = true
         }
-        let model = WalletSendModel(api: dollarAPI, transfers: transfers, address: address)
+        let model = WalletSendModel(api: dollarAPI, transfers: transfers, sends: environment.sends, wallets: environment.wallets, address: address, chain: chain)
         if model.canContinue { model.toAmount() }
         walletSend = model
         environment.router.push(.walletSend)

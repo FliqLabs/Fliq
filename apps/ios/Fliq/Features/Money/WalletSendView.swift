@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Send dollars to any Solana wallet: paste the address, pick the amount, approve with Face ID, watch it land.
+/// Send dollars to a wallet on any network: paste the address, check the network, pick the amount, swipe, watch it land.
 struct WalletSendView: View {
     @State var model: WalletSendModel
     let onDone: () -> Void
@@ -31,7 +31,7 @@ struct WalletSendView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Wallet address").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 10) {
-                    TextField("Paste a Solana address", text: $model.address, axis: .vertical)
+                    TextField("Paste any wallet address", text: $model.address, axis: .vertical)
                         .font(.system(size: 16, design: .monospaced))
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -61,7 +61,12 @@ struct WalletSendView: View {
                     Text(problem).font(.system(size: 13)).foregroundStyle(Theme.warning)
                 }
             }
-            note("fliq pays the network fee. Check the address: money sent to the wrong wallet can't be brought back.")
+            .onChange(of: model.address) { _, _ in model.detectChain() }
+            networkPicker
+            if model.address.isEmpty { walletLists }
+            note(model.isCrossing
+                ? "Arrives on \(model.chain.name) as \(model.chain.token.uppercased()). Check the address and network: money sent to the wrong one can't be brought back."
+                : "fliq pays the network fee. Check the address: money sent to the wrong wallet can't be brought back.")
             Spacer(minLength: 0)
             Button("Continue") { model.toAmount() }
                 .buttonStyle(PrimaryButtonStyle(filled: true))
@@ -70,11 +75,101 @@ struct WalletSendView: View {
         .padding(.top, 4)
     }
 
+    /// Shown for an 0x address, which works on several networks: the person says which one their wallet is on.
+    @ViewBuilder private var networkPicker: some View {
+        if model.needsNetworkChoice {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Which network is it on?").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(WalletChain.evm) { chain in
+                            Button { model.chain = chain } label: {
+                                HStack(spacing: 6) {
+                                    Image(chain.image).resizable().frame(width: 18, height: 18).clipShape(Circle())
+                                    Text(chain.name).font(.system(size: 14, weight: .semibold))
+                                }
+                                .padding(.horizontal, 12)
+                                .frame(height: 36)
+                                .foregroundStyle(model.chain == chain ? .black : Theme.textPrimary)
+                                .background(model.chain == chain ? Theme.textPrimary : Theme.surface, in: Capsule())
+                            }
+                            .buttonStyle(.pressable(scale: 0.95))
+                            .accessibilityAddTraits(model.chain == chain ? .isSelected : [])
+                        }
+                    }
+                }
+            }
+        } else if !model.address.isEmpty, model.addressProblem == nil {
+            HStack(spacing: 8) {
+                Image(model.chain.image).resizable().frame(width: 18, height: 18).clipShape(Circle())
+                Text("\(model.chain.name) address").font(.system(size: 14, weight: .semibold))
+                Icon("checkmark.circle.fill", size: 14).foregroundStyle(Theme.confirmed)
+            }
+        }
+    }
+
+    /// Saved wallets and recent addresses, so a repeat send is one tap, as in Phantom and Revolut.
+    @ViewBuilder private var walletLists: some View {
+        if !model.savedWallets.isEmpty || !model.recentWallets.isEmpty {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if !model.savedWallets.isEmpty {
+                        walletSection("Saved") {
+                            ForEach(model.savedWallets) { wallet in
+                                walletRow(title: wallet.label, address: wallet.shortAddress, chain: wallet.network) {
+                                    if let chain = wallet.network { model.pick(address: wallet.address, chain: chain) }
+                                }
+                            }
+                        }
+                    }
+                    if !model.recentWallets.isEmpty {
+                        walletSection("Recent") {
+                            ForEach(model.recentWallets) { wallet in
+                                walletRow(title: wallet.shortAddress, address: wallet.network?.name ?? wallet.chain, chain: wallet.network) {
+                                    if let chain = wallet.network { model.pick(address: wallet.address, chain: chain) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private func walletSection<Rows: View>(_ title: String, @ViewBuilder rows: () -> Rows) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+            VStack(spacing: 0) { rows() }
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func walletRow(title: String, address: String, chain: WalletChain?, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let chain {
+                    Image(chain.image).resizable().frame(width: 32, height: 32).clipShape(Circle())
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+                    Text(address).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Icon("chevron.right", size: 13).foregroundStyle(Theme.textTertiary)
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable(scale: 0.98))
+    }
+
     private var header: some View {
         HStack(alignment: .center, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Send to a wallet").font(.system(size: 26, weight: .bold))
-                Text("Dollars arrive as USDC on Solana, in seconds.")
+                Text("Any network: Solana, Base, Arbitrum, Polygon, Ethereum, BNB Chain or Tron.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -96,7 +191,7 @@ struct WalletSendView: View {
         VStack(alignment: .leading, spacing: 14) {
             Button { model.backToAddress() } label: {
                 HStack(spacing: 8) {
-                    Icon("wallet.bifold", size: 14)
+                    Image(model.chain.image).resizable().frame(width: 16, height: 16).clipShape(Circle())
                     Text("To \(model.shortAddress)").font(.system(size: 14, weight: .semibold, design: .monospaced))
                     Icon("pencil", size: 12).foregroundStyle(Theme.textTertiary)
                 }
@@ -130,8 +225,12 @@ struct WalletSendView: View {
                     .disabled(model.balance == nil)
             }
             DetailCard {
-                DetailRow("They get", model.amount.map { "$\(Money.dollars($0)) USDC" } ?? "$0")
-                DetailRow("Network fee", "Paid by fliq", isLast: true)
+                DetailRow("Network", model.chain.name)
+                DetailRow("They get", theyGet)
+                DetailRow(model.isCrossing ? "Arrives in" : "Network fee", model.isCrossing ? model.chain.eta : "Paid by fliq", isLast: true)
+            }
+            if let note = model.minimumNote {
+                Text(note).font(.system(size: 13)).foregroundStyle(Theme.warning)
             }
             if let problem = model.problem {
                 HStack(alignment: .top, spacing: 10) {
@@ -145,25 +244,25 @@ struct WalletSendView: View {
             }
             Spacer(minLength: 0)
             AmountKeypad(text: model.amountText) { model.type($0) }
-            Button { Task { await model.send() } } label: {
-                HStack(spacing: 10) {
-                    if model.isWorking { ProgressView().tint(.black) }
-                    Text(sendTitle)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(model.amount == nil || model.isOverBalance)
-            .allowsHitTesting(!model.isWorking)
-            .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
+            SwipeToSend(
+                title: sendTitle,
+                workingTitle: model.approved ? "Sending" : "Face ID",
+                isWorking: model.isWorking,
+                isEnabled: model.amount != nil && !model.isOverBalance && !model.isBelowMinimum
+            ) { Task { await model.send() } }
         }
     }
 
     private var sendTitle: String {
-        if model.isWorking { return model.approved ? "Sending" : "Approve with Face ID" }
         if model.isOverBalance { return "More than your balance" }
         guard let amount = model.amount else { return "Enter an amount" }
-        return "Send $\(Money.dollars(amount))"
+        return "Swipe to send $\(Money.dollars(amount))"
+    }
+
+    private var theyGet: String {
+        guard let amount = model.amount else { return "$0" }
+        let token = model.chain.token.uppercased()
+        return model.isCrossing ? "About \(Money.dollars(amount)) \(token)" : "$\(Money.dollars(amount)) \(token)"
     }
 
     // MARK: Progress
@@ -186,14 +285,54 @@ struct WalletSendView: View {
                     .font(.system(size: 15)).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            WalletSendSteps(stage: model.stage)
+            WalletSendSteps(stage: model.stage, network: model.chain.name, crossing: model.isCrossing, leftBalance: model.leftSolana)
             Spacer()
+            if model.stage == .done, model.offersToSave { saveOffer }
             if model.stage == .done, let url = model.explorer {
-                Button { openURL(url) } label: { Label("View on Solscan", systemImage: "arrow.up.right.square") }
+                Button { openURL(url) } label: { Label("View the transaction", systemImage: "arrow.up.right.square") }
                     .buttonStyle(PrimaryButtonStyle(capsule: true))
             }
             Button("Done", action: onDone).buttonStyle(PrimaryButtonStyle(capsule: true, glass: true))
         }
+    }
+
+    @State private var walletLabel = ""
+    @State private var saveProblem: String?
+    @State private var isSaving = false
+
+    /// Cash App and Revolut offer to keep a new recipient right after the first send.
+    private var saveOffer: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Save this wallet for next time?").font(.system(size: 15, weight: .semibold))
+            HStack(spacing: 8) {
+                TextField("Name, like My Base wallet", text: $walletLabel)
+                    .font(.system(size: 16))
+                    .submitLabel(.done)
+                    .padding(.horizontal, 12)
+                    .frame(height: 44)
+                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Button(isSaving ? "Saving" : "Save") {
+                    isSaving = true
+                    Task {
+                        saveProblem = await model.saveWallet(named: walletLabel)
+                        isSaving = false
+                    }
+                }
+                .font(.system(size: 15, weight: .semibold))
+                .disabled(isSaving || walletLabel.trimmingCharacters(in: .whitespaces).isEmpty)
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .fliqGlass(Capsule())
+            }
+            if let saveProblem, !saveProblem.isEmpty {
+                Text(saveProblem).font(.system(size: 13)).foregroundStyle(Theme.warning)
+            }
+            Button("Not now") { model.skipSaving() }
+                .font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var statusTint: Color {
@@ -216,9 +355,9 @@ struct WalletSendView: View {
 
     private var statusDetail: String {
         switch model.stage {
-        case .done: "It's in \(model.shortAddress) now."
-        case .failed: "Nothing left your balance. Try again in a moment."
-        default: "To \(model.shortAddress). Usually a few seconds."
+        case .done: model.receives.map { "\($0) \(model.receivesToken) is in \(model.shortAddress) on \(model.chain.name)." } ?? "It's in \(model.shortAddress) now."
+        case .failed: model.leftSolana ? "The network couldn't take it, so it's coming back to your balance." : "Nothing left your balance. Try again in a moment."
+        default: "To \(model.shortAddress) on \(model.chain.name). Usually \(model.chain.eta)."
         }
     }
 
@@ -234,11 +373,19 @@ struct WalletSendView: View {
 /// Approved, on Solana, in their wallet.
 private struct WalletSendSteps: View {
     let stage: WalletSendModel.Stage
+    var network = "Solana"
+    var crossing = false
+    var leftBalance = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             row("Approved with Face ID", done: true)
-            row("On its way on Solana", done: stage == .done, active: stage == .sending)
+            if crossing {
+                row("Left your balance", done: leftBalance || stage == .done, active: stage == .sending && !leftBalance)
+                row("Crossing to \(network)", done: stage == .done, active: stage == .sending && leftBalance)
+            } else {
+                row("On its way on Solana", done: stage == .done, active: stage == .sending)
+            }
             row("In their wallet", done: stage == .done)
         }
         .padding(16)

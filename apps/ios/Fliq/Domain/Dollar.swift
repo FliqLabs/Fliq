@@ -32,6 +32,8 @@ struct DollarSendDraft: Codable, Sendable, Equatable {
     let receive: Receive
     /// Set for a send to a bank account: the cash-out to follow after approval.
     var cashOutId: String?
+    /// Set for a send to another network: the NEAR Intents crossing to follow with GET /sends/{id}.
+    var crossingId: String?
     let approval: DollarApproval
 }
 
@@ -88,7 +90,8 @@ struct DollarSendStatus: Codable, Sendable, Equatable {
 enum DollarRecipient: Sendable, Hashable {
     case person(String)
     case bank(recipientId: String)
-    case wallet(address: String)
+    /// A wallet address on `chain`, as GET /sends/networks names it. Solana sends straight from the wallet.
+    case wallet(address: String, chain: String = "solana")
 }
 
 /// The dollar wallet. Its address is never shown as a chain address.

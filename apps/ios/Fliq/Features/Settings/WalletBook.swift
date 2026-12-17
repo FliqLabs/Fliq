@@ -9,6 +9,8 @@ final class WalletBook {
     private static let key = "wallets.saved"
 
     private(set) var saved: [SavedWallet]
+    /// Addresses sent to from this iPhone that were never named, newest first, so a second send is one tap.
+    private(set) var recent: [RecentWallet]
 
     private let keychain: Keychain?
     @ObservationIgnored private var api: (any FliqAPI)?
@@ -17,6 +19,24 @@ final class WalletBook {
     init(keychain: Keychain? = Keychain(service: "cash.fliq.wallets")) {
         self.keychain = keychain
         saved = Self.ordered(keychain?.load([SavedWallet].self, for: Self.key) ?? [])
+        recent = keychain?.load([RecentWallet].self, for: Self.recentKey) ?? []
+    }
+
+    private static let recentKey = "wallets.recent"
+    static let recentLimit = 6
+
+    /// Remembers a send. A saved wallet gets its date; any other address goes to the top of the recent list.
+    func remember(chain: String, address: String, at date: Date = .now) {
+        markSent(chain: chain, address: address, at: date)
+        var list = recent.filter { !($0.chain == chain && $0.address == address) }
+        list.insert(RecentWallet(chain: chain, address: address, sentAt: date), at: 0)
+        recent = Array(list.prefix(Self.recentLimit))
+        try? keychain?.save(recent, for: Self.recentKey)
+    }
+
+    /// Recent addresses that aren't saved under a name.
+    var unnamedRecent: [RecentWallet] {
+        recent.filter { wallet(chain: $0.chain, address: $0.address) == nil }
     }
 
     func connect(_ api: any FliqAPI) {
@@ -75,7 +95,9 @@ final class WalletBook {
 
     func clear() {
         saved = []
+        recent = []
         keychain?.delete(Self.key)
+        keychain?.delete(Self.recentKey)
     }
 
     /// Most recently sent to first, then those never sent to, newest saved first.

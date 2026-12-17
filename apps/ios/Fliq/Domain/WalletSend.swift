@@ -24,6 +24,9 @@ struct SendNetwork: Decodable, Equatable, Identifiable, Sendable {
         switch chain {
         case "solana": URL(string: "https://solscan.io/tx/\(hash)")
         case "base": URL(string: "https://basescan.org/tx/\(hash)")
+        case "arbitrum": URL(string: "https://arbiscan.io/tx/\(hash)")
+        case "polygon": URL(string: "https://polygonscan.com/tx/\(hash)")
+        case "ethereum": URL(string: "https://etherscan.io/tx/\(hash)")
         case "tron": URL(string: "https://tronscan.org/#/transaction/\(hash)")
         case "bnb": URL(string: "https://bscscan.com/tx/\(hash)")
         default: nil
@@ -79,7 +82,7 @@ enum SendAddress {
             if address.hasPrefix("0x") { return "That's a Base or Ethereum address. Choose Base above to send it there." }
             if isTron(address) { return "That's a Tron address. Choose Tron above to send it there." }
             return shaped && NEARKey.base58Decode(address)?.count == 32 ? nil : "That isn't a Solana address."
-        case "base", "bnb":
+        case "base", "bnb", "arbitrum", "polygon", "ethereum":
             if isTron(address) { return "That's a Tron address. Choose Tron above to send it there." }
             return isEVM(address) ? nil : "That isn't a \(network.name) address. It starts with 0x and has 42 characters."
         case "tron":
@@ -93,7 +96,7 @@ enum SendAddress {
         }
     }
 
-    private static func isEVM(_ address: String) -> Bool {
+    static func isEVM(_ address: String) -> Bool {
         let hex = address.dropFirst(2)
         return address.hasPrefix("0x") && hex.count == 40 && hex.allSatisfy(\.isHexDigit)
     }
