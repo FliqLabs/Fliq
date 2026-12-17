@@ -13,36 +13,38 @@ struct EarnLiveBalance: View {
 
     var body: some View {
         if hidden {
-            Text(HomeView.hiddenAmount).font(.system(size: 52, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-        } else if balance > .zero, apy > 0, !reduceMotion {
-            TimelineView(.periodic(from: since, by: 0.1)) { context in
-                figure(value(at: context.date), fraction: fraction)
-            }
+            Text(HomeView.hiddenAmount).font(.system(size: 64, weight: .semibold)).foregroundStyle(Theme.textPrimary)
         } else {
-            figure(Double(balance.baseUnits) / Double(TokenAmount.base), fraction: 2)
+            // One view whether or not it is climbing, so going from $0 to $25 rolls instead of swapping.
+            TimelineView(.animation(minimumInterval: 0.1, paused: !climbs)) { context in
+                figure(climbs ? value(at: context.date) : start, fraction: climbs ? fraction : 2)
+            }
         }
     }
+
+    private var climbs: Bool { balance > .zero && apy > 0 && !reduceMotion }
+    private var start: Double { Double(balance.baseUnits) / Double(TokenAmount.base) }
 
     /// Enough decimals that the last one moves about once a second, so the balance is visibly growing.
     private var fraction: Int {
         let perSecond = Double(balance.baseUnits) / Double(TokenAmount.base) * apy / 31_536_000
         guard perSecond > 0 else { return 2 }
-        return min(6, max(4, Int(ceil(-log10(perSecond)))))
+        let needed = Int(ceil(-log10(perSecond)))
+        // A small balance moves too slowly to see: plain cents, not a row of still zeros.
+        return needed > 7 ? 2 : min(6, max(4, needed))
     }
 
     private func value(at date: Date) -> Double {
-        let start = Double(balance.baseUnits) / Double(TokenAmount.base)
         let years = max(0, date.timeIntervalSince(since)) / 31_536_000
         return start * pow(1 + apy, years)
     }
 
-    /// Dollars and cents bright, the fractions of a cent quiet, rolling digit by digit.
+    /// Dollars and cents bright, the fractions of a cent small and quiet, rolling digit by digit.
     private func figure(_ value: Double, fraction: Int) -> some View {
         let text = Money.grouped(value, decimals: fraction)
         let cut = text.index(text.endIndex, offsetBy: -(fraction - 2))
-        return (Text("$" + text[..<cut]).foregroundStyle(Theme.textPrimary)
-            + Text(text[cut...]).foregroundStyle(Theme.textTertiary))
-            .font(.system(size: 52, weight: .semibold))
+        return (Text("$" + text[..<cut]).font(.system(size: 64, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+            + Text(text[cut...]).font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.textTertiary))
             .tracking(-1.5)
             .monospacedDigit()
             .lineLimit(1)
@@ -52,7 +54,7 @@ struct EarnLiveBalance: View {
     }
 }
 
-/// "8.38% APY" with three bars that breathe, so the rate reads as alive.
+/// "8.38% a year" with three bars that breathe, so the rate reads as alive.
 struct EarnRatePill: View {
     let apy: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -70,7 +72,7 @@ struct EarnRatePill: View {
                 }
                 .frame(height: 11, alignment: .bottom)
             }
-            Text("\(EarnRate.percent(apy)) APY").contentTransition(.numericText())
+            Text("\(EarnRate.percent(apy)) a year").contentTransition(.numericText())
         }
         .font(.system(size: 13, weight: .semibold))
         .monospacedDigit()
@@ -129,5 +131,46 @@ struct EarnPlaceholder: View {
             .frame(width: width, height: height)
             .frame(maxWidth: width == nil ? .infinity : nil)
             .shimmering()
+    }
+}
+
+/// Digits that roll into place like a meter, one after another, and roll again whenever the figure changes.
+struct EarnOdometer: View {
+    let text: String
+    let size: CGFloat
+    @State private var rolled = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(text.enumerated()), id: \.offset) { index, character in
+                if let digit = character.wholeNumberValue {
+                    EarnDigitWheel(digit: rolled ? digit : 0, size: size, delay: Double(index) * 0.08)
+                } else {
+                    Text(String(character)).font(.system(size: size, weight: .semibold))
+                }
+            }
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .onAppear { rolled = true }
+        .accessibilityLabel(text)
+    }
+}
+
+private struct EarnDigitWheel: View {
+    let digit: Int
+    let size: CGFloat
+    let delay: Double
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let height = size * 1.25
+        VStack(spacing: 0) {
+            ForEach(0..<10, id: \.self) { Text("\($0)").frame(height: height) }
+        }
+        .font(.system(size: size, weight: .semibold).monospacedDigit())
+        .offset(y: -CGFloat(digit) * height)
+        .frame(height: height, alignment: .top)
+        .clipped()
+        .animation(reduceMotion ? nil : .spring(response: 0.8, dampingFraction: 0.78).delay(delay), value: digit)
     }
 }

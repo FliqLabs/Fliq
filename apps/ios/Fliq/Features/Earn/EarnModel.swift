@@ -12,15 +12,19 @@ final class EarnModel {
     /// When `overview` was read: the live balance climbs from here.
     private(set) var loadedAt = Date()
     private(set) var failed = false
-    /// Dollars free to spend, the other side of the split.
+    /// Dollars in the fliq balance, free to put in.
     private(set) var spendable: TokenAmount?
-    /// The lender new money goes to. Unset means the best rate today.
-    var preferredId: String?
 
-    init(api: any EarnAPI, dollar: any DollarAPI, transfers: DollarTransfers) {
+    /// `overview` and `spendable` start from what Home already read, so the screen opens filled in.
+    init(
+        api: any EarnAPI, dollar: any DollarAPI, transfers: DollarTransfers,
+        overview: EarnOverview? = nil, spendable: TokenAmount? = nil
+    ) {
         self.api = api
         self.dollar = dollar
         self.transfers = transfers
+        self.overview = overview
+        self.spendable = spendable
     }
 
     func load() async {
@@ -36,28 +40,38 @@ final class EarnModel {
         }
     }
 
-    var products: [EarnProduct] { overview?.products ?? [] }
+    /// Best rate first.
+    var products: [EarnProduct] { (overview?.products ?? []).sorted { $0.rate > $1.rate } }
     var withMoney: [EarnProduct] { products.filter { $0.balance > .zero } }
-    var preferred: EarnProduct? { products.first { $0.id == preferredId } ?? bestForDeposit }
-    /// Where "Earn more" starts: the best rate. The person can switch in the sheet.
-    var bestForDeposit: EarnProduct? { products.max { $0.rate < $1.rate } }
-    /// Where "Move to balance" starts: the product holding the most.
-    var largestHolding: EarnProduct? { withMoney.max { $0.balance < $1.balance } }
+
+    /// A move ready for its screen. Money goes in at the best rate, and comes out of the lender holding the most,
+    /// unless one was picked.
+    func move(_ direction: EarnDirection, product: EarnProduct? = nil) -> EarnMoveModel? {
+        let choices = direction == .in ? products : withMoney
+        let start = product ?? (direction == .in ? choices.first : choices.max { $0.balance < $1.balance })
+        guard let start else { return nil }
+        return EarnMoveModel(
+            product: start, direction: direction, choices: choices, available: direction == .in ? spendable : nil,
+            api: api, dollar: dollar, transfers: transfers
+        )
+    }
 }
 
 /// One move into or out of a product: the amount, Face ID, then following it until Solana confirms it.
 @MainActor
 @Observable
-final class EarnMoveModel {
+final class EarnMoveModel: Identifiable {
     enum Stage: Equatable { case amount, moving, done, failed }
 
     static let pollInterval: Duration = .milliseconds(500)
     static let pollAttempts = 200
+    /// 20 seconds in, the screen says so and can be closed.
+    static let slowAfter = 40
 
     private(set) var product: EarnProduct
     let direction: EarnDirection
-    /// What the person can switch between in the sheet.
-    var choices: [EarnProduct] = []
+    /// The lenders on show to pick from.
+    let choices: [EarnProduct]
     private let api: any EarnAPI
     private let dollar: any DollarAPI
     private let transfers: DollarTransfers
@@ -68,17 +82,22 @@ final class EarnMoveModel {
     var problem: String?
     private(set) var isWorking = false
     private(set) var approved = false
+    private(set) var isSlow = false
     /// Set by "All": everything comes out, interest to the last fraction of a cent.
     private var everything = false
     private(set) var moved: TokenAmount?
 
-    init(product: EarnProduct, direction: EarnDirection, api: any EarnAPI, dollar: any DollarAPI, transfers: DollarTransfers) {
+    init(
+        product: EarnProduct, direction: EarnDirection, choices: [EarnProduct] = [], available: TokenAmount? = nil,
+        api: any EarnAPI, dollar: any DollarAPI, transfers: DollarTransfers
+    ) {
         self.product = product
         self.direction = direction
+        self.choices = choices
         self.api = api
         self.dollar = dollar
         self.transfers = transfers
-        if direction == .out { available = product.balance }
+        self.available = direction == .out ? product.balance : available
     }
 
     var amount: TokenAmount? {
@@ -132,9 +151,11 @@ final class EarnMoveModel {
         isWorking = true
         problem = nil
         defer { isWorking = false }
+        var drafted = false
         do {
             let draft = try await api.draftMove(product: product.id, direction: direction, usd: amount, all: everything)
             moved = TokenAmount(decimalString: draft.usd) ?? amount
+            drafted = true
             try await transfers.approve(draft) { [weak self] in
                 await MainActor.run { self?.approved = true }
             }
@@ -149,12 +170,16 @@ final class EarnMoveModel {
         } catch TransferError.refused {
             stage = .failed
         } catch {
-            problem = "That didn't go through. Nothing moved. Try again."
+            // Once approved, a lost reply can hide a move that went through: never promise it didn't.
+            problem = drafted && approved
+                ? "We lost the connection. Check your balance before trying again."
+                : "That didn't go through. Nothing moved. Try again."
         }
     }
 
     private func follow(_ sendId: String) async {
-        for _ in 0..<Self.pollAttempts {
+        for attempt in 0..<Self.pollAttempts {
+            if attempt == Self.slowAfter { isSlow = true }
             guard !Task.isCancelled else { return }
             if let status = try? await dollar.sendStatus(id: sendId) {
                 if status.isConfirmed { stage = .done; return }

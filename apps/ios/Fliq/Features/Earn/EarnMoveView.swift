@@ -1,167 +1,233 @@
 import SwiftUI
 
-/// The sheet for putting money in or taking it out, after Talise's "Add to Earn": the lender up top, the amount,
-/// then what happens to it. The lender switches in place, and the keypad and swipe are the ones sending uses.
+/// The amount screen for putting money in or taking it out: the number, what it earns, the lenders side by side, the
+/// keypad and one slide. The same sheet then follows the move to done.
 struct EarnMoveView: View {
     @State var model: EarnMoveModel
     let onClose: () -> Void
     let onMoved: () -> Void
+    /// How far the slide has gone: the amount turns green as the money goes to work.
+    @State private var slid = 0.0
+    @Namespace private var space
+
+    /// The step on screen. It follows `model.stage` a beat later, so one step is gone before the next arrives.
+    @State private var step = EarnMoveModel.Stage.amount
+    @State private var away = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            header.padding(.top, 22)
-            Group {
-                switch model.stage {
-                case .amount: amountStep
-                case .moving: movingStep
-                case .done: doneStep
-                case .failed: failedStep
-                }
+        Group {
+            switch step {
+            case .amount: amountStep
+            case .moving: movingStep
+            case .done: doneStep
+            case .failed: failedStep
             }
-            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)), removal: .opacity))
         }
+        .opacity(away ? 0 : 1)
+        .scaleEffect(away ? 0.97 : 1)
         .padding(.horizontal, 20)
-        .animation(.spring(response: 0.45, dampingFraction: 0.85), value: model.stage)
-        .interactiveDismissDisabled(model.stage == .moving || model.isWorking)
+        .interactiveDismissDisabled(model.isWorking && !model.isSlow)
         .task { await model.loadAvailable() }
+        .task(id: model.stage) { await show(model.stage) }
         .sensoryFeedback(.success, trigger: model.stage == .done)
         .onChange(of: model.stage) { _, stage in if stage == .done { onMoved() } }
     }
 
-    private var title: String { model.direction == .in ? "Add to Earn" : "Move to balance" }
-
-    private var header: some View {
-        HStack(spacing: 10) {
-            EarnProductLogo(id: model.product.id, size: 30)
-                .id(model.product.id)
-                .transition(.scale.combined(with: .opacity))
-            Text(title).font(.system(size: 18, weight: .semibold))
-            Spacer()
-            Button(action: onClose) {
-                Icon("xmark", size: 13)
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 34, height: 34)
-                    .fliqGlass(Circle(), interactive: true)
-            }
-            .buttonStyle(.pressable(scale: 0.9))
-            .disabled(model.stage == .moving)
-            .accessibilityLabel("Close")
-            .accessibilityIdentifier("earn.close")
-        }
-        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: model.product.id)
+    private func show(_ stage: EarnMoveModel.Stage) async {
+        guard stage != step else { return }
+        withAnimation(.easeOut(duration: 0.14)) { away = true }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        step = stage
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.85)) { away = false }
     }
 
-    private var amountStep: some View {
-        VStack(spacing: 14) {
-            Spacer(minLength: 8)
-            Text(amountString)
-                .font(.system(size: 60, weight: .semibold))
-                .tracking(-1.5)
-                .monospacedDigit()
-                .foregroundStyle(model.amountText.isEmpty ? Theme.textTertiary : Theme.textPrimary)
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .animation(.snappy(duration: 0.2), value: model.amountText)
-                .modifier(Shake(animatableData: model.isOverAvailable ? 1 : 0))
-                .animation(.default, value: model.isOverAvailable)
-                .accessibilityIdentifier("earn.amount")
-            HStack(spacing: 8) {
-                Text(availableText)
-                    .font(.system(size: 14, weight: model.isOverAvailable ? .medium : .regular))
-                    .foregroundStyle(model.isOverAvailable ? Theme.danger : Theme.textSecondary)
-                    .contentTransition(.interpolate)
-                Button(model.direction == .in ? "Use all" : "All") { model.useAll() }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .padding(.horizontal, 11)
-                    .frame(height: 28)
-                    .fliqGlass(Capsule(), interactive: true)
-                    .buttonStyle(.pressable(scale: 0.94))
-                    .disabled(model.available == nil)
-                    .accessibilityIdentifier("earn.all")
-            }
-            .animation(.snappy, value: model.isOverAvailable)
-            Spacer(minLength: 8)
-            details
-            if let problem = model.problem {
-                HStack(alignment: .top, spacing: 10) {
-                    Icon("exclamationmark.circle", size: 16).foregroundStyle(Theme.warning)
-                    Text(problem).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+    private var header: some View {
+        Text(model.direction == .in ? "Add to Earn" : "Withdraw")
+            .font(.system(size: 17, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 36)
+            .overlay(alignment: .trailing) {
+                Button(action: onClose) {
+                    Icon("xmark", size: 13)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 36, height: 36)
+                        .fliqGlass(Circle(), interactive: true)
                 }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .buttonStyle(.pressable(scale: 0.9))
+                .disabled(model.isWorking)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("earn.close")
             }
+    }
+
+    // MARK: Amount
+
+    private var amountStep: some View {
+        VStack(spacing: 0) {
+            header.padding(.top, 18)
+            Spacer(minLength: 12)
+            amount
+            note.padding(.top, 6)
+            useAll.padding(.top, 16)
+            Spacer(minLength: 12)
+            if model.choices.count > 1 { lenders.padding(.bottom, 14) }
             AmountKeypad(text: model.amountText) { model.type($0) }
             SwipeToSend(
                 title: swipeTitle,
                 workingTitle: model.approved ? "Moving" : "Face ID",
                 isWorking: model.isWorking,
-                isEnabled: model.canMove
+                isEnabled: model.canMove,
+                progress: $slid
             ) { Task { await model.move() } }
             .accessibilityIdentifier("earn.swipe")
-            Text("Variable rate. Taking money out depends on what the lender has free.")
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.textTertiary)
-                .padding(.bottom, 4)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
         }
+    }
+
+    private var amount: some View {
+        Text("$" + (model.amountText.isEmpty ? "0" : model.amountText))
+            .font(.system(size: 72, weight: .semibold))
+            .tracking(-2)
+            .monospacedDigit()
+            .foregroundStyle(model.amountText.isEmpty ? Theme.textTertiary : model.isOverAvailable ? Theme.danger : Theme.textPrimary)
+            .overlay {
+                Text("$" + (model.amountText.isEmpty ? "0" : model.amountText))
+                    .font(.system(size: 72, weight: .semibold))
+                    .tracking(-2)
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.confirmed)
+                    .opacity(model.canMove ? slid : 0)
+                    .accessibilityHidden(true)
+            }
+            .contentTransition(.numericText())
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .animation(.snappy(duration: 0.2), value: model.amountText)
+            .modifier(Shake(animatableData: model.isOverAvailable ? 1 : 0))
+            .animation(.default, value: model.isOverAvailable)
+            .accessibilityIdentifier("earn.amount")
+    }
+
+    /// One line under the amount: what it earns a year, or what went wrong.
+    private var note: some View {
+        Group {
+            if let problem = model.problem {
+                Text(problem).foregroundStyle(Theme.warning)
+            } else if model.direction == .in, yearly >= 0.01, !model.isOverAvailable {
+                Text("Earns about $\(Money.grouped(yearly, decimals: 2)) a year")
+                    .foregroundStyle(Theme.confirmed)
+                    .contentTransition(.numericText(value: yearly))
+                    .accessibilityIdentifier("earn.estimate")
+            } else {
+                Text(" ").accessibilityHidden(true)
+            }
+        }
+        .font(.system(size: 16, weight: .medium))
+        .monospacedDigit()
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .transition(.opacity)
+        .animation(.snappy(duration: 0.25), value: yearly)
         .animation(.snappy, value: model.problem)
     }
 
-    /// Where it goes and from where, and what it should earn, each figure rolling as the amount changes.
-    private var details: some View {
-        DetailCard {
-            DetailRow(label: model.direction == .in ? "Earn in" : "Take from") {
-                if model.choices.count > 1 {
-                    Menu {
-                        ForEach(model.choices) { choice in
-                            Button {
-                                model.choose(choice)
-                            } label: {
-                                Text("\(choice.name) · \(EarnRate.percent(choice.apy)) APY")
-                            }
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Text(productLabel).foregroundStyle(Theme.textPrimary)
-                            Icon("chevron.up.chevron.down", size: 11).foregroundStyle(Theme.textTertiary)
-                        }
-                    }
-                    .accessibilityIdentifier("earn.switch")
-                } else {
-                    Text(productLabel)
-                }
-            }
-            DetailRow(model.direction == .in ? "Pay from" : "Lands in", "fliq balance")
-            if model.direction == .in {
-                DetailRow(label: "Est. per year") {
-                    Text("$" + Money.grouped(yearly, decimals: 2))
-                        .foregroundStyle(yearly > 0 ? Theme.confirmed : Theme.textPrimary)
-                        .contentTransition(.numericText(value: yearly))
-                        .animation(.snappy, value: yearly)
-                }
-            }
-            DetailRow("Network fee", "Paid by fliq", isLast: true)
+    /// What there is to move, and the way to move all of it, in one button.
+    private var useAll: some View {
+        Button { model.useAll() } label: {
+            Text(model.available.map { (model.isOverAvailable ? "You have $" : "Use all $") + Money.dollars($0) } ?? "Use all")
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(model.isOverAvailable ? Theme.danger : Theme.textSecondary)
+                .contentTransition(.interpolate)
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .background(model.isOverAvailable ? Theme.danger.opacity(0.14) : Theme.surfaceRaised, in: Capsule())
         }
+        .buttonStyle(.pressable(scale: 0.94))
+        .disabled(model.available == nil || model.isWorking)
+        .animation(.snappy, value: model.isOverAvailable)
+        .animation(.snappy, value: model.available)
+        .accessibilityIdentifier("earn.all")
     }
 
-    private var productLabel: String { "\(model.product.name) · \(EarnRate.percent(model.product.apy)) APY" }
+    /// The lenders side by side. The light behind the picked one slides across.
+    private var lenders: some View {
+        HStack(spacing: 4) {
+            ForEach(model.choices) { choice in
+                let picked = choice.id == model.product.id
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { model.choose(choice) }
+                } label: {
+                    HStack(spacing: 10) {
+                        EarnProductLogo(id: choice.id, size: 30)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(choice.name).font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                            Text(model.direction == .in ? EarnRate.percent(choice.apy) : "$" + Money.dollars(choice.balance))
+                                .font(.system(size: 13, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(picked && model.direction == .in ? Theme.confirmed : Theme.textSecondary)
+                        }
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        Spacer(minLength: 0)
+                    }
+                    .opacity(picked ? 1 : 0.6)
+                    .padding(.horizontal, 12)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .background {
+                        if picked {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .fill(Color.white.opacity(0.1))
+                                .matchedGeometryEffect(id: "picked", in: space)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(picked ? .isSelected : [])
+                .accessibilityIdentifier("earn.pick.\(choice.id)")
+            }
+        }
+        .padding(4)
+        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .disabled(model.isWorking)
+        .sensoryFeedback(.selection, trigger: model.product.id)
+    }
+
+    /// At today's rate: an estimate, since rates move.
+    private var yearly: Double {
+        Double((model.amount ?? .zero).baseUnits) / Double(TokenAmount.base) * model.product.rate
+    }
+
+    private var swipeTitle: String {
+        if model.isOverAvailable { return "Not enough" }
+        guard let amount = model.amount else { return "Enter an amount" }
+        return model.direction == .in ? "Slide to add $\(Money.dollars(amount))" : "Slide to withdraw $\(Money.dollars(amount))"
+    }
+
+    // MARK: After the slide
 
     private var movingStep: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 22) {
             Spacer()
             EarnMovingMark(logo: model.product.id)
-            Text(model.direction == .in ? "Putting it to work" : "Bringing it back")
-                .font(.system(size: 20, weight: .semibold))
-            Text("This takes a few seconds.")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
+            VStack(spacing: 8) {
+                Text(model.direction == .in ? "Putting it to work" : "Bringing it back").font(.system(size: 20, weight: .semibold))
+                if model.isSlow {
+                    Text("Taking longer than usual. You can close this, it carries on by itself.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .transition(.opacity)
+                }
+            }
             Spacer()
+            if model.isSlow { closeButton.transition(.opacity) }
         }
         .frame(maxWidth: .infinity)
+        .animation(.smooth, value: model.isSlow)
     }
 
     private var doneStep: some View {
@@ -169,17 +235,11 @@ struct EarnMoveView: View {
             Spacer()
             SentCelebration(
                 symbol: "$",
-                amount: Double((model.moved ?? model.amount ?? .zero).baseUnits) / 1_000_000,
-                caption: model.direction == .in ? "Now earning in \(model.product.name)" : "Back in your balance"
-            ) {
-                VStack(spacing: 0) {
-                    DetailRow(model.direction == .in ? "To" : "From", model.product.name)
-                    DetailRow("Rate today", "\(EarnRate.percent(model.product.apy)) APY")
-                    DetailRow("Network fee", "Paid by fliq", isLast: true)
-                }
-                .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .padding(.top, 10)
-            }
+                amount: Double((model.moved ?? model.amount ?? .zero).baseUnits) / Double(TokenAmount.base),
+                caption: model.direction == .in
+                    ? "Now earning \(EarnRate.percent(model.product.apy)) a year with \(model.product.name)"
+                    : "Back in your balance"
+            ) { EmptyView() }
             Spacer()
             closeButton
         }
@@ -212,27 +272,6 @@ struct EarnMoveView: View {
         }
         .frame(maxWidth: .infinity)
     }
-
-    private var amountString: String { "$" + (model.amountText.isEmpty ? "0" : model.amountText) }
-
-    private var availableText: String {
-        guard let available = model.available else { return "Checking your balance" }
-        if model.isOverAvailable {
-            return model.direction == .in ? "More than your balance of $\(Money.dollars(available))" : "More than the $\(Money.dollars(available)) in \(model.product.name)"
-        }
-        return model.direction == .in ? "Balance $\(Money.dollars(available))" : "In \(model.product.name) $\(Money.dollars(available))"
-    }
-
-    /// At today's rate: an estimate, since rates move.
-    private var yearly: Double {
-        Double((model.amount ?? .zero).baseUnits) / Double(TokenAmount.base) * model.product.rate
-    }
-
-    private var swipeTitle: String {
-        if model.isOverAvailable { return model.direction == .in ? "More than your balance" : "More than you have in it" }
-        guard let amount = model.amount else { return "Enter an amount" }
-        return model.direction == .in ? "Swipe to add $\(Money.dollars(amount))" : "Swipe to move $\(Money.dollars(amount))"
-    }
 }
 
 /// While the move confirms: the lender's mark with a ring running round it.
@@ -253,4 +292,3 @@ private struct EarnMovingMark: View {
         .onAppear { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { spin = true } }
     }
 }
-

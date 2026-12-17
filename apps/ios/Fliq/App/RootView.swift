@@ -429,7 +429,10 @@ struct RootView: View {
         case .earn:
             if let earnAPI = environment.earnAPI, let dollarAPI = environment.dollarAPI,
                let transfers = environment.transfers as? DollarTransfers {
-                EarnView(model: EarnModel(api: earnAPI, dollar: dollarAPI, transfers: transfers)) {
+                EarnView(model: EarnModel(
+                    api: earnAPI, dollar: dollarAPI, transfers: transfers,
+                    overview: environment.earn, spendable: environment.vault.balance
+                ), onAddMoney: { open(.add) }) {
                     Task {
                         await environment.refreshVault()
                         await environment.refreshActivity()
