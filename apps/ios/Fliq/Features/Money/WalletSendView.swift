@@ -20,6 +20,17 @@ struct WalletSendView: View {
         .padding(.bottom, 12)
         .fliqScreen()
         .task { await model.loadBalance() }
+        // iOS 26 goes back on a swipe anywhere on the screen, which would fight swipe to send. Past the address, back
+        // is this button only, as on Cash App's pay screen.
+        .navigationBarBackButtonHidden(model.stage != .address)
+        .toolbar {
+            if model.stage == .amount {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { model.backToAddress() } label: { Image(systemName: "chevron.left") }
+                        .accessibilityLabel("Back")
+                }
+            }
+        }
         .animation(.snappy(duration: 0.3), value: model.stage)
     }
 

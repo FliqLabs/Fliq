@@ -171,18 +171,22 @@ struct SendMethodView: View {
     let country: Country
     let onPick: (SendMethod) -> Void
 
+    /// Ways to pay an account in a country. A fliq name isn't one: it lives under Username on Send.
+    static func methods(for country: Country) -> [SendMethod] {
+        country == .ke ? [.bank, .mobileMoney] : [.bank]
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("How do you want to send \(country.currency.rawValue.uppercased())?")
+            Text("Bank or mobile money?")
                 .font(.system(size: 28, weight: .bold))
                 .tracking(-0.5)
                 .padding(.top, 4)
             VStack(spacing: 6) {
-                option(.bank, symbol: "building.columns.fill", title: "Bank transfer", detail: "To any bank account in \(country.name), new or saved")
-                if country == .ke {
-                    option(.mobileMoney, symbol: "iphone", title: "Mobile money", detail: "To M-Pesa or Airtel Money, lands in seconds")
+                option(.bank, symbol: "building.columns.fill", title: "Bank account", detail: "Any bank in \(country.name)")
+                if Self.methods(for: country).contains(.mobileMoney) {
+                    option(.mobileMoney, symbol: "iphone", title: "Mobile money", detail: "M-Pesa or Airtel Money, lands in seconds")
                 }
-                option(.fliqName, symbol: "at", title: "fliq name", detail: "Instantly to another fliq user, with no fee")
             }
             .padding(.top, 26)
             Spacer()

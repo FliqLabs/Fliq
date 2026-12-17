@@ -62,12 +62,12 @@ struct SendView: View {
         }
         if let own { bankRow(own, detail: "Your account") }
         ForEach(saved, id: \.self) { bankRow($0, detail: nil) }
-        row(title: "New bank account", isLast: true, action: { onPick(.toBank) }) {
+        row(title: "Send to a new bank account", isLast: true, action: { onPick(.toBank) }) {
             Icon("plus", size: 16)
         } detail: {
             HStack(spacing: 8) {
                 LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"], size: 16)
-                Text("Any Nigerian bank")
+                Text("Nigeria, or Kenya bank and M-Pesa")
             }
         }
 
