@@ -17,10 +17,12 @@ import { describe, expect, it } from "vitest";
 import {
   SolanaError,
   USDC_MINT,
+  createSolanaRpc,
   feePayerFromKey,
   openUsdcAccount,
   prepareUsdcAccount,
   prepareUsdcTransfer,
+  renewTransaction,
   sendCoSigned,
   signatureState,
   usdcAccountOf,
@@ -265,6 +267,42 @@ describe("fliq's fee payer pays the fee", () => {
         signedTransaction: signedHex,
       }),
     ).rejects.toThrow(/not the one prepared/);
+  });
+
+  it("puts a prepared transfer on a new blockhash and changes nothing else", async () => {
+    const { from, to } = await wallets();
+    const rpc = fakeRpc(new Set([await usdcAccountOf(to)]));
+    const prepared = await prepareUsdcTransfer(rpc, { from, to, units: 5n, memo: "coo_1", feePayer: to });
+    const next = "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM";
+    const renewed = await renewTransaction(
+      { call: async () => ({ value: { blockhash: next, lastValidBlockHeight: 450 } }) },
+      prepared.unsignedTransaction,
+    );
+    expect(renewed).toMatchObject({ recentBlockhash: next, lastValidBlockHeight: 450n });
+    const read = (hex: string) => {
+      const transaction = getTransactionDecoder().decode(Buffer.from(hex, "hex"));
+      const { lifetimeToken, ...rest } = getCompiledTransactionMessageDecoder().decode(
+        transaction.messageBytes,
+      ) as { lifetimeToken: string };
+      return { lifetimeToken, rest, signatures: transaction.signatures };
+    };
+    const [before, after] = [read(prepared.unsignedTransaction), read(renewed.unsignedTransaction)];
+    expect(before.lifetimeToken).toBe(BLOCKHASH);
+    expect(after.lifetimeToken).toBe(next);
+    expect(after.rest).toEqual(before.rest);
+    expect(after.signatures).toEqual(before.signatures);
+  });
+
+  it("tells a transaction that waited too long from any other refusal", async () => {
+    const answering = (message: string) =>
+      createSolanaRpc(
+        "https://rpc.example",
+        (async () => new Response(JSON.stringify({ error: { message } }))) as typeof fetch,
+      ).call("sendTransaction", []);
+    await expect(answering("Transaction simulation failed: Blockhash not found")).rejects.toMatchObject({
+      code: "expired",
+    });
+    await expect(answering("Node is behind")).rejects.toMatchObject({ code: "rpc" });
   });
 
   it("reads whether a signature landed, failed, or expired", async () => {

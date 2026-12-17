@@ -8,6 +8,8 @@ import {
   getAddressFromPublicKey,
   getBase58Encoder,
   getBase64EncodedWireTransaction,
+  getCompiledTransactionMessageDecoder,
+  getCompiledTransactionMessageEncoder,
   getTransactionDecoder,
   getTransactionEncoder,
   pipe,
@@ -35,7 +37,14 @@ export const MEMO_PROGRAM = address("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr
 export class SolanaError extends Error {
   constructor(
     message: string,
-    readonly code: "rpc" | "no_usdc_account" | "invalid_amount" | "invalid_address" | "invalid_key",
+    // expired: Solana no longer knows the blockhash, so the transaction was refused and can never land.
+    readonly code:
+      | "rpc"
+      | "expired"
+      | "no_usdc_account"
+      | "invalid_amount"
+      | "invalid_address"
+      | "invalid_key",
   ) {
     super(message);
     this.name = "SolanaError";
@@ -64,7 +73,10 @@ export function createSolanaRpc(url: string, doFetch: typeof fetch = fetch): Sol
       });
       if (!response.ok) throw new SolanaError(`Solana RPC answered ${response.status}`, "rpc");
       const reply = (await response.json()) as { result?: unknown; error?: { message?: string } };
-      if (reply.error) throw new SolanaError(reply.error.message ?? "Solana RPC error", "rpc");
+      if (reply.error) {
+        const message = reply.error.message ?? "Solana RPC error";
+        throw new SolanaError(message, /blockhash not found/i.test(message) ? "expired" : "rpc");
+      }
       return reply.result;
     },
   };
@@ -250,6 +262,31 @@ export async function sendCoSigned(
   ]);
   if (typeof signature !== "string") throw new SolanaError("Solana returned no signature", "rpc");
   return signature;
+}
+
+// A transaction is good for 150 blocks, about 30 seconds when blocks come fast (17 Dec), which is less than a person may
+// take on Confirm. This is the same transaction, byte for byte, on a new blockhash.
+export async function renewTransaction(
+  rpc: SolanaRpc,
+  unsignedTransaction: string,
+): Promise<
+  Pick<UnsignedSolanaTransaction, "unsignedTransaction" | "recentBlockhash" | "lastValidBlockHeight">
+> {
+  const { value } = (await rpc.call("getLatestBlockhash", [{ commitment: "confirmed" }])) as {
+    value: { blockhash: string; lastValidBlockHeight: number };
+  };
+  const transaction = getTransactionDecoder().decode(Buffer.from(unsignedTransaction, "hex"));
+  const message = getCompiledTransactionMessageDecoder().decode(transaction.messageBytes);
+  const messageBytes = getCompiledTransactionMessageEncoder().encode({
+    ...message,
+    lifetimeToken: value.blockhash,
+  } as typeof message) as typeof transaction.messageBytes;
+  const bytes = getTransactionEncoder().encode({ ...transaction, messageBytes });
+  return {
+    unsignedTransaction: Buffer.from(bytes as Uint8Array).toString("hex"),
+    recentBlockhash: value.blockhash,
+    lastValidBlockHeight: BigInt(value.lastValidBlockHeight),
+  };
 }
 
 export type LandedState = "confirmed" | "failed" | "pending";

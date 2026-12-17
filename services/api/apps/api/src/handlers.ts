@@ -1062,6 +1062,10 @@ function moneyHandlers({
       status: 201,
       body: await solana.draft(unit, userId(request), body<DraftInput>(request)),
     }),
+    renewDollarSend: async (request) => ({
+      status: 200,
+      body: await solana.renew(unit, userId(request), param(request, "sendId")),
+    }),
     approveDollarSend: async (request) => ({
       status: 200,
       body: await solana.approve(

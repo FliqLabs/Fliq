@@ -7,6 +7,7 @@ import {
   openUsdcAccount,
   isTokenAccount,
   prepareUsdcTransfer,
+  renewTransaction,
   sendCoSigned,
   sendTreasuryUsdc,
   signatureState,
@@ -59,6 +60,10 @@ export interface WalletService {
     memo?: string;
     openAccount?: boolean;
   }): Promise<PreparedTransfer>;
+  // The same transaction on a new blockhash, for one prepared a while ago and not signed yet.
+  renew(
+    unsignedTransaction: string,
+  ): Promise<Pick<PreparedTransfer, "unsignedTransaction" | "recentBlockhash" | "lastValidBlockHeight">>;
   // True when fliq's fee payer pays fees: the passkey signs with sign_transaction and fliq co-signs and sends.
   paysFees(): boolean;
   // The passkey-stamped sign request goes to Turnkey; the signed transaction must match the prepared one.
@@ -156,6 +161,7 @@ export function createWalletService(
         openAccount,
         ...(config.feePayerKey ? { feePayer: (await payer()).address } : {}),
       }),
+    renew: (unsignedTransaction) => renewTransaction(rpc, unsignedTransaction),
     paysFees: () => config.feePayerKey !== null,
     sendCoSigned: async (wallet, stamped, unsignedTransaction) => {
       const signedTransaction = await turnkey.relaySolSign(stamped, wallet);

@@ -1,7 +1,14 @@
 import type { SolanaCashOut, SolanaDeviceKey, SolanaSend, SolanaWallet } from "@prisma/client";
 import { decrypt } from "../../../packages/db/src/crypto.js";
 import { newId } from "../../../packages/db/src/ids.js";
-import type { Corridor, Country, FiatCurrency, OrderSnapshot, OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
+import type {
+  Corridor,
+  Country,
+  FiatCurrency,
+  OrderSnapshot,
+  OrderStatus,
+  ProviderAdapter,
+} from "../../../packages/providers/types.js";
 import { ProviderError } from "../../../packages/providers/errors.js";
 import { findInstitution } from "../../../packages/providers/institutions/translate.js";
 import {
@@ -86,6 +93,9 @@ const ACCOUNT_CHECK_MS = 500;
 const FINAL_SENDS = ["confirmed", "failed"];
 const CASH_OUT_POLL_MS = 48 * 60 * 60_000;
 const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
+// Long enough for Face ID and for the dollars to land before the provider closes its address.
+const ORDER_MARGIN_MS = 60_000;
+const expired = () => new ApiError(410, "send_expired", "This quote ran out. Get a new one.");
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
 
@@ -659,6 +669,52 @@ export function createSolanaWallets({
       return deviceKeyView(unit, updated, config.rpId);
     },
 
+    // A prepared send goes stale in about 30 seconds, sooner than a person may take to read Confirm, so the app asks for
+    // a fresh one right before Face ID. Who is paid, how much and the provider order all stay as drafted.
+    async renew(unit: Unit, userId: string, sendId: string) {
+      const { send, cashOutRow, credentials } = await unit(async (tx) => {
+        const row = await tx.solanaSend.findFirst({ where: { id: sendId, userId } });
+        return {
+          send: row,
+          cashOutRow: row?.cashOutId
+            ? await tx.solanaCashOut.findUnique({ where: { id: row.cashOutId } })
+            : null,
+          credentials: await tx.passkeyCredential.findMany({
+            where: { userId },
+            select: { credentialId: true },
+          }),
+        };
+      });
+      if (!send) throw notFound("No such send.");
+      if (send.state !== "prepared") throw conflict("This send was already approved.");
+      // The provider stops watching its address then: dollars sent later would need a refund.
+      if (cashOutRow && cashOutRow.validUntil.getTime() - now().getTime() < ORDER_MARGIN_MS) throw expired();
+      const body = JSON.parse(send.activityBody) as {
+        timestampMs: string;
+        parameters: { unsignedTransaction: string; recentBlockhash?: string };
+      };
+      const fresh = await call(() => wallets.renew(body.parameters.unsignedTransaction));
+      body.timestampMs = String(now().getTime());
+      body.parameters.unsignedTransaction = fresh.unsignedTransaction;
+      if (body.parameters.recentBlockhash) body.parameters.recentBlockhash = fresh.recentBlockhash;
+      const activityBody = JSON.stringify(body);
+      const { count } = await unit((tx) =>
+        tx.solanaSend.updateMany({
+          where: { id: send.id, state: "prepared" },
+          data: { activityBody, lastValidBlockHeight: fresh.lastValidBlockHeight },
+        }),
+      );
+      if (count === 0) throw conflict("This send was already approved.");
+      return {
+        send_id: send.id,
+        approval: {
+          body: activityBody,
+          rp_id: config.rpId,
+          credential_ids: credentials.map((credential) => credential.credentialId),
+        },
+      };
+    },
+
     // Only the stamp comes from the device: the body is the one stored at prepare, so nothing else can be relayed.
     // stamp is the passkey's; device_stamp is an X-Stamp from this user's active iPhone key, after Face ID.
     async approve(
@@ -726,6 +782,19 @@ export function createSolanaWallets({
         });
         return approvalView(submitted);
       } catch (error) {
+        console.warn(`send ${send.id} not taken: ${error instanceof Error ? error.message : "unknown"}`);
+        if (error instanceof SolanaError && error.code === "expired") {
+          // Solana refused it before it ran, so it can't land later: the send goes back to waiting and can be renewed.
+          await unit(async (tx) => {
+            await releaseSpend(tx, holdRef(send.id));
+            if (send.cashOutId)
+              await tx.solanaCashOut.updateMany({
+                where: { id: send.cashOutId, state: "authorized" },
+                data: { state: "created" },
+              });
+          });
+          throw expired();
+        }
         await unit(async (tx) => {
           await releaseSpend(tx, holdRef(send.id));
           if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "failed");
@@ -734,6 +803,12 @@ export function createSolanaWallets({
             data: { state: "failed", error: error instanceof Error ? error.message : "relay failed" },
           });
         });
+        if (error instanceof SolanaError)
+          throw new ApiError(
+            503,
+            "chain_unavailable",
+            "The network didn't take this send. Try again shortly.",
+          );
         throw asApiError(error);
       }
     },

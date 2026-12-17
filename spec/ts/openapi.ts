@@ -419,6 +419,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sends/{sendId}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a fresh request to approve for a drafted dollar send
+         * @description Solana forgets a prepared transaction after about 30 seconds. Call this right before asking for the passkey or Face ID when the draft is older than a few seconds. Who is paid, how much and the fee stay as drafted; only the request to stamp changes, and the one from before can no longer be approved. 409 once the send was approved, 410 (send_expired) when the quote behind it has run out.
+         */
+        post: operations["renewDollarSend"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sends/{sendId}/approve": {
         parameters: {
             query?: never;
@@ -430,7 +450,7 @@ export interface paths {
         put?: never;
         /**
          * Approve a drafted dollar send with the passkey's stamp
-         * @description Only the stamp is sent: the API relays the body it drafted, so the device cannot change what is sent. The daily limit is checked here. Approving again returns the send as it stands.
+         * @description Only the stamp is sent: the API relays the body it drafted, so the device cannot change what is sent. The daily limit is checked here. Approving again returns the send as it stands. 410 (send_expired) means Solana refused it as too old: nothing moved, and it can be renewed and approved again.
          */
         post: operations["approveDollarSend"];
         delete?: never;
@@ -2185,6 +2205,10 @@ export interface components {
             crossing_id?: string | null;
             /** @description For a send to a bank account, the cash-out to follow with GET /money/cash-outs/{cashOutId}. Null for a send to a person. */
             cash_out_id?: string | null;
+            approval: components["schemas"]["DollarSendApprovalRequest"];
+        };
+        DollarSendRenewal: {
+            send_id: string;
             approval: components["schemas"]["DollarSendApprovalRequest"];
         };
         DollarSendApproval: {
@@ -4426,6 +4450,32 @@ export interface operations {
             503: components["responses"]["Error"];
         };
     };
+    renewDollarSend: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sendId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The same send with a new request to stamp */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DollarSendRenewal"];
+                };
+            };
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
     approveDollarSend: {
         parameters: {
             query?: never;
@@ -4453,6 +4503,7 @@ export interface operations {
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            410: components["responses"]["Error"];
             422: components["responses"]["Error"];
             503: components["responses"]["Error"];
         };
