@@ -87,11 +87,12 @@ struct MoveMoneySheet: View {
         case .payTo:
             PayToView(onAccount: onAccount, onPerson: onPerson, onNew: { go(.recipientCurrency) }, onScan: startScan, onWallet: onWallet)
         case .recipientCurrency:
-            RecipientCurrencyView(onPick: { go(.sendMethod($0)) }, onWallet: onWallet)
+            // A bank was already chosen, so Nigeria goes straight to the account. Kenya asks bank or mobile money.
+            RecipientCurrencyView(onPick: { country in
+                go(SendMethodView.methods(for: country).count == 1 ? .recipient(country, .bank) : .sendMethod(country))
+            })
         case .sendMethod(let country):
-            SendMethodView(country: country) { method in
-                if method == .fliqName { onPerson(nil) } else { go(.recipient(country, method)) }
-            }
+            SendMethodView(country: country) { method in go(.recipient(country, method)) }
         case .recipient(let country, let method):
             RecipientFormView(country: country, method: method, onContinue: onNewAccount)
         case .fliqName:

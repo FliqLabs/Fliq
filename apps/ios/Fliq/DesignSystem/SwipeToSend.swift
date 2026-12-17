@@ -21,12 +21,14 @@ struct SwipeToSend: View {
         GeometryReader { geometry in
             let thumb = height - inset * 2
             let travel = max(geometry.size.width - thumb - inset * 2, 1)
-            let progress = min(max(offset / travel, 0), 1)
+            // While it sends the thumb stays at the end, even if the screen redraws this control.
+            let shown = isWorking ? travel : offset
+            let progress = min(max(shown / travel, 0), 1)
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.textPrimary.opacity(isEnabled ? 1 : 0.25))
                 Capsule()
                     .fill(Theme.confirmed)
-                    .frame(width: offset + thumb + inset * 2)
+                    .frame(width: shown + thumb + inset * 2)
                     .opacity(progress)
                 Text(isWorking || caught ? workingTitle : title)
                     .font(.system(size: 17, weight: .semibold))
@@ -43,15 +45,16 @@ struct SwipeToSend: View {
                     }
                 }
                 .frame(width: thumb, height: thumb)
-                .offset(x: inset + offset)
-                .gesture(drag(travel: travel))
+                .offset(x: inset + shown)
+                .highPriorityGesture(drag(travel: travel))
             }
             .onChange(of: isWorking) { _, working in
                 if !working { reset() }
             }
         }
         .frame(height: height)
-        .allowsHitTesting(isEnabled && !isWorking && !caught)
+        // Touches stay here even while it can't send, so a swipe on it never reaches the swipe-back gesture behind.
+        .contentShape(Capsule())
         .sensoryFeedback(.impact(weight: .medium), trigger: caught) { _, now in now }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
@@ -63,11 +66,11 @@ struct SwipeToSend: View {
         DragGesture(minimumDistance: 0)
             .updating($dragging) { _, state, _ in state = true }
             .onChanged { value in
-                guard !caught else { return }
+                guard isEnabled, !isWorking, !caught else { return }
                 offset = min(max(value.translation.width, 0), travel)
             }
             .onEnded { _ in
-                guard !caught else { return }
+                guard isEnabled, !isWorking, !caught else { return }
                 if offset >= travel * 0.85 {
                     withAnimation(.snappy(duration: 0.15)) { offset = travel }
                     caught = true
