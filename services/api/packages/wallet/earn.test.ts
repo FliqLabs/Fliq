@@ -34,8 +34,7 @@ async function addresses(_count: number): Promise<Four> {
 function fakeRpc(existing: Set<string> = new Set()): SolanaRpc {
   return {
     async call(method, params) {
-      if (method === "getLatestBlockhash")
-        return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } };
+      if (method === "getLatestBlockhash") return { value: { blockhash: BLOCKHASH, lastValidBlockHeight: 300 } };
       if (method === "getAccountInfo")
         return { value: existing.has(params[0] as string) ? { data: ["", "base64"] } : null };
       throw new Error(`unexpected ${method}`);
@@ -67,16 +66,12 @@ describe("Earn moves", () => {
       accounts: [{ address: who, role: AccountRole.WRITABLE_SIGNER }],
       data: new Uint8Array([1]),
     });
-    const prepared = await prepareEarnMove(
-      fakeRpc(),
-      venue(receipt, (who) => [step(who)]),
-      {
-        owner,
-        feePayer: payer,
-        direction: "in",
-        units: 5_000_000n,
-      },
-    );
+    const prepared = await prepareEarnMove(fakeRpc(), venue(receipt, (who) => [step(who)]), {
+      owner,
+      feePayer: payer,
+      direction: "in",
+      units: 5_000_000n,
+    });
     const message = decode(prepared.unsignedTransaction);
     expect(message.feePayer.address).toBe(payer);
     expect(prepared.signWiths).toEqual([owner]);
@@ -101,18 +96,17 @@ describe("Earn moves", () => {
   it("refuses a lending step that names fliq's fee payer", async () => {
     const [payer, program] = await addresses(2);
     expect(() =>
-      guard([{ programAddress: program, accounts: [{ address: payer, role: AccountRole.WRITABLE }] }], payer),
+      guard(
+        [{ programAddress: program, accounts: [{ address: payer, role: AccountRole.WRITABLE }] }],
+        payer,
+      ),
     ).toThrow(SolanaError);
   });
 
   it("refuses a zero amount", async () => {
     const [owner, payer, receipt] = await addresses(3);
     await expect(
-      prepareEarnMove(
-        fakeRpc(),
-        venue(receipt, () => []),
-        { owner, feePayer: payer, direction: "in", units: 0n },
-      ),
+      prepareEarnMove(fakeRpc(), venue(receipt, () => []), { owner, feePayer: payer, direction: "in", units: 0n }),
     ).rejects.toThrow("above zero");
   });
 });
@@ -177,18 +171,11 @@ describe("Jupiter Lend", () => {
       },
       owner,
     );
-    expect(step.accounts?.map((meta) => meta.role)).toEqual([
-      AccountRole.WRITABLE_SIGNER,
-      AccountRole.READONLY,
-    ]);
+    expect(step.accounts?.map((meta) => meta.role)).toEqual([AccountRole.WRITABLE_SIGNER, AccountRole.READONLY]);
     expect(Array.from((step.data ?? new Uint8Array()) as Uint8Array)).toEqual([7, 8]);
     expect(() =>
       fromJupiterInstruction(
-        {
-          programId: JUPITER_LEND_PROGRAM,
-          accounts: [{ pubkey: other, isSigner: true, isWritable: true }],
-          data: "",
-        },
+        { programId: JUPITER_LEND_PROGRAM, accounts: [{ pubkey: other, isSigner: true, isWritable: true }], data: "" },
         owner,
       ),
     ).toThrow("another signer");
@@ -202,14 +189,7 @@ describe("Jupiter Lend", () => {
     const doFetch = (async () =>
       new Response(
         JSON.stringify([
-          {
-            address: jl,
-            assetAddress: USDC_MINT,
-            totalAssets: "110",
-            totalSupply: "100",
-            supplyRate: "276",
-            rewardsRate: 27,
-          },
+          { address: jl, assetAddress: USDC_MINT, totalAssets: "110", totalSupply: "100", supplyRate: "276", rewardsRate: 27 },
         ]),
       )) as unknown as typeof fetch;
     const rate = await createJupiterVenue({ rpc: fakeRpc(), fetch: doFetch }).rate();
