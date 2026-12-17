@@ -12,9 +12,11 @@ final class PayToUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--sample-recipients"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
+        let bankCard = app.buttons["home.card.cashOut"]
+        XCTAssertTrue(bankCard.waitForExistence(timeout: 10))
+        bankCard.tap()
+        XCTAssertTrue(app.buttons["Saved and recent"].waitForExistence(timeout: 3))
+        app.buttons["Saved and recent"].tap()
         XCTAssertTrue(app.staticTexts["All recipients"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts["Yours"].exists)
         snap("p1-pay-to")
@@ -41,11 +43,7 @@ final class PayToUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded", "--sample-recipients"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
+        app.openSend("Send to a new bank account")
         XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["USDC"].isEnabled)
         XCTAssertFalse(app.buttons["GBP"].isEnabled)
@@ -64,13 +62,7 @@ final class PayToUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded", "--sample-recipients"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
-        app.buttons["USDC"].tap()
+        app.sendToANewWallet()
         let next = app.buttons["Next"]
         XCTAssertTrue(next.waitForExistence(timeout: 3))
         app.buttons["5"].tap()
@@ -86,13 +78,7 @@ final class PayToUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded", "--sample-recipients"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
-        app.buttons["USDC"].tap()
+        app.sendToANewWallet()
         XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 3))
         app.buttons["1"].tap()
         app.buttons["0"].tap()
@@ -131,13 +117,7 @@ final class PayToUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded", "--sample-recipients"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
-        app.buttons["USDC"].tap()
+        app.sendToANewWallet()
         XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 3))
         app.buttons["5"].tap()
         app.buttons["Next"].tap()
@@ -165,13 +145,7 @@ final class PayToUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded", "--sample-recipients"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
-        app.buttons["USDC"].tap()
+        app.sendToANewWallet()
         XCTAssertTrue(app.buttons["Next"].waitForExistence(timeout: 3))
         app.buttons["2"].tap()
         app.buttons["0"].tap()

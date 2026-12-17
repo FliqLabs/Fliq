@@ -21,13 +21,17 @@ struct NairaTopUpView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
-        .fliqScreen()
+        .fliqScreen("Add naira")
         .task(id: model.stage) { await model.watch() }
     }
 
     private var amount: some View {
         VStack(alignment: .leading, spacing: 14) {
-            AddNairaHeader()
+            Text("From any Nigerian bank, into your balance as dollars.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .padding(.top, 4)
             VStack(alignment: .leading, spacing: 2) {
                 Text("You send").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
@@ -38,6 +42,7 @@ struct NairaTopUpView: View {
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
+                    .frame(height: 50)
                     .animation(.snappy(duration: 0.2), value: model.text)
             }
             HStack(spacing: 8) {
@@ -187,40 +192,5 @@ private struct IdentityForm: View {
                     .buttonStyle(PrimaryButtonStyle())
             }
         }
-    }
-}
-
-/// What this screen is for, in one look: naira from any Nigerian bank, landing as dollars.
-private struct AddNairaHeader: View {
-    var body: some View {
-        HStack(alignment: .center, spacing: 14) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Add naira").font(.system(size: 26, weight: .bold))
-                Text("Pay from any Nigerian bank. It lands as dollars in your balance.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-            ZStack(alignment: .bottomTrailing) {
-                NigeriaFlag(size: 46)
-                Icon("dollarsign", size: 16)
-                    .foregroundStyle(.black)
-                    .frame(width: 26, height: 26)
-                    .background(Theme.confirmed, in: Circle())
-                    .offset(x: 6, y: 6)
-            }
-            .padding(.trailing, 6)
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.surface)
-                .overlay(
-                    RadialGradient(colors: [Theme.confirmed.opacity(0.35), .clear], center: .topTrailing, startRadius: 0, endRadius: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
-                )
-        }
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
     }
 }

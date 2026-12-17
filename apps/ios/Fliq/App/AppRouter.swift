@@ -24,7 +24,6 @@ enum AppRoute: Hashable {
     case bankDeposit
     case nairaTopUp
     case walletSend
-    case earn
     case receipt(payoutId: String)
 }
 

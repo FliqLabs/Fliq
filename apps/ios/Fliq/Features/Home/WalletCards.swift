@@ -1,65 +1,20 @@
 import Observation
 import SwiftUI
 
-/// Home's card for an account still on the NEAR vault: one Face ID gives it a dollar wallet, and fliq moves the
-/// vault balance over.
-struct MoveDollarsCard: View {
-    let balance: TokenAmount
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("New")
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Color.black.opacity(0.25), in: Capsule())
-            Spacer(minLength: 8)
-            Text("Move to your dollar wallet")
-                .font(.system(size: 22, weight: .bold))
-            Text((balance == .zero) ? "One Face ID. Faster sends and cash-outs." : "One Face ID, and fliq moves your $\(Money.dollars(balance)) over.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.top, 8)
-        }
-        .homeCard(tint: Color(hex: 0x5A50FF), strength: 0.5)
-    }
-}
-
-/// Home's card until the naira partner has the person's identity details: the first of two levels.
-struct VerifyIdentityCard: View {
-    var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Level 1 of 2").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.warning)
-                Text("Verify to add naira")
-                    .font(.system(size: 22, weight: .bold))
-                Text("Name, date of birth and BVN or NIN. About a minute, once.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            LevelRing(progress: 0.08, icon: "checkmark.shield")
-                .frame(width: 84, height: 84)
-        }
-        .homeCard(tint: Color(hex: 0xFFB020), strength: 0.3)
-    }
-}
-
 /// How far through the levels the person is, with what the next one is about in the middle.
-private struct LevelRing: View {
+struct LevelRing: View {
     let progress: Double
     let icon: String
     @State private var shown = 0.0
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.08), lineWidth: 7)
+            Circle().stroke(Color.white.opacity(0.08), lineWidth: 5)
             Circle()
                 .trim(from: 0, to: shown)
-                .stroke(Theme.warning, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .stroke(Theme.warning, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Icon(icon, size: 30).foregroundStyle(Theme.textPrimary)
+            Icon(icon, size: 24).foregroundStyle(Theme.textPrimary)
         }
         .onAppear { withAnimation(.smooth(duration: 0.9).delay(0.2)) { shown = progress } }
         .accessibilityHidden(true)

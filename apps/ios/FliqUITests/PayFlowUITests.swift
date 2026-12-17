@@ -16,13 +16,7 @@ final class PayFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Balance"].waitForExistence(timeout: 5))
         snap("1-home")
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["NGN"].waitForExistence(timeout: 3))
-        app.buttons["NGN"].tap()
+        app.sendToANewBank()
         XCTAssertTrue(app.buttons["Bank transfer"].waitForExistence(timeout: 3))
         app.buttons["Bank transfer"].tap()
         let number = app.textFields["Account number"]
@@ -72,13 +66,7 @@ final class PayFlowUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["NGN"].waitForExistence(timeout: 3))
-        app.buttons["NGN"].tap()
+        app.sendToANewBank()
         XCTAssertTrue(app.buttons["Bank transfer"].waitForExistence(timeout: 3))
         app.buttons["Bank transfer"].tap()
         let number = app.textFields["Account number"]

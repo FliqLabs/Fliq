@@ -59,7 +59,7 @@ struct SettingsView: View {
 
                 SectionLabel(text: "Others").padding(.top, 24)
                 group {
-                    LinkRow(symbol: "arrow.left.arrow.right", title: "Live rates, all providers") { showingRates = true }
+                    LinkRow(symbol: "arrow.left.arrow.right", title: "Live rates") { showingRates = true }
                     LinkRow(symbol: "rectangle.portrait.and.arrow.right", title: "Sign out", isLast: true) {
                         confirmingSignOut = true
                     }

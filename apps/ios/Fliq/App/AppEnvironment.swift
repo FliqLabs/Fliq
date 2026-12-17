@@ -368,7 +368,7 @@ final class AppEnvironment {
         guard arguments.contains("--ui-testing"), let defaults = UserDefaults(suiteName: "ui-testing") else { return nil }
         defaults.removePersistentDomain(forName: "ui-testing")
         let profile = ProfileStore(defaults: defaults)
-        if arguments.contains("--onboarded") { profile.completeOnboarding(name: nil, displayName: nil) }
+        if arguments.contains("--onboarded") { profile.completeOnboarding(account: arguments.contains("--named") ? "dara" + FliqName.suffix : nil, displayName: nil) }
         let accounts = AccountBook(keychain: nil)
         if arguments.contains("--sample-recipients") { seedRecipients(accounts) }
         // `--wallet-cards` shows the Home cards for moving to a dollar wallet; with `--dollar-wallet`, the one for KYC.

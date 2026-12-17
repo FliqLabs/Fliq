@@ -12,6 +12,7 @@ struct HomeView: View {
     var onSend: () -> Void = {}
     var onGetPaid: () -> Void = {}
     var onSendToBank: () -> Void = {}
+    var onEarn: () -> Void = {}
     var onOpenFlight: (MoneyInFlight.Trip) -> Void = { _ in }
     @State private var selected: ActivityLine?
     @Environment(AppEnvironment.self) private var environment
@@ -32,19 +33,20 @@ struct HomeView: View {
                         actions
                             .padding(.horizontal, 16)
                             .padding(.top, 36)
-                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid)
+                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid, onEarn: onEarn)
                             .padding(.top, 36)
-                        Spacer(minLength: 24)
+                        Spacer(minLength: hasFinished ? 24 : 14)
                     }
-                    .frame(minHeight: max(0, proxy.size.height - Self.recentPeek))
+                    .frame(minHeight: max(0, proxy.size.height - (hasFinished ? Self.recentPeek : Self.emptyPeek)))
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
                         let lines = activity?.lines ?? []
                         let pilled = environment.flight.outcome == .moving ? lines.first(where: environment.flight.shows)?.id : nil
                         let finished = lines.filter { $0.outcome != .moving && $0.id != pilled }.prefix(4)
-                        if !finished.isEmpty {
-                            HomeRecentCard(lines: Array(finished), onSeeAll: onSeeAll) { selected = $0 }
-                        }
+                        HomeRecentCard(
+                            lines: Array(finished), isEmpty: activity?.hasLoaded ?? true, isStarting: lines.contains { $0.outcome == .moving } || pilled != nil,
+                            onSeeAll: onSeeAll
+                        ) { selected = $0 }
                         ForEach(lines.filter { $0.outcome == .moving && !environment.flight.shows($0) }.prefix(2)) { line in
                             HomeInProgressCard(line: line) { selected = $0 }
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -140,6 +142,10 @@ struct HomeView: View {
     static let hiddenAmount = "••••"
     /// How much of Recent shows above the tab bar before scrolling: its heading and about two and a half rows.
     static let recentPeek: CGFloat = 228
+    /// The empty Recent card fits whole above the tab bar.
+    static let emptyPeek: CGFloat = 264
+
+    private var hasFinished: Bool { activity?.lines.contains { $0.outcome != .moving } ?? false }
 
     private var actions: some View {
         HStack(spacing: 10) {
@@ -231,7 +237,7 @@ struct HomeView: View {
                     let dollars = Text("$" + Money.dollars(model.balance)).fontWeight(.medium).foregroundStyle(Theme.textPrimary)
                     Text("\(dollars) · $1 = \(value)")
                 } else {
-                    Text("$1 = \(value) · \(rate.providersQuoting) quoting")
+                    Text("$1 = \(value)")
                 }
             }
             .font(.system(size: 13))

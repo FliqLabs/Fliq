@@ -128,19 +128,24 @@ struct NEARMark: View {
     }
 }
 
-/// A payout provider's mark, drawn to match the design: Paycrest's blue badge with a spark, Busha's bolt and so on.
+/// A payout provider's mark: Paycrest's own logo, or an icon on the provider's colour for one the app ships no logo for.
 struct ProviderMark: View {
     let provider: ProviderID
     var size: CGFloat = 40
 
     var body: some View {
-        Icon(symbol, size: size * 0.48)
-            .foregroundStyle(.white)
-            .frame(width: size * 0.72, height: size * 0.72)
-            .background(color, in: RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
-            .frame(width: size, height: size)
-            .background(Color.black, in: Circle())
-            .accessibilityHidden(true)
+        Group {
+            if provider == .paycrest {
+                Image("ProviderPaycrest").resizable().scaledToFit()
+            } else {
+                Icon(symbol, size: size * 0.55)
+                    .foregroundStyle(.white)
+                    .frame(width: size, height: size)
+                    .background(color, in: Circle())
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 
     private var symbol: String {

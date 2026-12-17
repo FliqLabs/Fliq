@@ -1,13 +1,13 @@
 import SwiftUI
 
 enum RootTab: Hashable {
-    case home, transfer, activity
+    case home, earn, activity
 }
 
-/// Transfer opens on its menu; Receive from Activity opens straight on "How do you want to get paid?". Recipients
-/// opens it on Pay to, or on adding a new bank recipient.
+/// Where the money sheet opens: Receive from Activity on "How do you want to get paid?", Recipients on Pay to or on
+/// adding a new bank recipient.
 enum HomeSheet: Identifiable {
-    case menu, receive, qr, send, addRecipient, fromWallet, fliqName, dollarWallet
+    case receive, qr, send, addRecipient, fromWallet, fliqName, dollarWallet
 
     var id: Self { self }
 }
@@ -29,6 +29,8 @@ struct RootView: View {
     @State private var payLinkProblem: String?
     @State private var showsRecipients = false
     @State private var choice: MoneyChoice?
+    @State private var scan: ScanToPayModel?
+    @State private var afterScan: (() -> Void)?
 
     var body: some View {
         if let dollar = environment.dollar {
@@ -41,13 +43,13 @@ struct RootView: View {
     @ViewBuilder private var tabs: some View {
         @Bindable var router = environment.router
 
-        TabView(selection: tabSelection) {
+        TabView(selection: $tab) {
             NavigationStack(path: $router.path) {
                 SwipeToRecipients(isOpen: $showsRecipients) {
                     HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = .qr }, onRefresh: {
                         await environment.refreshVault()
                         await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onOpenFlight: openFlight)
+                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onOpenFlight: openFlight)
                 } recipients: { isShown in
                     RecipientsView(
                         isShown: isShown,
@@ -62,10 +64,9 @@ struct RootView: View {
             .tabItem { IconLabel("Home", icon: "house.fill") }
             .tag(RootTab.home)
 
-            // An action, not a page: picking it opens the money sheet and leaves the current tab selected.
-            Color.clear
-                .tabItem { IconLabel("Transfer", icon: "arrow.up.arrow.down") }
-                .tag(RootTab.transfer)
+            NavigationStack { earn }
+                .tabItem { IconLabel("Earn", icon: "chart.line.uptrend.xyaxis") }
+                .tag(RootTab.earn)
 
             NavigationStack(path: $activityPath) {
                 ActivityView(store: environment.activity, onReceive: { sheet = .receive }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
@@ -114,6 +115,7 @@ struct RootView: View {
         } message: {
             Text("For now, send to a fliq user or a bank account.")
         }
+        .fullScreenCover(item: $scan, onDismiss: { afterScan?(); afterScan = nil }) { scanner($0) }
         .sheet(item: $sheet) { sheet in
             content(of: sheet)
                 .presentationDragIndicator(.visible)
@@ -141,15 +143,39 @@ struct RootView: View {
         }
     }
 
-    /// Transfer opens the money sheet without ever becoming the selected tab. Selecting it and flipping back left
-    /// the Home stack with no safe area, so screens pushed from the sheet drew under the status bar.
-    private var tabSelection: Binding<RootTab> {
-        Binding(
-            get: { tab },
-            set: { picked in
-                if picked == .transfer { sheet = .menu } else { tab = picked }
+    /// Earn has its own tab. An account without a dollar wallet has nothing to lend, so it sees that Earn is not open.
+    @ViewBuilder private var earn: some View {
+        if environment.rail == .dollar, let earnAPI = environment.earnAPI, let dollarAPI = environment.dollarAPI,
+           let transfers = environment.transfers as? DollarTransfers {
+            EarnView(model: EarnModel(
+                api: earnAPI, dollar: dollarAPI, transfers: transfers,
+                overview: environment.earn, spendable: environment.vault.balance
+            ), onAddMoney: { open(.add) }) {
+                Task {
+                    await environment.refreshVault()
+                    await environment.refreshActivity()
+                    await environment.refreshEarn()
+                }
             }
+        } else {
+            EarnNotOpen().fliqScreen("Earn")
+        }
+    }
+
+    /// The camera closes first; whatever was scanned carries on once it's gone.
+    private func scanner(_ model: ScanToPayModel) -> some View {
+        ScanToPayView(
+            model: model,
+            onPay: { account in finishScan { startPayment(to: account) } },
+            onPerson: { name in finishScan { startPersonPayment(to: name) } },
+            onWallet: { address in finishScan { startWithdraw(to: address) } },
+            onTypeInstead: { finishScan { sheet = .addRecipient } }
         )
+    }
+
+    private func finishScan(then next: @escaping () -> Void) {
+        afterScan = next
+        scan = nil
     }
 
     /// Pushed screens own the whole display, so the tab bar steps aside for them.
@@ -196,7 +222,7 @@ struct RootView: View {
         case .addRecipient: [.recipientCurrency]
         case .fromWallet: [.currencies]
         case .fliqName: [.fliqName]
-        case .menu, .qr, .dollarWallet: []
+        case .qr, .dollarWallet: []
         }
     }
 
@@ -230,6 +256,10 @@ struct RootView: View {
 
     private func pick(_ way: MoneyWay) {
         choice = nil
+        goHome { start(way) }
+    }
+
+    private func start(_ way: MoneyWay) {
         switch way {
         case .bankDeposit: startBankDeposit()
         case .wallet: sheet = environment.rail == .dollar ? .dollarWallet : .fromWallet
@@ -253,8 +283,18 @@ struct RootView: View {
 
     private func leaveSheet(then next: @escaping () -> Void) {
         sheet = nil
+        goHome(then: next)
+    }
+
+    /// Screens open on Home's stack. From another tab, Home comes up first: pushing in the same moment leaves the new
+    /// screen with no safe area, drawn under the status bar.
+    private func goHome(then next: @escaping () -> Void) {
+        guard tab != .home else { return next() }
         tab = .home
-        next()
+        Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            next()
+        }
     }
 
     private func makeReceive() -> ReceiveFlow {
@@ -468,20 +508,6 @@ struct RootView: View {
                     }
                 }
             }
-        case .earn:
-            if let earnAPI = environment.earnAPI, let dollarAPI = environment.dollarAPI,
-               let transfers = environment.transfers as? DollarTransfers {
-                EarnView(model: EarnModel(
-                    api: earnAPI, dollar: dollarAPI, transfers: transfers,
-                    overview: environment.earn, spendable: environment.vault.balance
-                ), onAddMoney: { open(.add) }) {
-                    Task {
-                        await environment.refreshVault()
-                        await environment.refreshActivity()
-                        await environment.refreshEarn()
-                    }
-                }
-            }
         case .walletSend:
             if let walletSend {
                 WalletSendView(model: walletSend) {
@@ -498,7 +524,8 @@ struct RootView: View {
                 saved: environment.accounts.saved + [environment.accounts.own].compactMap { $0 },
                 onPick: pick,
                 onWallet: startWithdraw(to:),
-                onManage: { environment.router.push(.settingsAccounts) }
+                onManage: { environment.router.push(.settingsAccounts) },
+                onScan: { scan = ScanToPayModel(api: environment.api) }
             )
         case .agents: AgentsView(store: environment.agents)
         case .settings: SettingsView()
@@ -538,7 +565,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .earn, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
         }
     }
 

@@ -18,7 +18,9 @@ struct EarnView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
-                if let figures {
+                if figures != nil, !isOpen {
+                    EarnNotOpen()
+                } else if let figures {
                     hero(figures).padding(.top, 48)
                     actions(figures).padding(.top, 36).earnRise(shown, order: 2)
                     lenders(figures).padding(.top, 44)
@@ -37,7 +39,7 @@ struct EarnView: View {
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            if figures != nil {
+            if isOpen {
                 Text("Rates change daily. Lending carries risk.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
@@ -48,10 +50,12 @@ struct EarnView: View {
         .refreshable { await reload() }
         .fliqScreen("Earn")
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { explains = true } label: { Icon("questionmark.circle", size: 20).foregroundStyle(Theme.textSecondary) }
-                    .accessibilityLabel("How Earn works")
-                    .accessibilityIdentifier("earn.how")
+            if isOpen {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { explains = true } label: { Icon("questionmark.circle", size: 20).foregroundStyle(Theme.textSecondary) }
+                        .accessibilityLabel("How Earn works")
+                        .accessibilityIdentifier("earn.how")
+                }
             }
         }
         .onAppear { if figures == nil { sync() } }
@@ -166,6 +170,9 @@ struct EarnView: View {
 
     // MARK: State
 
+    /// Money already in always has its way out, even once Earn is closed to the account.
+    private var isOpen: Bool { figures.map { $0.enabled || $0.hasMoney } ?? false }
+
     private var hasNothingToAdd: Bool { model.spendable.map { $0 < TokenAmount(baseUnits: 10_000) } ?? false }
 
     private func open(_ direction: EarnDirection, _ picked: EarnProduct? = nil) {
@@ -188,26 +195,27 @@ struct EarnView: View {
     }
 }
 
-/// Dollars bright, cents dimmed, the way a balance reads at a glance.
-struct DimmedCents: View {
-    let text: String
-    let size: CGFloat
-
+/// Earn for an account it isn't open to. It says only that, with no rates to tempt anyone.
+struct EarnNotOpen: View {
     var body: some View {
-        let full = text.contains(".") || text == HomeView.hiddenAmount ? text : text + ".00"
-        let dot = full.firstIndex(of: ".") ?? full.endIndex
-        Group {
-            if text == HomeView.hiddenAmount {
-                Text(text).foregroundStyle(Theme.textPrimary)
-            } else {
-                Text("$" + full[..<dot]).foregroundStyle(Theme.textPrimary) + Text(full[dot...]).foregroundStyle(Theme.textTertiary)
+        VStack(spacing: 8) {
+            CoinScene(still: 4) { context, size, t in
+                CoinStacks(size: size, radius: 26).coins(at: t).forEach { $0.draw(in: context) }
             }
+            .frame(width: 194, height: 150)
+            Text("Earn isn't open for your account yet")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.top, 20)
+            Text("Your dollars stay in your balance, ready to send anytime.")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
         }
-        .font(.system(size: size, weight: .bold))
-        .monospacedDigit()
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-        .contentTransition(.numericText())
+        .multilineTextAlignment(.center)
+        .padding(.horizontal, 24)
+        .padding(.top, 120)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("earn.notOpen")
     }
 }
 

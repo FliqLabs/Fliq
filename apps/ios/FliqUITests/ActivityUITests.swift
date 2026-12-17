@@ -1,13 +1,13 @@
 import XCTest
 
-/// Opens the routes, sends $13 to see the refund, then checks Activity lists it.
+/// Sends $13 to see the refund, then checks Activity lists it.
 final class ActivityUITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
     }
 
     @MainActor
-    func testRoutesRefundAndActivity() {
+    func testRefundAndActivity() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded"]
         app.launch()
@@ -15,16 +15,10 @@ final class ActivityUITests: XCTestCase {
         app.buttons["Activity"].tap()
         XCTAssertTrue(app.staticTexts["Nothing yet"].waitForExistence(timeout: 3))
         snap("a1-activity-empty")
-        XCTAssertTrue(app.buttons["Transfer"].exists, "The action bar stays under Activity")
+        XCTAssertTrue(app.buttons["Earn"].exists, "The tab bar stays under Activity")
         app.buttons["Home"].tap()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["NGN"].waitForExistence(timeout: 3))
-        app.buttons["NGN"].tap()
+        app.sendToANewBank()
         XCTAssertTrue(app.buttons["Bank transfer"].waitForExistence(timeout: 3))
         app.buttons["Bank transfer"].tap()
         let number = app.textFields["Account number"]
@@ -39,11 +33,8 @@ final class ActivityUITests: XCTestCase {
         app.buttons["3"].tap()
         app.buttons["Continue"].tap()
 
-        XCTAssertTrue(app.staticTexts["Best of 4"].waitForExistence(timeout: 3))
-        app.staticTexts["Best of 4"].tap()
-        XCTAssertTrue(app.staticTexts["Sorted by what lands after every fee"].waitForExistence(timeout: 3))
-        snap("a2-routes")
-        app.buttons["Close"].tap()
+        XCTAssertTrue(app.staticTexts["Paid out by"].waitForExistence(timeout: 3))
+        snap("a2-confirm")
 
         app.slideToSend()
         let back = app.buttons.matching(NSPredicate(format: "identifier == 'home.flight' AND label == 'Sent back to you'")).firstMatch

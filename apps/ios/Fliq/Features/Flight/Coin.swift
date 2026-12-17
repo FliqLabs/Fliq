@@ -23,6 +23,8 @@ struct Coin {
     var pitch: Double = 0
     var yaw: Double = 0
     var roll: Double = 0
+    /// Turns what is struck on the coin, the way a wheel turns: for a coin rolling along on its edge.
+    var turn: Double = 0
     var front: CoinFace
     /// Seen once the coin has spun past its edge.
     var back: CoinFace?
@@ -106,10 +108,13 @@ struct Coin {
         switch face {
         case .token(let name):
             // The logo art leaves a margin around its disc, so the metal is laid first and the art is struck over it.
-            context.fill(round, with: .color(name == "USDT" ? Color(hex: 0x009393) : Color(hex: 0x0B53BF)))
+            // USDT's is a gem with its letter cut out, so it sits whole on a white coin.
+            let isGem = name == "USDT"
+            context.fill(round, with: .color(isGem ? Color(hex: 0xF3F6F6) : Color(hex: 0x0B53BF)))
             var inside = context
             inside.clip(to: round)
-            inside.draw(context.resolve(Image("Token\(name)")), in: disc.insetBy(dx: -radius * 0.34, dy: -radius * 0.34))
+            inside.rotate(by: .radians(turn))
+            inside.draw(context.resolve(Image("Token\(name)")), in: disc.insetBy(dx: radius * (isGem ? -0.06 : -0.34), dy: radius * (isGem ? -0.06 : -0.34)))
             context.fill(round, with: .linearGradient(
                 Gradient(stops: [.init(color: .white.opacity(0.26), location: 0), .init(color: .clear, location: 0.5), .init(color: .black.opacity(0.22), location: 1)]),
                 startPoint: CGPoint(x: disc.minX, y: disc.minY), endPoint: CGPoint(x: disc.maxX, y: disc.maxY)
@@ -123,8 +128,10 @@ struct Coin {
             // "KSh" and "GH₵" shrink to fit the coin that "₦" fills.
             let size = radius * (symbol.count == 1 ? 1.12 : symbol.count == 2 ? 0.8 : 0.62)
             let text = Text(symbol).font(.system(size: size, weight: .bold, design: .rounded))
-            context.draw(text.foregroundStyle(Color.white.opacity(0.8)), at: CGPoint(x: radius * 0.02, y: radius * 0.05))
-            context.draw(text.foregroundStyle(Color(hex: 0x4B4E54)), at: .zero)
+            var struck = context
+            struck.rotate(by: .radians(turn))
+            struck.draw(text.foregroundStyle(Color.white.opacity(0.8)), at: CGPoint(x: radius * 0.02, y: radius * 0.05))
+            struck.draw(text.foregroundStyle(Color(hex: 0x4B4E54)), at: .zero)
         }
     }
 }

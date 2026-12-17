@@ -13,12 +13,7 @@ final class BankDepositUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Receive"].waitForExistence(timeout: 3))
-        app.buttons["Receive"].tap()
-        let bank = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Bank transfer")).firstMatch
-        XCTAssertTrue(bank.waitForExistence(timeout: 3))
-        bank.tap()
+        app.addMoney("Bank transfer")
 
         XCTAssertTrue(app.staticTexts["Amount in naira"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "in your balance")).firstMatch.waitForExistence(timeout: 3))
