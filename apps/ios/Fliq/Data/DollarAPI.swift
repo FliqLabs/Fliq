@@ -123,12 +123,13 @@ struct HTTPDollarAPI: DollarAPI {
 
 /// The sample-data build, with the values of spec/fixtures/dollar.*.json.
 actor FixtureDollarAPI: DollarAPI {
-    private var usd = TokenAmount(baseUnits: 50_000_000)
+    private var usd: TokenAmount
     /// The sample build stays on the NEAR vault unless a test asks for the dollar wallet.
     private var hasWallet: Bool
     private var kyc: KycStatus
 
-    init(hasWallet: Bool = false, kyc: KycStatus = .required) {
+    init(hasWallet: Bool = false, kyc: KycStatus = .required, usd: TokenAmount = TokenAmount(baseUnits: 50_000_000)) {
+        self.usd = usd
         self.hasWallet = hasWallet
         self.kyc = kyc
     }
@@ -180,7 +181,10 @@ actor FixtureDollarAPI: DollarAPI {
     }
 
     func sendStatus(id: String) async throws -> DollarSendStatus {
-        DollarSendStatus(sendId: id, state: "confirmed", signature: "demo")
+        // `--slow-sends` never confirms and `--failed-sends` fails, for walking those screens.
+        let arguments = ProcessInfo.processInfo.arguments
+        let state = arguments.contains("--slow-sends") ? "submitted" : arguments.contains("--failed-sends") ? "failed" : "confirmed"
+        return DollarSendStatus(sendId: id, state: state, signature: "demo")
     }
 
     func topUp(id: String) async throws -> BankTopUp {

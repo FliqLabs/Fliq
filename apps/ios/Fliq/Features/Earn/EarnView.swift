@@ -1,51 +1,70 @@
 import SwiftUI
 
-/// Earn, laid out like the wallets people already know: the Earn balance and its rate up top, what it has earned,
-/// then each product with its live rate. Deposit and Withdraw sit at the bottom, in reach of a thumb.
+/// Earn (17 Dec 2026): one job per screen, the shape the best savings screens share. This one only shows what is
+/// in Earn, its rate, and the way in and out. The amount has its own screen (`EarnMoveView`).
 struct EarnView: View {
     @State var model: EarnModel
+    /// Opens the ways to add dollars to fliq, for someone with nothing to put in yet.
+    var onAddMoney: () -> Void = {}
     var onMoved: () -> Void = {}
-    @State private var choosing: EarnDirection?
-    @State private var moving: EarnMoveTarget?
+    /// What the screen shows. It waits for the sheet to close before taking new figures, so the balance is seen rolling.
+    @State private var figures: EarnOverview?
+    @State private var figuresAt = Date()
+    @State private var moving: EarnMoveModel?
     @State private var explains = false
+    @State private var shown = false
     @AppStorage("home.hidesBalance") private var hidesBalance = false
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                balance.padding(.top, 8)
-                tiles.padding(.top, 24)
-                Text("Products")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.top, 32)
-                    .padding(.bottom, 12)
-                products
-                Text("Rates change with how much is borrowed, and returns are not guaranteed. Your dollars stay yours: take them out whenever you like.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textTertiary)
-                    .padding(.top, 16)
-                    .padding(.bottom, 120)
+            VStack(spacing: 0) {
+                if let figures {
+                    hero(figures).padding(.top, 48)
+                    actions(figures).padding(.top, 36).earnRise(shown, order: 2)
+                    lenders(figures).padding(.top, 44)
+                } else if model.failed {
+                    Text("We couldn't load Earn just now. Pull down to try again.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, 80)
+                } else {
+                    loading.padding(.top, 48)
+                }
             }
+            .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
-        .refreshable { await model.load() }
-        .overlay(alignment: .bottom) { bar }
+        .scrollBounceBehavior(.basedOnSize)
+        .safeAreaInset(edge: .bottom) {
+            if figures != nil {
+                Text("Rates change daily. Lending carries risk.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.textTertiary)
+                    .padding(.bottom, 8)
+                    .earnRise(shown, order: 5)
+            }
+        }
+        .refreshable { await reload() }
         .fliqScreen("Earn")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { explains = true } label: { IconLabel("How it works", icon: "questionmark") }
+                Button { explains = true } label: { Icon("questionmark.circle", size: 20).foregroundStyle(Theme.textSecondary) }
+                    .accessibilityLabel("How Earn works")
                     .accessibilityIdentifier("earn.how")
             }
         }
-        .task { await model.load() }
-        .sheet(item: $choosing) { direction in
-            EarnChooseSheet(direction: direction, products: direction == .out ? model.withMoney : model.products) { product in
-                choosing = nil
-                moving = EarnMoveTarget(product: product, direction: direction)
-            }
-            .fittedSheet()
-            .presentationDragIndicator(.visible)
+        .onAppear { if figures == nil { sync() } }
+        .task { await reload() }
+        .sheet(item: $moving, onDismiss: {
+            sync()
+            Task { await reload() }
+        }) { move in
+            EarnMoveView(model: move, onClose: { moving = nil }, onMoved: {
+                Task { await model.load() }
+                onMoved()
+            })
+            .presentationDetents([.large])
             .presentationCornerRadius(32)
             .presentationBackground(Color(hex: 0x161616))
         }
@@ -56,125 +75,117 @@ struct EarnView: View {
                 .presentationCornerRadius(32)
                 .presentationBackground(Color(hex: 0x161616))
         }
-        .navigationDestination(item: $moving) { target in
-            EarnMoveView(
-                model: EarnMoveModel(
-                    product: target.product, direction: target.direction, api: model.api, dollar: model.dollar, transfers: model.transfers
-                )
-            ) {
-                moving = nil
-                onMoved()
-                Task { await model.load() }
-            }
-        }
     }
 
-    private var overview: EarnOverview? { model.overview }
-
-    private var balance: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text("Balance")
-                if let overview, overview.hasMoney {
-                    Text("·")
-                    Text("\(EarnRate.percent(overview.apy)) APY").foregroundStyle(Theme.confirmed)
-                }
-            }
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.textSecondary)
-            DimmedCents(text: hidesBalance ? HomeView.hiddenAmount : Money.dollars(overview?.balance ?? .zero), size: 48)
-                .redacted(reason: overview == nil ? .placeholder : [])
+    private func hero(_ figures: EarnOverview) -> some View {
+        let earned = TokenAmount(decimalString: figures.earnedUsd) ?? .zero
+        let showsEarned = !hidesBalance && earned >= TokenAmount(baseUnits: 10_000)
+        return VStack(spacing: 14) {
+            EarnLiveBalance(balance: figures.balance, apy: Double(figures.apy) ?? 0, since: figuresAt, hidden: hidesBalance)
                 .accessibilityIdentifier("earn.balance")
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var tiles: some View {
-        HStack(spacing: 12) {
-            tile("Earned so far", icon: "sparkles", value: overview?.earnedUsd)
-            tile("Per day", icon: "calendar", value: overview?.perDayUsd)
-        }
-    }
-
-    private func tile(_ title: String, icon: String, value: String?) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            IconLabel(title, icon: icon)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Theme.textSecondary)
-            DimmedCents(
-                text: hidesBalance ? HomeView.hiddenAmount : Money.dollars(value.flatMap(TokenAmount.init(decimalString:)) ?? .zero),
-                size: 22
-            )
-            .redacted(reason: value == nil ? .placeholder : [])
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    @ViewBuilder private var products: some View {
-        if model.failed {
-            Text("We couldn't load the rates just now. Pull down to try again.")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(18)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        } else if overview == nil {
-            ForEach(0..<2, id: \.self) { _ in
-                RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Theme.surface).frame(height: 120)
-            }
-            .padding(.bottom, 12)
-        } else {
-            VStack(spacing: 12) {
-                ForEach(model.products) { product in
-                    Button { moving = EarnMoveTarget(product: product, direction: .in) } label: {
-                        EarnProductCard(product: product, hidesBalance: hidesBalance)
-                    }
-                    .buttonStyle(.pressable(scale: 0.98))
-                    .accessibilityIdentifier("earn.product.\(product.id)")
+                .earnRise(shown, order: 0)
+            HStack(spacing: 10) {
+                EarnRatePill(apy: figures.hasMoney ? figures.apy : (figures.bestApy ?? "0"))
+                if showsEarned {
+                    Text("+$\(Money.dollars(earned)) earned")
+                        .font(.system(size: 14))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
                 }
             }
+            .earnRise(shown, order: 1)
         }
     }
 
-    private var bar: some View {
-        HStack(spacing: 0) {
-            Button { start(.in) } label: { IconLabel("Deposit", icon: "plus").frame(maxWidth: .infinity, minHeight: 56) }
-                .accessibilityIdentifier("earn.deposit")
-            Rectangle().fill(Color.white.opacity(0.12)).frame(width: 1, height: 24)
-            Button { start(.out) } label: { IconLabel("Withdraw", icon: "arrow.up").frame(maxWidth: .infinity, minHeight: 56) }
-                .disabled(model.withMoney.isEmpty)
-                .opacity(model.withMoney.isEmpty ? 0.4 : 1)
-                .accessibilityIdentifier("earn.withdraw")
-        }
-        .font(.system(size: 16, weight: .semibold))
-        .foregroundStyle(Theme.textPrimary)
-        .fliqGlass(Capsule(), interactive: true)
-        .padding(.horizontal, 8)
-        .padding(.bottom, 8)
-        .disabled(overview?.enabled != true)
-    }
-
-    /// One product skips the choice and goes straight to the amount, the way Plasma does it.
-    private func start(_ direction: EarnDirection) {
-        let options = direction == .out ? model.withMoney : model.products
-        if options.count == 1, let only = options.first {
-            moving = EarnMoveTarget(product: only, direction: direction)
-        } else if !options.isEmpty {
-            choosing = direction
+    @ViewBuilder
+    private func actions(_ figures: EarnOverview) -> some View {
+        HStack(spacing: 10) {
+            if figures.hasMoney {
+                button("Withdraw", primary: false) { open(.out) }.accessibilityIdentifier("earn.withdraw")
+                button("Add", primary: true) { open(.in) }.disabled(!figures.enabled).accessibilityIdentifier("earn.add")
+            } else {
+                button(hasNothingToAdd ? "Add money to start" : "Start earning", primary: true) { open(.in) }
+                    .disabled(!figures.enabled)
+                    .accessibilityIdentifier("earn.add")
+            }
         }
     }
-}
 
-struct EarnMoveTarget: Hashable, Identifiable {
-    let product: EarnProduct
-    let direction: EarnDirection
-    var id: String { product.id + direction.rawValue }
-}
+    private func button(_ title: String, primary: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(primary ? Color.black : Theme.textPrimary)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(primary ? Theme.textPrimary : Theme.surfaceRaised, in: Capsule())
+        }
+        .buttonStyle(.pressable(scale: 0.97))
+    }
 
-extension EarnDirection: Identifiable {
-    var id: String { rawValue }
+    /// Every lender on show, best rate first. Tapping one opens the amount with it already picked.
+    private func lenders(_ figures: EarnOverview) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(figures.products.sorted { $0.rate > $1.rate }.enumerated()), id: \.element.id) { index, product in
+                Button { open(.in, product) } label: {
+                    HStack(spacing: 14) {
+                        EarnProductLogo(id: product.id, size: 40)
+                        Text(product.name).font(.system(size: 17, weight: .medium)).foregroundStyle(Theme.textPrimary)
+                        Spacer(minLength: 8)
+                        VStack(alignment: .trailing, spacing: 2) {
+                            HStack(spacing: 0) {
+                                EarnOdometer(text: EarnRate.percent(product.apy).replacingOccurrences(of: "%", with: ""), size: 17)
+                                Text("%").font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.textPrimary)
+                            }
+                            if product.balance > .zero {
+                                Text(hidesBalance ? HomeView.hiddenAmount : "$" + Money.dollars(product.balance))
+                                    .font(.system(size: 14))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                        }
+                    }
+                    .frame(minHeight: 68)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable(scale: 0.98))
+                .disabled(!figures.enabled)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("earn.lender.\(product.id)")
+                .earnRise(shown, order: 3 + index)
+            }
+        }
+    }
+
+    private var loading: some View {
+        VStack(spacing: 14) {
+            EarnPlaceholder(width: 180, height: 60)
+            EarnPlaceholder(width: 120, height: 28, radius: 14)
+            EarnPlaceholder(width: nil, height: 54, radius: 27).padding(.top, 22)
+        }
+    }
+
+    // MARK: State
+
+    private var hasNothingToAdd: Bool { model.spendable.map { $0 < TokenAmount(baseUnits: 10_000) } ?? false }
+
+    private func open(_ direction: EarnDirection, _ picked: EarnProduct? = nil) {
+        if direction == .in, hasNothingToAdd { return onAddMoney() }
+        moving = model.move(direction, product: picked)
+    }
+
+    private func reload() async {
+        await model.load()
+        if moving == nil { sync() }
+    }
+
+    private func sync() {
+        guard let fresh = model.overview else { return }
+        withAnimation(.snappy(duration: 0.6)) {
+            figures = fresh
+            figuresAt = model.loadedAt
+        }
+        shown = true
+    }
 }
 
 /// Dollars bright, cents dimmed, the way a balance reads at a glance.
@@ -197,64 +208,6 @@ struct DimmedCents: View {
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .contentTransition(.numericText())
-    }
-}
-
-/// A product: who lends it, its live rate, and what is in it.
-struct EarnProductCard: View {
-    let product: EarnProduct
-    var hidesBalance = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
-                EarnProductLogo(id: product.id, size: 48)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(product.name).foregroundStyle(Theme.textSecondary)
-                        Text("·").foregroundStyle(Theme.textTertiary)
-                        Text("\(EarnRate.percent(product.apy)) APY")
-                            .fontWeight(.semibold)
-                            .foregroundStyle(Theme.confirmed)
-                    }
-                    .font(.system(size: 14))
-                    Text("Flexible interest")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                }
-                Spacer(minLength: 0)
-                Image("TokenUSDC")
-                    .resizable()
-                    .frame(width: 28, height: 28)
-                    .accessibilityHidden(true)
-            }
-            Text(product.description)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            if product.balance > .zero {
-                HStack {
-                    Text("In \(product.name)").foregroundStyle(Theme.textSecondary)
-                    Spacer()
-                    Text(hidesBalance ? HomeView.hiddenAmount : "$" + Money.dollars(product.balance))
-                        .fontWeight(.semibold)
-                        .foregroundStyle(Theme.textPrimary)
-                        .monospacedDigit()
-                }
-                .font(.system(size: 15))
-                .padding(.top, 2)
-            }
-            if product.hasRewards {
-                Text("Includes \(EarnRate.percent(product.rewardsApy)) in rewards")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.textTertiary)
-            }
-        }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 }
 
@@ -287,49 +240,6 @@ struct EarnProductLogo: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
-    }
-}
-
-/// Which product to put dollars in, or take them from.
-struct EarnChooseSheet: View {
-    let direction: EarnDirection
-    let products: [EarnProduct]
-    let onPick: (EarnProduct) -> Void
-
-    var body: some View {
-        VStack(spacing: 4) {
-            Text(direction == .in ? "Deposit" : "Withdraw").font(.system(size: 20, weight: .bold))
-            Text("Choose product").font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
-            VStack(spacing: 0) {
-                ForEach(products) { product in
-                    Button { onPick(product) } label: {
-                        HStack(spacing: 14) {
-                            EarnProductLogo(id: product.id, size: 44)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(product.name).font(.system(size: 17, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                                HStack(spacing: 4) {
-                                    Text(direction == .out ? "$" + Money.dollars(product.balance) : "Flexible interest")
-                                        .foregroundStyle(Theme.textSecondary)
-                                    Text("·").foregroundStyle(Theme.textTertiary)
-                                    Text("\(EarnRate.percent(product.apy)) APY").foregroundStyle(Theme.confirmed)
-                                }
-                                .font(.system(size: 14))
-                            }
-                            Spacer()
-                            Icon("chevron.right", size: 14).foregroundStyle(Theme.textTertiary)
-                        }
-                        .padding(.vertical, 14)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.pressable(scale: 0.98))
-                    .accessibilityIdentifier("earn.choose.\(product.id)")
-                }
-            }
-            .padding(.top, 16)
-        }
-        .padding(.horizontal, 24)
-        .padding(.top, 28)
-        .padding(.bottom, 16)
     }
 }
 
