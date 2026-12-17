@@ -30,7 +30,7 @@ struct SwipeToSend: View {
                     .opacity(progress)
                 Text(isWorking || caught ? workingTitle : title)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.black.opacity(isEnabled ? 1 - progress * 0.8 : 0.5))
+                    .foregroundStyle(Color.black.opacity(isEnabled ? Double(1 - progress * 0.8) : 0.5))
                     .frame(maxWidth: .infinity)
                     .padding(.leading, thumb)
                     .contentTransition(.opacity)
