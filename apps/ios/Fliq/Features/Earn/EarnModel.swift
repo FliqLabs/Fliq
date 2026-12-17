@@ -9,7 +9,13 @@ final class EarnModel {
     let dollar: any DollarAPI
     let transfers: DollarTransfers
     private(set) var overview: EarnOverview?
+    /// When `overview` was read: the live balance climbs from here.
+    private(set) var loadedAt = Date()
     private(set) var failed = false
+    /// Dollars free to spend, the other side of the split.
+    private(set) var spendable: TokenAmount?
+    /// The lender new money goes to. Unset means the best rate today.
+    var preferredId: String?
 
     init(api: any EarnAPI, dollar: any DollarAPI, transfers: DollarTransfers) {
         self.api = api
@@ -19,7 +25,10 @@ final class EarnModel {
 
     func load() async {
         do {
+            async let balance = try? dollar.balance()
             overview = try await api.overview()
+            loadedAt = .now
+            if let usd = await balance.flatMap({ TokenAmount(decimalString: $0.usd) }) { spendable = usd }
             failed = false
         } catch {
             // The last figures stay on screen; only a first load that fails says so.
@@ -29,6 +38,11 @@ final class EarnModel {
 
     var products: [EarnProduct] { overview?.products ?? [] }
     var withMoney: [EarnProduct] { products.filter { $0.balance > .zero } }
+    var preferred: EarnProduct? { products.first { $0.id == preferredId } ?? bestForDeposit }
+    /// Where "Earn more" starts: the best rate. The person can switch in the sheet.
+    var bestForDeposit: EarnProduct? { products.max { $0.rate < $1.rate } }
+    /// Where "Move to balance" starts: the product holding the most.
+    var largestHolding: EarnProduct? { withMoney.max { $0.balance < $1.balance } }
 }
 
 /// One move into or out of a product: the amount, Face ID, then following it until Solana confirms it.
@@ -40,8 +54,10 @@ final class EarnMoveModel {
     static let pollInterval: Duration = .milliseconds(500)
     static let pollAttempts = 200
 
-    let product: EarnProduct
+    private(set) var product: EarnProduct
     let direction: EarnDirection
+    /// What the person can switch between in the sheet.
+    var choices: [EarnProduct] = []
     private let api: any EarnAPI
     private let dollar: any DollarAPI
     private let transfers: DollarTransfers
@@ -83,6 +99,17 @@ final class EarnMoveModel {
             return
         }
         if let balance = try? await dollar.balance(), let usd = TokenAmount(decimalString: balance.usd) { available = usd }
+    }
+
+    /// Switches lender before moving. Taking out, what is available is what that lender holds.
+    func choose(_ next: EarnProduct) {
+        guard next.id != product.id, !isWorking else { return }
+        product = next
+        problem = nil
+        if direction == .out {
+            available = next.balance
+            everything = false
+        }
     }
 
     func type(_ typed: String) -> String {
