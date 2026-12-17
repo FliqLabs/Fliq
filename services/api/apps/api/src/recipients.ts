@@ -114,7 +114,7 @@ async function lookupOnce(adapter: ProviderAdapter, check: Parameters<ProviderAd
   }
 }
 
-const CURRENCY: Record<Country, FiatCurrency> = { NG: "NGN", KE: "KES", GH: "GHS", ID: "IDR", PH: "PHP" };
+const CURRENCY: Record<Country, FiatCurrency> = { NG: "NGN", KE: "KES", GH: "GHS", UG: "UGX", TZ: "TZS", RW: "RWF", ZM: "ZMW", ID: "IDR", PH: "PHP" };
 
 function view(
   config: Config,

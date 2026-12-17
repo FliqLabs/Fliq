@@ -1,7 +1,7 @@
 export type ProviderId = "paycrest" | "bitnob" | "busha" | "fonbnk" | "transfi" | "mock";
 
-export type Country = "NG" | "KE" | "GH" | "ID" | "PH";
-export type FiatCurrency = "NGN" | "KES" | "GHS" | "IDR" | "PHP";
+export type Country = "NG" | "KE" | "GH" | "UG" | "TZ" | "RW" | "ZM" | "ID" | "PH";
+export type FiatCurrency = "NGN" | "KES" | "GHS" | "UGX" | "TZS" | "RWF" | "ZMW" | "IDR" | "PHP";
 export type PayoutType = "bank" | "mobile_money";
 export type Asset = "USDC" | "USDT";
 export type Chain =

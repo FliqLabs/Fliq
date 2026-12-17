@@ -83,12 +83,21 @@ struct RecentPeopleList: Codable, Sendable, Equatable {
 
 /// A country fliq pays out in. The raw value is the API's `country` code.
 enum Country: String, Codable, CaseIterable, Sendable {
-    case ng, ke
+    case ng, ke, gh, ug, tz, rw, zm
+
+    /// Where a payout partner takes money today. Ghana and Zambia are known so saved accounts read right, but no
+    /// partner pays them yet (Paycrest rates API, 17 Dec 2026).
+    static let payable: [Country] = [.ng, .ke, .ug, .tz, .rw]
 
     var name: String {
         switch self {
         case .ng: "Nigeria"
         case .ke: "Kenya"
+        case .gh: "Ghana"
+        case .ug: "Uganda"
+        case .tz: "Tanzania"
+        case .rw: "Rwanda"
+        case .zm: "Zambia"
         }
     }
 
@@ -96,6 +105,11 @@ enum Country: String, Codable, CaseIterable, Sendable {
         switch self {
         case .ng: "🇳🇬"
         case .ke: "🇰🇪"
+        case .gh: "🇬🇭"
+        case .ug: "🇺🇬"
+        case .tz: "🇹🇿"
+        case .rw: "🇷🇼"
+        case .zm: "🇿🇲"
         }
     }
 
@@ -103,6 +117,11 @@ enum Country: String, Codable, CaseIterable, Sendable {
         switch self {
         case .ng: .ngn
         case .ke: .kes
+        case .gh: .ghs
+        case .ug: .ugx
+        case .tz: .tzs
+        case .rw: .rwf
+        case .zm: .zmw
         }
     }
 
@@ -111,6 +130,9 @@ enum Country: String, Codable, CaseIterable, Sendable {
         switch self {
         case .ng: 10...10
         case .ke: 10...14
+        // Mobile money takes the phone number, with or without the country code; Ghana and Tanzania banks run longer.
+        case .gh, .tz: 9...16
+        case .ug, .rw, .zm: 9...12
         }
     }
 }

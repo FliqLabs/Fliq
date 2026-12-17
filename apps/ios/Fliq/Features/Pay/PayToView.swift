@@ -114,7 +114,8 @@ struct PayToView: View {
                     Icon("globe", size: 17)
                     Text("All")
                 }
-                ForEach(Country.allCases, id: \.self) { country in
+                // A chip per country the person has accounts in, plus Nigeria and Kenya, so the row stays short.
+                ForEach(Country.allCases.filter { [.ng, .ke].contains($0) || !accounts(in: $0).isEmpty }, id: \.self) { country in
                     chip(.country(country), count: accounts(in: country).count) {
                         CountryFlag(country: country, size: 18)
                         Text(country.currency.rawValue.uppercased())

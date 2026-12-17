@@ -15,6 +15,11 @@ struct PayoutCurrency: Identifiable, Hashable {
     static let live = [
         PayoutCurrency(code: "NGN", name: "Naira", symbol: "₦", flag: "🇳🇬", country: .ng),
         PayoutCurrency(code: "KES", name: "Kenyan Shilling", symbol: "KSh", flag: "🇰🇪", country: .ke),
+        // Paycrest pays these out today (checked on its rates API, 17 Dec 2026). Ghana and Zambia are listed by
+        // Paycrest but no partner takes them yet, so they stay soon.
+        PayoutCurrency(code: "UGX", name: "Ugandan Shilling", symbol: "USh", flag: "🇺🇬", country: .ug),
+        PayoutCurrency(code: "TZS", name: "Tanzanian Shilling", symbol: "TSh", flag: "🇹🇿", country: .tz),
+        PayoutCurrency(code: "RWF", name: "Rwandan Franc", symbol: "FRw", flag: "🇷🇼", country: .rw),
     ]
 
     static let stablecoins = [
@@ -33,10 +38,7 @@ struct PayoutCurrency: Identifiable, Hashable {
         PayoutCurrency(code: "IDR", name: "Indonesian Rupiah", symbol: "Rp", flag: "🇮🇩"),
         PayoutCurrency(code: "MXN", name: "Mexican Peso", symbol: "MX$", flag: "🇲🇽"),
         PayoutCurrency(code: "PHP", name: "Philippine Peso", symbol: "₱", flag: "🇵🇭"),
-        PayoutCurrency(code: "RWF", name: "Rwandan Franc", symbol: "FRw", flag: "🇷🇼"),
         PayoutCurrency(code: "ZAR", name: "South African Rand", symbol: "R", flag: "🇿🇦"),
-        PayoutCurrency(code: "TZS", name: "Tanzanian Shilling", symbol: "TSh", flag: "🇹🇿"),
-        PayoutCurrency(code: "UGX", name: "Ugandan Shilling", symbol: "USh", flag: "🇺🇬"),
         PayoutCurrency(code: "USD", name: "US Dollar, to a US bank", symbol: "$", flag: "🇺🇸"),
         PayoutCurrency(code: "ZMW", name: "Zambian Kwacha", symbol: "ZK", flag: "🇿🇲"),
     ]
@@ -173,7 +175,11 @@ struct SendMethodView: View {
 
     /// Ways to pay an account in a country. A fliq name isn't one: it lives under Username on Send.
     static func methods(for country: Country) -> [SendMethod] {
-        country == .ke ? [.bank, .mobileMoney] : [.bank]
+        switch country {
+        case .ng: [.bank]
+        case .ke, .gh, .tz: [.bank, .mobileMoney]
+        case .ug, .rw, .zm: [.mobileMoney]
+        }
     }
 
     var body: some View {
@@ -293,7 +299,14 @@ struct RecipientFormView: View {
         label(method == .bank ? "Bank" : "Mobile money provider")
         Button { choosingProvider = true } label: {
             HStack(spacing: 12) {
-                InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 28)
+                // Before a choice there is no logo to show: a placeholder bank's would read as already picked.
+                if providers(entry).contains(entry.institution) {
+                    InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 28)
+                } else {
+                    Icon(method == .bank ? "building.columns" : "iphone", size: 18)
+                        .foregroundStyle(Theme.textSecondary)
+                        .frame(width: 28, height: 28)
+                }
                 Text(providers(entry).contains(entry.institution) ? entry.institution.name : "Choose")
                     .font(.system(size: 17))
                 Spacer()

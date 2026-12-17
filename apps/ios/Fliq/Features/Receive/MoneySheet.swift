@@ -89,7 +89,8 @@ struct MoveMoneySheet: View {
         case .recipientCurrency:
             // A bank was already chosen, so Nigeria goes straight to the account. Kenya asks bank or mobile money.
             RecipientCurrencyView(onPick: { country in
-                go(SendMethodView.methods(for: country).count == 1 ? .recipient(country, .bank) : .sendMethod(country))
+                let methods = SendMethodView.methods(for: country)
+                go(methods.count == 1 ? .recipient(country, methods[0]) : .sendMethod(country))
             })
         case .sendMethod(let country):
             SendMethodView(country: country) { method in go(.recipient(country, method)) }

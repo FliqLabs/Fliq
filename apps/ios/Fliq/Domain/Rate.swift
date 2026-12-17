@@ -5,12 +5,20 @@ enum Token: String, Codable, Sendable {
 }
 
 enum Currency: String, Codable, CaseIterable, Sendable {
-    case ngn, kes
+    case ngn, kes, ghs, ugx, tzs, rwf, zmw
+
+    /// The currencies the API watches for rate alerts.
+    static let alertable: [Currency] = [.ngn, .kes]
 
     var symbol: String {
         switch self {
         case .ngn: "₦"
         case .kes: "KSh"
+        case .ghs: "GH₵"
+        case .ugx: "USh"
+        case .tzs: "TSh"
+        case .rwf: "FRw"
+        case .zmw: "ZK"
         }
     }
 }

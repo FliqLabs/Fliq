@@ -1,7 +1,9 @@
 import type { SolanaCashOut, SolanaDeviceKey, SolanaSend, SolanaWallet } from "@prisma/client";
 import { decrypt } from "../../../packages/db/src/crypto.js";
 import { newId } from "../../../packages/db/src/ids.js";
-import type { OrderSnapshot, OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
+import type { Corridor, Country, FiatCurrency, OrderSnapshot, OrderStatus, ProviderAdapter } from "../../../packages/providers/types.js";
+import { ProviderError } from "../../../packages/providers/errors.js";
+import { findInstitution } from "../../../packages/providers/institutions/translate.js";
 import {
   SolanaError,
   TurnkeyError,
@@ -57,7 +59,24 @@ type Draft = {
   receive: { amount: string; currency: string };
 };
 
-const NIGERIA = { country: "NG", currency: "NGN", payoutType: "bank" } as const;
+// fliq's bank table knows each bank's country. A code it lacks is a Paycrest one, which names its country in letters
+// five and six (MOMOUGPC is Uganda). Older Nigerian accounts carry bare NIBSS codes like "058".
+export function countryOfInstitution(code: string): Country {
+  const known = findInstitution(code)?.country;
+  if (known) return known;
+  const letters = /^[A-Z0-9]{4}([A-Z]{2})[A-Z0-9]{2,5}$/.exec(code.toUpperCase())?.[1] as Country | undefined;
+  return letters && letters in CASH_OUT_CURRENCY ? letters : "NG";
+}
+
+const CASH_OUT_CURRENCY: Partial<Record<Country, FiatCurrency>> = {
+  NG: "NGN",
+  KE: "KES",
+  GH: "GHS",
+  UG: "UGX",
+  TZ: "TZS",
+  RW: "RWF",
+  ZM: "ZMW",
+};
 const SOURCE = { asset: "USDC", chain: "solana" } as const;
 // Paycrest's amountToTransfer is the amount plus its fees. More than this over what the user asked for is refused,
 // so a wrong quote can never ask the user to sign for much more than they meant.
@@ -324,6 +343,19 @@ export function createSolanaWallets({
     );
   }
 
+  // The country comes from the institution code; mobile money or bank from the provider's own list for that country.
+  async function corridorOf(adapter: ProviderAdapter, institutionCode: string): Promise<Corridor> {
+    const country = countryOfInstitution(institutionCode);
+    const currency = CASH_OUT_CURRENCY[country];
+    if (!currency) throw new ApiError(422, "no_route", "fliq can't pay out to this country yet.");
+    // A list that can't be read only costs the mobile money hint: the order still names the institution.
+    const listed = await Promise.resolve()
+      .then(() => adapter.institutions(country))
+      .catch(() => []);
+    const type = listed.find((item) => item.code === institutionCode)?.type;
+    return { country, currency, payoutType: type === "mobile_money" ? "mobile_money" : "bank" };
+  }
+
   async function cashOutTo(unit: Unit, userId: string, recipientId: string, units: bigint): Promise<Draft> {
     if (!cashOut) throw new ApiError(503, "route_unavailable", "Cash-out is not available right now.");
     const { wallet, recipient } = await unit(async (tx) => ({
@@ -333,21 +365,31 @@ export function createSolanaWallets({
     if (!recipient) throw notFound("No such recipient.");
     await spendable(toWallet(wallet), units);
 
+    const corridor = await corridorOf(cashOut, recipient.institutionCode);
     const cashOutId = newId("coo");
     const accountName = decrypt(recipient.nameCipher, config.dataKey);
+    // Paycrest lists a currency even when no partner takes it right now (Ghana and Zambia, 17 Dec), or not this much.
     const quote = await call(() =>
       cashOut.quote({
         quoteId: newId("q"),
-        corridor: NIGERIA,
+        corridor,
         source: SOURCE,
         amount: { side: "send", units },
       }),
-    );
+    ).catch((error) => {
+      if (error instanceof ProviderError && error.kind === "not_supported")
+        throw new ApiError(
+          422,
+          "no_route",
+          `No payout partner takes $${dollars(units)} to ${corridor.currency} right now. Try a smaller amount, or try later.`,
+        );
+      throw error;
+    });
     const order = await call(() =>
       cashOut.createOrder({
         payoutId: cashOutId,
         quote,
-        corridor: NIGERIA,
+        corridor,
         source: SOURCE,
         recipient: {
           institutionCode: recipient.institutionCode,
@@ -382,7 +424,7 @@ export function createSolanaWallets({
           recipientId: recipient.id,
           provider: cashOut.id,
           providerOrderId: order.providerOrderId,
-          currency: NIGERIA.currency,
+          currency: corridor.currency,
           amountUnits: units,
           amountOutMinor: quote.receiveMinorUnits,
           rate: quote.rate,
@@ -410,7 +452,7 @@ export function createSolanaWallets({
       send,
       toName: accountName,
       feeUnits: funding.units - units,
-      receive: { amount: formatUnits(quote.receiveMinorUnits, 2), currency: NIGERIA.currency },
+      receive: { amount: formatUnits(quote.receiveMinorUnits, 2), currency: corridor.currency },
     };
   }
 
