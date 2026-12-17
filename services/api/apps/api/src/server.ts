@@ -41,6 +41,8 @@ import { createSolanaTopUps } from "./solana-topups.js";
 import { createTopUpBridge } from "./topup-bridge.js";
 import { createBaseHop, createIris } from "../../../packages/chains/base/index.js";
 import { createAgentSigners } from "./solana-agents.js";
+import { createEarn, earnAccessFrom } from "./earn.js";
+import { createSolanaRpc as createWalletRpc } from "../../../packages/wallet/solana.js";
 import { createPaycrestOnramp } from "../../../packages/providers/paycrest/onramp.js";
 import { createWalletService, walletConfigFrom } from "../../../packages/wallet/index.js";
 import { payoutRefresher, startPayoutWatch } from "./payout-watch.js";
@@ -315,6 +317,16 @@ const solanaTopUps = walletService
     })
   : undefined;
 const agentSigners = walletService ? createAgentSigners({ config, wallets: walletService }) : undefined;
+const earn =
+  walletService && walletConfig
+    ? createEarn({
+        config,
+        wallets: walletService,
+        rpc: createWalletRpc(walletConfig.solanaRpcUrl),
+        access: earnAccessFrom(process.env),
+        ...(process.env.JUPITER_API_KEY?.trim() ? { jupiterApiKey: process.env.JUPITER_API_KEY.trim() } : {}),
+      })
+    : undefined;
 if (solana && solanaTopUps) {
   // Each step runs on its own, so one failing (a busy Solana RPC) never holds up the others, and failures are logged.
   const step = async (name: string, work: () => Promise<unknown>) =>
@@ -345,6 +357,7 @@ const handlers = createHandlers({
   ...(solana ? { solana } : {}),
   ...(solanaTopUps ? { solanaTopUps } : {}),
   ...(agentSigners ? { agentSigners } : {}),
+  ...(earn ? { earn } : {}),
   refreshPayout: payoutRefresher(payoutWatch),
   config,
   unit,

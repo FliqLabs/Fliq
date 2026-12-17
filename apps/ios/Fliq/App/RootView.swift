@@ -426,6 +426,17 @@ struct RootView: View {
                     }
                 }
             }
+        case .earn:
+            if let earnAPI = environment.earnAPI, let dollarAPI = environment.dollarAPI,
+               let transfers = environment.transfers as? DollarTransfers {
+                EarnView(model: EarnModel(api: earnAPI, dollar: dollarAPI, transfers: transfers)) {
+                    Task {
+                        await environment.refreshVault()
+                        await environment.refreshActivity()
+                        await environment.refreshEarn()
+                    }
+                }
+            }
         case .walletSend:
             if let walletSend {
                 WalletSendView(model: walletSend) {
@@ -483,7 +494,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .earn, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
         }
     }
 

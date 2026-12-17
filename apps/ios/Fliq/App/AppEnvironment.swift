@@ -34,6 +34,10 @@ final class AppEnvironment {
     let vaultTransfers: any VaultTransfers
     /// The dollar wallet's API. The server has it only when dollar wallets are on, and only for accounts that have one.
     let dollarAPI: (any DollarAPI)?
+    /// Dollars lent to Solana lending protocols. Exists with the dollar wallet; the server says whether it is open.
+    let earnAPI: (any EarnAPI)?
+    /// The last Earn figures read, for the Home card. Nil until read, or when Earn is not there.
+    private(set) var earn: EarnOverview?
     /// Where this account's money lives. Read from the server after sign-in and kept, so launch starts on the right one.
     private(set) var rail: MoneyRail
     @ObservationIgnored private var railChecked = false
@@ -82,6 +86,7 @@ final class AppEnvironment {
         biometrics: any Biometrics = DeviceBiometrics(),
         lock: AppLock = AppLock(),
         dollarAPI: (any DollarAPI)? = nil,
+        earnAPI: (any EarnAPI)? = nil,
         dollarApp: Bool = false,
         rail: MoneyRail = .stored(),
         dollarStamp: @escaping @Sendable (DollarApproval) async throws -> String = { try await PasskeyAuthenticator.stampNow($0) }
@@ -105,6 +110,7 @@ final class AppEnvironment {
         wallets.connect(api)
         vaultTransfers = transfers
         self.dollarAPI = dollarAPI
+        self.earnAPI = earnAPI
         self.rail = dollarAPI == nil ? .vault : rail
         self.dollarStamp = dollarStamp
         self.withdrawals = withdrawals
@@ -130,7 +136,9 @@ final class AppEnvironment {
         #endif
         let info = bundle.infoDictionary ?? [:]
         guard let api = liveAPI(info: info) else {
-            return AppEnvironment(api: FixtureClient(bundle: bundle), dollarAPI: FixtureDollarAPI(), dollarApp: dollarApp(info), rail: .vault)
+            return AppEnvironment(
+                api: FixtureClient(bundle: bundle), dollarAPI: FixtureDollarAPI(), earnAPI: FixtureEarnAPI(), dollarApp: dollarApp(info), rail: .vault
+            )
         }
         let profile = ProfileStore()
         let rpc = (info["FliqNearRPCURL"] as? String).flatMap(URL.init(string:)) ?? URL(string: "https://rpc.testnet.near.org")!
@@ -174,6 +182,7 @@ final class AppEnvironment {
             pajTestRecipient: (info["FliqPajTestRecipient"] as? String).flatMap { $0.isEmpty ? nil : $0 },
             walletTopUp: walletTopUp,
             dollarAPI: HTTPDollarAPI(client: api),
+            earnAPI: HTTPEarnAPI(client: api),
             dollarApp: dollarApp(info)
         )
         Task {
@@ -251,6 +260,12 @@ final class AppEnvironment {
             guard let balance = try? await dollarAPI?.balance(), let usd = TokenAmount(decimalString: balance.usd) else { return }
             vault.sync(VaultBalance(account: profile.name ?? "", available: usd, reserved: .zero, total: usd, inSync: true))
         }
+    }
+
+    /// Earn's figures for the Home card. Only on the dollar wallet; a failed read keeps what was shown.
+    func refreshEarn() async {
+        guard rail == .dollar, let earnAPI else { return }
+        if let fresh = try? await earnAPI.overview() { earn = fresh }
     }
 
     /// Sends go from whichever place this account's money lives.
@@ -366,7 +381,10 @@ final class AppEnvironment {
             walletTopUp: FixtureWalletTopUp(refund: arguments.contains("--refund") ? Refund.sample : nil),
             preferences: Preferences(defaults: defaults), biometrics: AlwaysApprove(), lock: uiTestingLock(arguments, defaults: defaults),
             dollarAPI: walletCards ? FixtureDollarAPI(hasWallet: onDollarWallet) : nil,
-            rail: onDollarWallet ? .dollar : .vault
+            earnAPI: onDollarWallet ? FixtureEarnAPI(kamino: arguments.contains("--earning") ? 250_041_200 : 0) : nil,
+            rail: onDollarWallet ? .dollar : .vault,
+            // UI tests have no passkey: the sample API accepts any stamp.
+            dollarStamp: { _ in "ui-testing" }
         )
     }
 

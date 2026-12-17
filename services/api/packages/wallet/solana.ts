@@ -197,7 +197,7 @@ async function signAndSend(rpc: SolanaRpc, payer: FeePayer, unsignedHex: string)
   return signature;
 }
 
-async function compile(
+export async function compile(
   rpc: SolanaRpc,
   feePayer: Address,
   instructions: Instruction[],
@@ -299,7 +299,7 @@ function wireBytes(value: string): Uint8Array {
   return /^[0-9a-f]+$/i.test(value) ? Buffer.from(value, "hex") : Buffer.from(value, "base64");
 }
 
-async function accountExists(rpc: SolanaRpc, account: Address): Promise<boolean> {
+export async function accountExists(rpc: SolanaRpc, account: Address): Promise<boolean> {
   const result = (await rpc.call("getAccountInfo", [
     account,
     { encoding: "base64", commitment: "confirmed" },

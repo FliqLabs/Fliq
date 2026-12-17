@@ -688,7 +688,8 @@ export function createSolanaWallets({
           throw invalidRequest("This send must be approved with your passkey.");
       }
       const wallet = await unit(async (tx) => {
-        await holdSpend(tx, userId, holdRef(send.id), send.units, now());
+        // Moving dollars into or out of Earn keeps them the user's, so it does not count against the daily limit.
+        if (!send.kind.startsWith("earn_")) await holdSpend(tx, userId, holdRef(send.id), send.units, now());
         if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "authorized");
         return walletOf(tx, userId);
       });
