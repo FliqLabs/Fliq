@@ -34,7 +34,7 @@ struct NotificationsView: View {
                             if showsRateField(after: notice) { rateRow }
                         }
                     }
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                    .fliqGlass(RoundedRectangle(cornerRadius: 16))
                     .foregroundStyle(Theme.textPrimary)
                 }
                 Text("Saved to your fliq account, so they follow you to a new phone.")

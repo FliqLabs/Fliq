@@ -32,7 +32,7 @@ struct HomeRecentCard: View {
                 }
             }
             .padding(.vertical, 8)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+            .fliqGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
     }
 }
@@ -86,7 +86,7 @@ struct HomeInProgressCard: View {
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
         .buttonStyle(.pressable(scale: 0.98))

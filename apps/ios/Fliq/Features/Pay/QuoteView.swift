@@ -67,7 +67,7 @@ struct QuoteView: View {
                 Spacer()
             }
             .padding(14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
             .padding(.top, 10)
 
             // The NEAR Intents hop to the provider's network has been taking up to hours, so nobody is promised seconds.
@@ -80,7 +80,7 @@ struct QuoteView: View {
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
             .padding(.top, 10)
 
             Spacer()

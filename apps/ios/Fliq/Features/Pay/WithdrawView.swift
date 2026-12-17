@@ -144,13 +144,13 @@ struct WithdrawToView: View {
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 12)
                         .frame(height: 32)
-                        .background(Theme.surfaceRaised, in: Capsule())
+                        .fliqGlass(Capsule())
                 }
             }
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 14)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+        .fliqGlass(RoundedRectangle(cornerRadius: 20))
         .overlay {
             RoundedRectangle(cornerRadius: 20).strokeBorder(flow.hasAddress ? Theme.confirmed : Theme.hairline)
         }
@@ -232,7 +232,7 @@ struct WithdrawToView: View {
                 }
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+        .fliqGlass(RoundedRectangle(cornerRadius: 20))
     }
 
     private var recents: some View {
@@ -262,7 +262,7 @@ struct WithdrawToView: View {
                 }
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+        .fliqGlass(RoundedRectangle(cornerRadius: 20))
     }
 
     private var isWarning: Bool { flow.check == nil && !flow.isChecking }
@@ -397,13 +397,13 @@ struct WithdrawReviewView: View {
                         ReceiptShareButton(document: ReceiptDocument(sent: sent)) {
                             IconLabel("Share", icon: "square.and.arrow.up")
                                 .frame(maxWidth: .infinity, minHeight: 50)
-                                .background(Theme.surfaceRaised, in: Capsule())
+                                .fliqGlass(Capsule())
                         }
                         if let explorer = sent.explorer {
                             Link(destination: explorer) {
                                 IconLabel("View on \(sent.network.name)", icon: "arrow.up.right.square")
                                     .frame(maxWidth: .infinity, minHeight: 50)
-                                    .background(Theme.surfaceRaised, in: Capsule())
+                                    .fliqGlass(Capsule())
                             }
                         }
                     }
@@ -450,7 +450,7 @@ struct WithdrawReviewView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     private func step(_ title: String, detail: String, done: Bool, last: Bool) -> some View {

@@ -135,7 +135,7 @@ struct VerifyIdentitySheet: View {
                 row(identity.document == .bvn ? "BVN" : "NIN", "••••••• " + identity.number.suffix(4))
             }
             .padding(.horizontal, 16)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+            .fliqGlass(RoundedRectangle(cornerRadius: 18))
             HStack(alignment: .top, spacing: 10) {
                 Icon("lock.fill", size: 14).foregroundStyle(Theme.textTertiary)
                 Text("Kept encrypted. Shared only with Paycrest, our naira partner, when you add naira.")
@@ -210,7 +210,7 @@ struct VerifyIdentitySheet: View {
             Text(state).font(.system(size: 13, weight: .medium)).foregroundStyle(tint)
         }
         .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .fliqGlass(RoundedRectangle(cornerRadius: 18))
     }
 
     private func save() async {
@@ -347,7 +347,7 @@ struct MoveDollarsSheet: View {
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+            .fliqGlass(RoundedRectangle(cornerRadius: 18))
             if let problem = model.problem {
                 Text(problem).font(.system(size: 14)).foregroundStyle(Theme.warning)
             }

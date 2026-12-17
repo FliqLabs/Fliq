@@ -261,7 +261,7 @@ private struct ScanResultCard: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28))
+        .fliqGlass(RoundedRectangle(cornerRadius: 28))
         .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.white.opacity(0.06)))
         .foregroundStyle(Theme.textPrimary)
     }
@@ -301,7 +301,7 @@ private struct ScanResultCard: View {
                     }
                     .padding(.horizontal, 16)
                     .frame(height: 52)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                    .fliqGlass(RoundedRectangle(cornerRadius: 14))
                 }
             }
             secondary("Scan again", action: model.scanAgain)
@@ -386,7 +386,7 @@ private struct ScanResultCard: View {
         .font(.system(size: 16, weight: .medium))
         .padding(.horizontal, 14)
         .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+        .fliqGlass(RoundedRectangle(cornerRadius: 14))
 
         if let verified = entry.verified {
             primary("Continue") { onPay(verified) }
@@ -415,7 +415,7 @@ private struct ScanResultCard: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 16)
             .frame(height: 52)
-            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+            .fliqGlass(RoundedRectangle(cornerRadius: 14))
         }
     }
 

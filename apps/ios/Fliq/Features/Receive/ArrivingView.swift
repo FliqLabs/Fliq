@@ -41,7 +41,7 @@ struct ArrivingView: View {
             .padding(.horizontal, 18)
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
             .padding(.top, 36)
 
             Spacer()

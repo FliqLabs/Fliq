@@ -71,7 +71,7 @@ private struct AppChoice: View {
                         .accessibilityIdentifier("agent-app-\(app.rawValue)")
                     }
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16))
                 .padding(.top, 22)
 
                 Button("My agent already has a key") { flow.useExistingKey() }
@@ -110,7 +110,7 @@ private struct LimitsStep: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(14)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                        .fliqGlass(RoundedRectangle(cornerRadius: 16))
                     Text("The public half of the key your agent made. It starts with ed25519:")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.textTertiary)
@@ -255,7 +255,7 @@ private struct DoneStep: View {
             Spacer(minLength: 0)
         }
         .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .fliqGlass(RoundedRectangle(cornerRadius: 12))
     }
 }
 

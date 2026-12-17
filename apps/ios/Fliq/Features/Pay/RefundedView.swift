@@ -40,7 +40,7 @@ struct RefundedView: View {
                     Spacer()
                 }
                 .padding(14)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16))
                 .padding(.top, 10)
             }
 
@@ -89,7 +89,7 @@ struct RefundedView: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 
     private func title(for state: PayoutState) -> String? {

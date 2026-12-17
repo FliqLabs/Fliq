@@ -65,7 +65,7 @@ struct AgentsView: View {
                         EventRow(event: event, isLast: index == agent.events.count - 1)
                     }
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16))
                 .padding(.top, 8)
             }
 
@@ -115,7 +115,7 @@ struct AgentsView: View {
                 Icon("checkmark.shield", size: 18).foregroundStyle(Theme.textTertiary)
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 
     private func tile(_ label: String, _ value: String) -> some View {
@@ -126,7 +126,7 @@ struct AgentsView: View {
         }
         .padding(.horizontal, 14)
         .frame(height: 54)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+        .fliqGlass(RoundedRectangle(cornerRadius: 14))
     }
 }
 

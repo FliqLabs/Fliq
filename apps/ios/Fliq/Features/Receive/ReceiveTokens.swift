@@ -185,7 +185,7 @@ struct ReceiveTokensView: View {
             }
         }
         .frame(width: 260, height: 260)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 28))
+        .fliqGlass(RoundedRectangle(cornerRadius: 28))
         .frame(maxWidth: .infinity)
         .padding(.top, 24)
     }
@@ -213,7 +213,7 @@ struct ReceiveTokensView: View {
                     ShareLink(item: address.address, message: Text("My \(source.token) on \(source.chain) address")) {
                         Icon("square.and.arrow.up", size: 20)
                             .frame(width: 48, height: 48)
-                            .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                            .fliqGlass(RoundedRectangle(cornerRadius: 14))
                     }
                     .accessibilityLabel("Share address")
                 }
@@ -225,7 +225,7 @@ struct ReceiveTokensView: View {
             }
         }
         .padding(18)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22))
+        .fliqGlass(RoundedRectangle(cornerRadius: 22))
         .padding(.top, 20)
         .foregroundStyle(Theme.textPrimary)
     }
@@ -254,7 +254,7 @@ private struct PickerRow<Logo: View>: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 60)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .fliqGlass(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(0.06)))
         .contentShape(Rectangle())
     }
@@ -276,7 +276,7 @@ private struct CopyButton: View {
         } label: {
             Icon(copied ? "checkmark" : "doc.on.doc", size: 20)
                 .frame(width: 48, height: 48)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+                .fliqGlass(RoundedRectangle(cornerRadius: 14))
         }
         .accessibilityLabel(copied ? "Copied" : "Copy address")
     }

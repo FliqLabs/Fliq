@@ -251,7 +251,7 @@ struct SecurityView: View {
 
     private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) { content() }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 
     private func placeholder(_ text: String) -> some View {

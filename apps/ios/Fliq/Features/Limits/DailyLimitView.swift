@@ -96,7 +96,7 @@ struct DailyLimitView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 
     static func pendingTitle(_ pending: Limits.Pending) -> String {
@@ -112,7 +112,7 @@ struct DailyLimitView: View {
                 rule("checkmark.shield", "Lowering your limit is instant.")
                 rule("clock", "Raising it takes 24 hours, and we tell you when it is asked for.", isLast: true)
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
         }
     }
 

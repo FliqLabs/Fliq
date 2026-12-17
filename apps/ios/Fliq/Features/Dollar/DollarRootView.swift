@@ -63,7 +63,7 @@ struct DollarRootView: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20))
+        .fliqGlass(RoundedRectangle(cornerRadius: 20))
     }
 
     private var actions: some View {

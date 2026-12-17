@@ -29,7 +29,7 @@ struct SaveSentWalletSheet: View {
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, 16)
                 .frame(height: 52)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16))
                 .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.hairline) }
                 .padding(.top, 18)
                 .accessibilityIdentifier("sent.wallet.label")

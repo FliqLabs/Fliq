@@ -137,7 +137,7 @@ struct RefundCard: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
+                .fliqGlass(RoundedRectangle(cornerRadius: 26))
                 .contentShape(RoundedRectangle(cornerRadius: 26))
             }
             .buttonStyle(.plain)
@@ -185,7 +185,7 @@ struct WalletArrivedCard: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 26))
+                .fliqGlass(RoundedRectangle(cornerRadius: 26))
                 .contentShape(RoundedRectangle(cornerRadius: 26))
             }
             .buttonStyle(.plain)

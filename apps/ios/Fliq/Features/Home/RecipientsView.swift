@@ -343,7 +343,7 @@ private struct FilterControl: View {
             ForEach(RecentRecipients.Filter.allCases, id: \.self) { segment($0.title, $0) }
         }
         .padding(4)
-        .background(Theme.surfaceRaised, in: Capsule())
+        .fliqGlass(Capsule())
     }
 
     private func segment(_ title: String, _ value: RecentRecipients.Filter) -> some View {

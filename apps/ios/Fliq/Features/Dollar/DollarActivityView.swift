@@ -22,7 +22,7 @@ struct DollarActivityList: View {
                 if item.id != items.last?.id { Rectangle().fill(Theme.hairline).frame(height: 1) }
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 
     private func row(_ line: DollarWords.Line, at date: Date) -> some View {

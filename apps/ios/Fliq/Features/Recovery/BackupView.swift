@@ -31,7 +31,7 @@ struct BackupView: View {
                     fact("arrow.counterclockwise", "On a new iPhone with the same Apple ID, sign in and fliq adds that iPhone to your account.")
                     fact("lock", "Keep your Apple ID safe. Someone who gets into your iCloud Keychain could reach your money.", isLast: true)
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16))
 
                 if let message {
                     Text(message)

@@ -478,7 +478,7 @@ struct RootView: View {
         case .payQuote: QuoteView(flow: flow)
         case .paySending: SendingView(flow: flow)
         case .payPaid:
-            if let payout = flow.payout { PaidView(payout: payout, onPayAgain: { startPayment(to: flow.verified) }) }
+            if let payout = flow.payout { PaidView(payout: payout, justSent: true) }
         case .payRefunded:
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
