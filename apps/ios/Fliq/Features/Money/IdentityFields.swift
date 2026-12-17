@@ -62,7 +62,7 @@ struct IdentityFields: View {
                 .font(.system(size: 16))
                 .padding(.horizontal, 14)
                 .frame(height: 50)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
+                .fliqGlass(RoundedRectangle(cornerRadius: 14))
         }
     }
 }

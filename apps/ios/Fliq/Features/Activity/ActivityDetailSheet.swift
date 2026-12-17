@@ -64,7 +64,7 @@ struct ActivityDetailSheet: View {
                     Label("Share receipt", systemImage: "square.and.arrow.up")
                         .font(.system(size: 17, weight: .medium))
                         .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Theme.surfaceRaised, in: Capsule())
+                        .fliqGlass(Capsule())
                 }
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.top, 24)
@@ -131,7 +131,7 @@ struct ActivityDetailSheet: View {
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
     }
 
     private var header: String {

@@ -30,6 +30,11 @@ struct WalletSendView: View {
                         .accessibilityLabel("Back")
                 }
             }
+            if model.stage == .done {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done", action: onDone).fontWeight(.semibold)
+                }
+            }
         }
         .animation(.snappy(duration: 0.3), value: model.stage)
     }
@@ -67,7 +72,7 @@ struct WalletSendView: View {
                     }
                 }
                 .padding(14)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 if let problem = model.addressProblem {
                     Text(problem).font(.system(size: 13)).foregroundStyle(Theme.warning)
                 }
@@ -152,7 +157,7 @@ struct WalletSendView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
             VStack(spacing: 0) { rows() }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
     }
 
@@ -193,7 +198,7 @@ struct WalletSendView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: Amount
@@ -231,7 +236,7 @@ struct WalletSendView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .padding(.horizontal, 12)
                     .frame(height: 32)
-                    .background(Theme.surface, in: Capsule())
+                    .fliqGlass(Capsule())
                     .buttonStyle(.pressable(scale: 0.96))
                     .disabled(model.balance == nil)
             }
@@ -278,7 +283,54 @@ struct WalletSendView: View {
 
     // MARK: Progress
 
-    private var progressStep: some View {
+    @ViewBuilder private var progressStep: some View {
+        if model.stage == .done { doneStep } else { workingStep }
+    }
+
+    /// Landed: the coin wears the network it went to, the amount counts up, the details sharpen in.
+    private var doneStep: some View {
+        VStack(spacing: 16) {
+            Spacer()
+            SentCelebration(
+                symbol: "$",
+                amount: model.amount.map { Double($0.baseUnits) / 1_000_000 } ?? 0,
+                badge: .image(model.chain.image),
+                caption: statusDetail
+            ) {
+                VStack(spacing: 0) {
+                    doneRow("To", model.walletName ?? model.shortAddress)
+                    doneRow("Network", model.chain.name)
+                    doneRow("They got", model.receives.map { "\($0) \(model.receivesToken)" } ?? theyGet, last: true)
+                }
+                .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .padding(.top, 10)
+            }
+            Spacer()
+            if model.offersToSave { saveOffer }
+            if let url = model.explorer {
+                Button { openURL(url) } label: { Label("View the transaction", systemImage: "arrow.up.right") }
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(height: 40)
+            }
+        }
+    }
+
+    private func doneRow(_ title: String, _ value: String, last: Bool = false) -> some View {
+        HStack {
+            Text(title).foregroundStyle(Theme.textSecondary)
+            Spacer()
+            Text(value).fontWeight(.medium).lineLimit(1)
+        }
+        .font(.system(size: 15))
+        .padding(.horizontal, 16)
+        .frame(height: 48)
+        .overlay(alignment: .bottom) {
+            if !last { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.leading, 16) }
+        }
+    }
+
+    private var workingStep: some View {
         VStack(spacing: 18) {
             Spacer()
             ZStack {
@@ -321,7 +373,7 @@ struct WalletSendView: View {
                     .submitLabel(.done)
                     .padding(.horizontal, 12)
                     .frame(height: 44)
-                    .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .fliqGlass(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 Button(isSaving ? "Saving" : "Save") {
                     isSaving = true
                     Task {
@@ -343,7 +395,7 @@ struct WalletSendView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var statusTint: Color {

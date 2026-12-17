@@ -58,7 +58,7 @@ struct DollarPickView: View {
                     if person.id != people.last?.id { Rectangle().fill(Theme.hairline).frame(height: 1).padding(.leading, 72) }
                 }
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
         }
     }
 

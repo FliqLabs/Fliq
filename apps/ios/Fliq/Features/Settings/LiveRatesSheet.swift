@@ -31,7 +31,7 @@ struct LiveRatesSheet: View {
                         DetailRow("Change today", (change * 100).formatted(.number.precision(.fractionLength(2)).sign(strategy: .always())) + "%", isLast: true)
                     }
                 }
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+                .fliqGlass(RoundedRectangle(cornerRadius: 16))
                 .padding(.top, 8)
             } else {
                 ProgressView().padding(.top, 40)

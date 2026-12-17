@@ -144,12 +144,12 @@ struct SettingsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        .fliqGlass(RoundedRectangle(cornerRadius: 18))
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         VStack(spacing: 0) { content() }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 
     private var homeCurrency: Country {

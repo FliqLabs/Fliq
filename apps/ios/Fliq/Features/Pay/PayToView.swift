@@ -99,7 +99,7 @@ struct PayToView: View {
         .font(.system(size: 16))
         .padding(.horizontal, 14)
         .frame(height: 50)
-        .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 14))
+        .fliqGlass(RoundedRectangle(cornerRadius: 14))
         .overlay {
             RoundedRectangle(cornerRadius: 14)
                 .strokeBorder(searching ? Color.white.opacity(0.35) : Color.white.opacity(0.06))

@@ -39,7 +39,7 @@ struct DollarAddView: View {
                 choice("From another app", detail: "Coming soon", icon: "arrow.down.circle") { EmptyView() }
                     .opacity(0.5)
             }
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+            .fliqGlass(RoundedRectangle(cornerRadius: 16))
             Spacer()
         }
     }
@@ -49,7 +49,7 @@ struct DollarAddView: View {
             Icon(icon, size: 22)
                 .foregroundStyle(Theme.textPrimary)
                 .frame(width: 44, height: 44)
-                .background(Theme.surfaceRaised, in: RoundedRectangle(cornerRadius: 12))
+                .fliqGlass(RoundedRectangle(cornerRadius: 12))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 16, weight: .medium)).foregroundStyle(Theme.textPrimary)
                 Text(detail).font(.system(size: 13)).foregroundStyle(Theme.textMuted)

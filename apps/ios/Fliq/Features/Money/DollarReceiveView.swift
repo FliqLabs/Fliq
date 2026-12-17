@@ -114,7 +114,7 @@ struct DollarReceiveView: View {
             .frame(width: 112, height: 112)
         }
         .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var details: some View {
@@ -124,7 +124,7 @@ struct DollarReceiveView: View {
             row("Fees", model.fee)
             row("Arrives in", model.source.eta.replacingOccurrences(of: "~", with: "about "), last: true)
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func row(_ title: String, _ value: String, last: Bool = false) -> some View {

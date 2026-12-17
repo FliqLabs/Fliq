@@ -88,6 +88,11 @@ enum Money {
         amount.formatted(.number.locale(locale))
     }
 
+    /// 7393.5 with 2 decimals reads 7,393.50; with 0 it reads 7,394.
+    static func grouped(_ amount: Double, decimals: Int) -> String {
+        amount.formatted(.number.locale(locale).precision(.fractionLength(decimals)))
+    }
+
     static func rate(_ rate: Double, _ currency: Currency) -> String {
         currency.symbol + rate.formatted(.number.precision(.fractionLength(2)).locale(locale))
     }

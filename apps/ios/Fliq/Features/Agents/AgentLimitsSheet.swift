@@ -84,6 +84,6 @@ struct PolicyCard: View {
                     .tint(Theme.confirmed)
             }
         }
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16))
+        .fliqGlass(RoundedRectangle(cornerRadius: 16))
     }
 }
