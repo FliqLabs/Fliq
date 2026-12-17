@@ -55,8 +55,11 @@ enum SendMethod: Hashable {
 struct RecipientCurrencyView: View {
     let onPick: (Country) -> Void
     var onWallet: (() -> Void)?
+    /// Shared with the next screen so it zooms out of the tapped row.
+    var zoom: Namespace.ID?
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
+    @State private var shown = false
 
     var body: some View {
         ScrollView {
@@ -68,10 +71,10 @@ struct RecipientCurrencyView: View {
                 SearchField(text: $search, prompt: "Search currency or country")
                     .padding(.top, 18)
 
-                section("Available now", live)
-                section("Stablecoin", stablecoins)
+                section("Available now", live, from: 0)
+                section("Stablecoin", stablecoins, from: live.count)
                 ForEach(letters, id: \.self) { letter in
-                    section(letter, filtered(PayoutCurrency.soon).filter { $0.name.hasPrefix(letter) })
+                    section(letter, filtered(PayoutCurrency.soon).filter { $0.name.hasPrefix(letter) }, from: live.count + stablecoins.count + 1)
                 }
                 if live.isEmpty && letters.isEmpty && stablecoins.isEmpty {
                     Text("No currency matches \u{201C}\(search)\u{201D}")
@@ -83,9 +86,11 @@ struct RecipientCurrencyView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .animation(.snappy(duration: 0.28), value: search)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
+        .onAppear { shown = true }
         .navigationBarTitleDisplayMode(.inline)
         .sheetToolbar { dismiss() }
     }
@@ -105,23 +110,28 @@ struct RecipientCurrencyView: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ items: [PayoutCurrency]) -> some View {
+    private func section(_ title: String, _ items: [PayoutCurrency], from start: Int) -> some View {
         if !items.isEmpty {
             Text(title)
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 26)
                 .padding(.bottom, 8)
+                .fliqRiseIn(shown, index: start)
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element) { index, currency in
                     Button { pick(currency) } label: {
                         row(currency, isLast: index == items.count - 1)
                     }
+                    .buttonStyle(.pressable(scale: 0.97))
                     .disabled(!currency.isLive)
                     .accessibilityIdentifier(currency.code)
+                    .fliqZoomSource(currency.country?.rawValue ?? currency.code, in: zoom)
+                    .fliqRiseIn(shown, index: start + index + 1)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
-            .background(Theme.surfaceRaised.opacity(0.7), in: RoundedRectangle(cornerRadius: 20))
+            .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 
@@ -236,13 +246,16 @@ struct RecipientFormView: View {
     @State private var entry: AccountEntry?
     @State private var save = false
     @State private var choosingProvider = false
+    @State private var shakes = 0
     @FocusState private var numberFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    hero
                     Text("Who are you sending to?").font(.system(size: 28, weight: .bold)).tracking(-0.5)
+                        .padding(.top, 18)
                     Text("We check the account with the \(method == .bank ? "bank" : "provider") before you pay.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.textSecondary)
@@ -263,6 +276,7 @@ struct RecipientFormView: View {
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(entry?.verified == nil)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: entry?.verified)
             .padding(.bottom, 12)
         }
         .padding(.horizontal, 20)
@@ -273,6 +287,8 @@ struct RecipientFormView: View {
             self.entry = entry
             if entry.country == country { await entry.loadInstitutions() } else { await entry.choose(country) }
             pickFirstProvider(entry)
+            // Straight to typing when the provider is already settled, as Wise and Revolut do.
+            if providers(entry).count == 1 || method == .bank { numberFocused = true }
         }
         .sheet(isPresented: $choosingProvider) {
             if let entry {
@@ -281,42 +297,58 @@ struct RecipientFormView: View {
                     .presentationBackground(Color(hex: 0x161616))
             }
         }
+        .onChange(of: choosingProvider) { _, open in if !open, entry?.isComplete == false { numberFocused = true } }
+    }
+
+    /// The country it lands in, as a glass pill: the flag the person just tapped grows into this.
+    private var hero: some View {
+        HStack(spacing: 10) {
+            CountryFlag(country: country, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(country.name).font(.system(size: 16, weight: .semibold))
+                Text("\(country.currency.rawValue.uppercased()) · \(method == .bank ? "Bank account" : "Mobile money")")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 16)
+        .padding(.vertical, 8)
+        .fliqGlass(Capsule())
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private func fields(_ entry: AccountEntry) -> some View {
         @Bindable var entry = entry
-        label("Recipient country")
-        HStack(spacing: 12) {
-            CountryFlag(country: country, size: 26)
-            Text(country.name).font(.system(size: 17))
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 56)
-        .background(Theme.surfaceRaised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+        let chosen = providers(entry).contains(entry.institution)
 
         label(method == .bank ? "Bank" : "Mobile money provider")
         Button { choosingProvider = true } label: {
             HStack(spacing: 12) {
                 // Before a choice there is no logo to show: a placeholder bank's would read as already picked.
-                if providers(entry).contains(entry.institution) {
-                    InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 28)
+                if chosen {
+                    InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 30)
+                        .transition(.scale(scale: 0.6).combined(with: .opacity))
                 } else {
                     Icon(method == .bank ? "building.columns" : "iphone", size: 18)
                         .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: 30, height: 30)
                 }
-                Text(providers(entry).contains(entry.institution) ? entry.institution.name : "Choose")
+                Text(chosen ? entry.institution.name : "Choose")
                     .font(.system(size: 17))
+                    .contentTransition(.interpolate)
                 Spacer()
-                Icon("chevron.down", size: 17).foregroundStyle(Theme.textTertiary)
+                Icon("chevron.down", size: 15).foregroundStyle(Theme.textTertiary)
             }
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 16)
-            .frame(height: 56)
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.14)))
+            .frame(height: 58)
+            .contentShape(Rectangle())
+            .fliqGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
+        .buttonStyle(.pressable(scale: 0.98))
+        .animation(.spring(response: 0.35, dampingFraction: 0.75), value: entry.institution)
         .accessibilityLabel("Bank: \(entry.institution.name)")
 
         label(method == .bank ? "Account number" : "Phone number")
@@ -324,17 +356,46 @@ struct RecipientFormView: View {
             TextField("", text: $entry.number, prompt: Text(method == .bank ? "Enter account number" : "07XX XXX XXX").foregroundStyle(Theme.textTertiary))
                 .keyboardType(.numberPad)
                 .focused($numberFocused)
-                .font(.system(size: 18, weight: .medium).monospacedDigit())
+                .font(.system(size: 20, weight: .semibold).monospacedDigit())
                 .accessibilityLabel(method == .bank ? "Account number" : "Phone number")
-            Text("\(entry.number.count)/\(entry.maxLength)").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
+            Group {
+                if entry.isVerifying {
+                    ProgressView().controlSize(.small)
+                } else if entry.verified != nil {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.confirmed)
+                        .transition(.scale(scale: 0.3).combined(with: .opacity))
+                } else {
+                    Text("\(entry.number.count)/\(entry.maxLength)")
+                        .font(.system(size: 13).monospacedDigit())
+                        .foregroundStyle(Theme.textTertiary)
+                        .contentTransition(.numericText())
+                }
+            }
+            .frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, 16)
-        .frame(height: 56)
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(entry.verified == nil ? Color.white.opacity(0.14) : Theme.confirmed))
+        .frame(height: 60)
+        .fliqGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(fieldStroke(entry), lineWidth: 1.5)
+        )
+        .modifier(Shake(animatableData: CGFloat(shakes)))
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: numberFocused)
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: entry.verified)
+        .animation(.easeOut(duration: 0.2), value: entry.isVerifying)
         .onChange(of: entry.number) {
             entry.number = String(entry.number.filter(\.isNumber).prefix(entry.maxLength))
             if entry.checksOnLastDigit { numberFocused = false }
         }
+        .onChange(of: entry.errorMessage) { _, message in
+            guard message != nil else { return }
+            withAnimation(.linear(duration: 0.4)) { shakes += 1 }
+        }
+        .sensoryFeedback(.error, trigger: shakes)
+        .sensoryFeedback(.success, trigger: entry.verified) { _, now in now != nil }
         .task(id: "\(entry.institution.code)-\(entry.number)") {
             guard entry.isComplete, entry.verified == nil else { return }
             if !entry.checksOnLastDigit { try? await Task.sleep(for: .milliseconds(800)) }
@@ -342,29 +403,81 @@ struct RecipientFormView: View {
             await entry.verify()
         }
 
-        Group {
+        ZStack(alignment: .topLeading) {
             if let verified = entry.verified {
-                Label { Text(verified.accountName).fontWeight(.semibold) + Text("  ·  confirmed by \(verified.institution)").foregroundStyle(Theme.textTertiary) } icon: {
-                    Icon("checkmark.circle.fill", size: 18)
-                }
-                .foregroundStyle(Theme.confirmed)
+                recipientCard(verified, entry: entry)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.92, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -8)),
+                        removal: .opacity
+                    ))
             } else if entry.isVerifying {
-                HStack(spacing: 8) { ProgressView().controlSize(.mini); Text("Checking with \(entry.institution.name)") }
-                    .foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini)
+                    Text("Checking with \(entry.institution.name)")
+                }
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .transition(.opacity)
             } else if let message = entry.errorMessage {
-                Text(message).foregroundStyle(Theme.warning)
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.warning)
+                    .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
-        .font(.system(size: 14))
-        .padding(.top, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 12)
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: entry.verified)
+        .animation(.easeOut(duration: 0.2), value: entry.isVerifying)
+        .animation(.easeOut(duration: 0.2), value: entry.errorMessage)
 
         IconLabel("Check the details. A payout to the wrong account can't be pulled back.", icon: "exclamationmark.shield.fill")
-            .font(.system(size: 14))
-            .foregroundStyle(Theme.warning)
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-            .padding(.top, 22)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.top, 18)
+    }
+
+    /// Who the money goes to, as the bank names them: the moment the person knows it's right.
+    private func recipientCard(_ verified: VerifiedAccount, entry: AccountEntry) -> some View {
+        HStack(spacing: 14) {
+            ZStack(alignment: .bottomTrailing) {
+                Text(initials(verified.accountName))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.confirmed.opacity(0.22), in: Circle())
+                InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 20)
+                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 2))
+                    .offset(x: 4, y: 4)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verified.accountName)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text("\(verified.institution) · \(verified.number)")
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(Theme.confirmed)
+                .symbolEffect(.bounce, value: verified)
+        }
+        .padding(14)
+        .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), tint: Theme.confirmed.opacity(0.18))
+    }
+
+    private func fieldStroke(_ entry: AccountEntry) -> Color {
+        if entry.verified != nil { return Theme.confirmed.opacity(0.9) }
+        if entry.errorMessage != nil { return Theme.warning.opacity(0.8) }
+        return numberFocused ? Color.white.opacity(0.45) : Color.clear
+    }
+
+    private func initials(_ name: String) -> String {
+        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 
     private func label(_ text: String) -> some View {

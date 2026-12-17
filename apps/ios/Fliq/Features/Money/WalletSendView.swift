@@ -7,6 +7,13 @@ struct WalletSendView: View {
     let onDone: () -> Void
     @Environment(\.openURL) private var openURL
     @FocusState private var addressFocused: Bool
+    /// How far the swipe has gone: the amount crumbles into dust with it, and comes back if it's let go.
+    @State private var swipe: Double = 0
+    /// Once the swipe lands, the rest of the screen crumbles away while Face ID and the send run.
+    @State private var commit: Double = 0
+    @State private var ink = InkGrains()
+
+    private static let amountFont = UIFont.monospacedDigitSystemFont(ofSize: 46, weight: .bold)
 
     var body: some View {
         VStack(spacing: 16) {
@@ -217,17 +224,28 @@ struct WalletSendView: View {
             }
             .buttonStyle(.pressable(scale: 0.96))
             .padding(.top, 4)
+            .crumbleAway(commit)
             VStack(alignment: .leading, spacing: 2) {
                 Text("You send").font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
-                Text("$" + (model.amountText.isEmpty ? "0" : model.amountText))
-                    .font(.system(size: 46, weight: .bold))
-                    .monospacedDigit()
-                    .foregroundStyle(model.amountText.isEmpty ? Theme.textTertiary : model.isOverBalance ? Theme.warning : Theme.textPrimary)
+                    .crumbleAway(commit)
+                Text(amountString)
+                    .font(Font(Self.amountFont))
+                    .foregroundStyle(amountColor)
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                     .animation(.snappy(duration: 0.2), value: model.amountText)
+                    .opacity(dust > 0.001 ? 0 : 1)
+                    .overlay(alignment: .leading) {
+                        if dust > 0.001 {
+                            DustText(string: amountString, font: Self.amountFont, color: amountColor, progress: dust, ink: ink)
+                                .offset(x: -DustText.room.width * 0.25)
+                        }
+                    }
             }
+            .zIndex(1)
+            .onAppear { ink = InkGrains.of(amountString, font: Self.amountFont) }
+            .onChange(of: amountString) { _, now in ink = InkGrains.of(now, font: Self.amountFont) }
             HStack {
                 Text(model.balance.map { "Balance $\(Money.dollars($0))" } ?? "Checking your balance")
                     .font(.system(size: 14)).foregroundStyle(Theme.textSecondary)
@@ -240,11 +258,13 @@ struct WalletSendView: View {
                     .buttonStyle(.pressable(scale: 0.96))
                     .disabled(model.balance == nil)
             }
+            .crumbleAway(commit)
             DetailCard {
                 DetailRow("Network", model.chain.name)
                 DetailRow("They get", theyGet)
                 DetailRow(model.isCrossing ? "Arrives in" : "Network fee", model.isCrossing ? model.chain.eta : "Paid by fliq", isLast: true)
             }
+            .crumbleAway(commit)
             if let note = model.minimumNote {
                 Text(note).font(.system(size: 13)).foregroundStyle(Theme.warning)
             }
@@ -260,14 +280,41 @@ struct WalletSendView: View {
             }
             Spacer(minLength: 0)
             AmountKeypad(text: model.amountText) { model.type($0) }
+                .crumbleAway(commit)
             SwipeToSend(
                 title: sendTitle,
                 workingTitle: model.approved ? "Sending" : "Face ID",
                 isWorking: model.isWorking,
-                isEnabled: model.amount != nil && !model.isOverBalance && !model.isBelowMinimum
+                isEnabled: model.amount != nil && !model.isOverBalance && !model.isBelowMinimum,
+                progress: $swipe
             ) { Task { await model.send() } }
         }
+        .overlay { DustField(progress: commit) }
+        .overlay {
+            Text("Sending to \(model.walletName ?? model.shortAddress)")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.textSecondary)
+                .opacity(commit > 0.85 ? 1 : 0)
+                .blur(radius: commit > 0.85 ? 0 : 6)
+                .animation(.easeOut(duration: 0.35), value: commit > 0.85)
+                .allowsHitTesting(false)
+        }
+        // The swipe landed: everything else turns to dust. Face ID cancelled: it all comes back together.
+        .onChange(of: model.isWorking) { _, working in
+            withAnimation(working ? .easeIn(duration: 0.75) : .spring(duration: 0.6, bounce: 0.1)) {
+                commit = working ? 1 : 0
+                if !working { swipe = 0 }
+            }
+        }
     }
+
+    private var amountString: String { "$" + (model.amountText.isEmpty ? "0" : model.amountText) }
+
+    private var amountColor: Color {
+        model.amountText.isEmpty ? Theme.textTertiary : model.isOverBalance ? Theme.warning : Theme.textPrimary
+    }
+
+    private var dust: Double { max(swipe, commit) }
 
     private var sendTitle: String {
         if model.isOverBalance { return "More than your balance" }
