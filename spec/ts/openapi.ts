@@ -263,6 +263,7 @@ export interface paths {
          *     A day is an outage when 5% or more of its checks failed, degraded when any check was not clean, operational otherwise,
          *     and no_data when nothing ran. Incidents open after three failed checks in a row and close after three clean ones.
          *     Cached for 10 seconds.
+         *
          */
         get: operations["getStatus"];
         put?: never;
@@ -2845,12 +2846,8 @@ export interface components {
             networks: components["schemas"]["SendNetwork"][];
         };
         SendNetwork: {
-            /** @example solana */
             chain: string;
-            /**
-             * @description The name to show
-             * @example Solana
-             */
+            /** @description The name to show */
             name: string;
             /**
              * @description What arrives on that network. The user always pays in USDC from their fliq account.
@@ -3187,10 +3184,7 @@ export interface components {
         SavedWalletChain: "near" | "solana" | "base" | "arbitrum" | "polygon" | "ethereum" | "tron" | "bnb";
         SavedWallet: {
             wallet_id: string;
-            /**
-             * @description The user's name for it
-             * @example Tunde's Binance
-             */
+            /** @description The user's name for it */
             label: string;
             chain: components["schemas"]["SavedWalletChain"];
             /** @description In full, to send to. NEAR names are lower case; other addresses are kept as typed. */
@@ -5610,10 +5604,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    /**
-                     * @description Dollars, with up to two decimals, or null for no limit
-                     * @example 500.00
-                     */
+                    /** @description Dollars, with up to two decimals, or null for no limit */
                     daily_limit: string | null;
                 };
             };
