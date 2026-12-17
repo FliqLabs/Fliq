@@ -811,6 +811,8 @@ model VaultDeposit {
   bankSentAt     DateTime?    @map("bank_sent_at") @db.Timestamptz(6)
   // Set once the team has been told a bank deposit stopped or is overdue, so it is said once.
   bankAlertedAt  DateTime?    @map("bank_alerted_at") @db.Timestamptz(6)
+  // Set when the deposit lands in this Solana dollar wallet instead of the vault. The vault is then never credited.
+  solanaAddress  String?      @map("solana_address") @db.Text
   // The full 1Click quote, which 1Click asks integrators to keep.
   quote          Json
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
