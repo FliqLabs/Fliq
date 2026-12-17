@@ -30,8 +30,6 @@ struct MoveMoneySheet: View {
     private let start: [Step]
     @State private var request: RequestFlow?
     @State private var detent: PresentationDetent
-    /// The new-recipient screens zoom out of the currency row that was tapped.
-    @Namespace private var zoom
     @State private var scan: ScanToPayModel?
     @State private var afterScan: (() -> Void)?
 
@@ -78,12 +76,6 @@ struct MoveMoneySheet: View {
         }
     }
 
-    /// Zoom only straight out of the currency list: from anywhere else there is no row to grow out of.
-    private func zoomFromCurrency(_ step: Step) -> Namespace.ID? {
-        guard let index = path.firstIndex(of: step), index > 0, path[index - 1] == .recipientCurrency else { return nil }
-        return zoom
-    }
-
     @ViewBuilder
     private func screen(_ step: Step) -> some View {
         switch step {
@@ -99,13 +91,11 @@ struct MoveMoneySheet: View {
             RecipientCurrencyView(onPick: { country in
                 let methods = SendMethodView.methods(for: country)
                 go(methods.count == 1 ? .recipient(country, methods[0]) : .sendMethod(country))
-            }, zoom: zoom)
+            })
         case .sendMethod(let country):
             SendMethodView(country: country) { method in go(.recipient(country, method)) }
-                .fliqZoomTransition(country.rawValue, in: zoomFromCurrency(step))
         case .recipient(let country, let method):
             RecipientFormView(country: country, method: method, onContinue: onNewAccount)
-                .fliqZoomTransition(country.rawValue, in: zoomFromCurrency(step))
         case .fliqName:
             FliqNameCardView(name: name ?? "", inbox: inbox).sheetToolbar { dismiss() }
         case .currencies:

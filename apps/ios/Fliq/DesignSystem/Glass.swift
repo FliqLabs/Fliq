@@ -55,35 +55,6 @@ extension ButtonStyle where Self == PressableStyle {
     static func pressable(scale: CGFloat) -> PressableStyle { PressableStyle(scale: scale) }
 }
 
-extension View {
-    /// Marks a tappable row as the place the next screen zooms out of (iOS 18 and later).
-    @ViewBuilder
-    func fliqZoomSource<ID: Hashable>(_ id: ID, in namespace: Namespace.ID?) -> some View {
-        if #available(iOS 18.0, *), let namespace {
-            matchedTransitionSource(id: id, in: namespace) { $0.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous)) }
-        } else {
-            self
-        }
-    }
-
-    /// Opens this screen by zooming out of the row marked with the same id, and shrinks back into it on the way back.
-    @ViewBuilder
-    func fliqZoomTransition<ID: Hashable>(_ id: ID, in namespace: Namespace.ID?) -> some View {
-        if #available(iOS 18.0, *), let namespace {
-            navigationTransition(.zoom(sourceID: id, in: namespace))
-        } else {
-            self
-        }
-    }
-
-    /// Rises and fades in once, a beat after the one before it, so a list settles into place instead of popping.
-    func fliqRiseIn(_ shown: Bool, index: Int) -> some View {
-        opacity(shown ? 1 : 0)
-            .offset(y: shown ? 0 : 14)
-            .animation(.spring(response: 0.42, dampingFraction: 0.82).delay(Double(min(index, 10)) * 0.025), value: shown)
-    }
-}
-
 /// Shakes sideways when `trigger` changes, the iOS way of saying "that didn't work".
 struct Shake: GeometryEffect {
     var travel: CGFloat = 7

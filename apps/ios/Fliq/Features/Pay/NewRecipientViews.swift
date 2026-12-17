@@ -55,11 +55,8 @@ enum SendMethod: Hashable {
 struct RecipientCurrencyView: View {
     let onPick: (Country) -> Void
     var onWallet: (() -> Void)?
-    /// Shared with the next screen so it zooms out of the tapped row.
-    var zoom: Namespace.ID?
     @Environment(\.dismiss) private var dismiss
     @State private var search = ""
-    @State private var shown = false
 
     var body: some View {
         ScrollView {
@@ -90,7 +87,6 @@ struct RecipientCurrencyView: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
-        .onAppear { shown = true }
         .navigationBarTitleDisplayMode(.inline)
         .sheetToolbar { dismiss() }
     }
@@ -117,7 +113,6 @@ struct RecipientCurrencyView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 26)
                 .padding(.bottom, 8)
-                .fliqRiseIn(shown, index: start)
             VStack(spacing: 0) {
                 ForEach(Array(items.enumerated()), id: \.element) { index, currency in
                     Button { pick(currency) } label: {
@@ -126,8 +121,6 @@ struct RecipientCurrencyView: View {
                     .buttonStyle(.pressable(scale: 0.97))
                     .disabled(!currency.isLive)
                     .accessibilityIdentifier(currency.code)
-                    .fliqZoomSource(currency.country?.rawValue ?? currency.code, in: zoom)
-                    .fliqRiseIn(shown, index: start + index + 1)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
@@ -285,10 +278,10 @@ struct RecipientFormView: View {
             guard entry == nil else { return }
             let entry = AccountEntry(api: environment.api)
             self.entry = entry
+            await Task.yield()
+            numberFocused = true
             if entry.country == country { await entry.loadInstitutions() } else { await entry.choose(country) }
             pickFirstProvider(entry)
-            // Straight to typing: the bank finds itself from the number.
-            numberFocused = true
         }
         .sheet(isPresented: $choosingProvider) {
             if let entry {
