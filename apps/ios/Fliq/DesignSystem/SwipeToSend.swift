@@ -8,6 +8,8 @@ struct SwipeToSend: View {
     var workingTitle = "Sending"
     var isWorking: Bool
     var isEnabled = true
+    /// How far the thumb has travelled, 0 to 1, for screens that react to the swipe (the amount turning to dust).
+    var progress: Binding<Double>?
     let action: () -> Void
 
     @State private var offset: CGFloat = 0
@@ -25,26 +27,34 @@ struct SwipeToSend: View {
             let shown = isWorking ? travel : offset
             let progress = min(max(shown / travel, 0), 1)
             ZStack(alignment: .leading) {
-                Capsule().fill(Theme.textPrimary.opacity(isEnabled ? 1 : 0.25))
+                // Liquid glass track; a soft light trail follows the thumb and the words melt away under it.
+                Color.clear.fliqGlass(Capsule())
                 Capsule()
-                    .fill(Theme.confirmed)
+                    .fill(LinearGradient(
+                        colors: [Color.white.opacity(0.06), Color.white.opacity(0.16 + 0.22 * Double(progress))],
+                        startPoint: .leading, endPoint: .trailing
+                    ))
                     .frame(width: shown + thumb + inset * 2)
-                    .opacity(progress)
+                    .opacity(isEnabled ? 1 : 0)
                 Text(isWorking || caught ? workingTitle : title)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Color.black.opacity(isEnabled ? Double(1 - progress * 0.8) : 0.5))
+                    .foregroundStyle(Theme.textPrimary.opacity(isEnabled ? Double(1 - progress) : 0.4))
+                    .blur(radius: Double(progress) * 4)
                     .frame(maxWidth: .infinity)
                     .padding(.leading, thumb)
                     .contentTransition(.opacity)
                 ZStack {
-                    Circle().fill(.black)
+                    Circle().fill(isEnabled ? Color.white : Color.white.opacity(0.2))
                     if isWorking || caught {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(.black)
                     } else {
-                        Image(systemName: "arrow.right").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
+                        Image(systemName: "arrow.right").font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(isEnabled ? Color.black : Theme.textTertiary)
                     }
                 }
                 .frame(width: thumb, height: thumb)
+                .scaleEffect(dragging ? 1.06 : 1)
+                .animation(.spring(response: 0.3, dampingFraction: 0.6), value: dragging)
                 .offset(x: inset + shown)
                 .highPriorityGesture(drag(travel: travel))
             }
@@ -68,11 +78,15 @@ struct SwipeToSend: View {
             .onChanged { value in
                 guard isEnabled, !isWorking, !caught else { return }
                 offset = min(max(value.translation.width, 0), travel)
+                progress?.wrappedValue = Double(offset / travel)
             }
             .onEnded { _ in
                 guard isEnabled, !isWorking, !caught else { return }
                 if offset >= travel * 0.85 {
-                    withAnimation(.snappy(duration: 0.15)) { offset = travel }
+                    withAnimation(.snappy(duration: 0.15)) {
+                        offset = travel
+                        progress?.wrappedValue = 1
+                    }
                     caught = true
                     action()
                     // The action may finish (or be cancelled) before isWorking ever turns true.
@@ -88,6 +102,9 @@ struct SwipeToSend: View {
 
     private func reset() {
         caught = false
-        withAnimation(.spring(duration: 0.35, bounce: 0.2)) { offset = 0 }
+        withAnimation(.spring(duration: 0.5, bounce: 0.15)) {
+            offset = 0
+            progress?.wrappedValue = 0
+        }
     }
 }

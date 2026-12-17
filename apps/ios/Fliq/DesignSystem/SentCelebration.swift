@@ -149,7 +149,7 @@ private struct Burst: View {
 }
 
 /// The same specks every time, so the burst looks designed rather than noisy.
-private struct SeededRandom: RandomNumberGenerator {
+struct SeededRandom: RandomNumberGenerator {
     var state: UInt64
     init(seed: UInt64) { state = seed &* 0x9E3779B97F4A7C15 }
     mutating func next() -> UInt64 {

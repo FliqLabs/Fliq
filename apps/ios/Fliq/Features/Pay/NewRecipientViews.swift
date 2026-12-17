@@ -68,10 +68,10 @@ struct RecipientCurrencyView: View {
                 SearchField(text: $search, prompt: "Search currency or country")
                     .padding(.top, 18)
 
-                section("Available now", live)
-                section("Stablecoin", stablecoins)
+                section("Available now", live, from: 0)
+                section("Stablecoin", stablecoins, from: live.count)
                 ForEach(letters, id: \.self) { letter in
-                    section(letter, filtered(PayoutCurrency.soon).filter { $0.name.hasPrefix(letter) })
+                    section(letter, filtered(PayoutCurrency.soon).filter { $0.name.hasPrefix(letter) }, from: live.count + stablecoins.count + 1)
                 }
                 if live.isEmpty && letters.isEmpty && stablecoins.isEmpty {
                     Text("No currency matches \u{201C}\(search)\u{201D}")
@@ -83,6 +83,7 @@ struct RecipientCurrencyView: View {
             }
             .padding(.horizontal, 20)
             .padding(.bottom, 32)
+            .animation(.snappy(duration: 0.28), value: search)
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
@@ -105,7 +106,7 @@ struct RecipientCurrencyView: View {
     }
 
     @ViewBuilder
-    private func section(_ title: String, _ items: [PayoutCurrency]) -> some View {
+    private func section(_ title: String, _ items: [PayoutCurrency], from start: Int) -> some View {
         if !items.isEmpty {
             Text(title)
                 .font(.system(size: 14, weight: .medium))
@@ -117,11 +118,13 @@ struct RecipientCurrencyView: View {
                     Button { pick(currency) } label: {
                         row(currency, isLast: index == items.count - 1)
                     }
+                    .buttonStyle(.pressable(scale: 0.97))
                     .disabled(!currency.isLive)
                     .accessibilityIdentifier(currency.code)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
             }
-            .background(Theme.surfaceRaised.opacity(0.7), in: RoundedRectangle(cornerRadius: 20))
+            .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
     }
 
@@ -236,13 +239,16 @@ struct RecipientFormView: View {
     @State private var entry: AccountEntry?
     @State private var save = false
     @State private var choosingProvider = false
+    @State private var shakes = 0
     @FocusState private var numberFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    hero
                     Text("Who are you sending to?").font(.system(size: 28, weight: .bold)).tracking(-0.5)
+                        .padding(.top, 18)
                     Text("We check the account with the \(method == .bank ? "bank" : "provider") before you pay.")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.textSecondary)
@@ -263,6 +269,7 @@ struct RecipientFormView: View {
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(entry?.verified == nil)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: entry?.verified)
             .padding(.bottom, 12)
         }
         .padding(.horizontal, 20)
@@ -271,6 +278,8 @@ struct RecipientFormView: View {
             guard entry == nil else { return }
             let entry = AccountEntry(api: environment.api)
             self.entry = entry
+            await Task.yield()
+            numberFocused = true
             if entry.country == country { await entry.loadInstitutions() } else { await entry.choose(country) }
             pickFirstProvider(entry)
         }
@@ -281,90 +290,249 @@ struct RecipientFormView: View {
                     .presentationBackground(Color(hex: 0x161616))
             }
         }
+        .onChange(of: choosingProvider) { _, open in
+            guard !open, let entry else { return }
+            if !entry.isComplete { numberFocused = true } else if entry.verified == nil { Task { await entry.verify() } }
+        }
+    }
+
+    /// The country it lands in, as a glass pill: the flag the person just tapped grows into this.
+    private var hero: some View {
+        HStack(spacing: 10) {
+            CountryFlag(country: country, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(country.name).font(.system(size: 16, weight: .semibold))
+                Text("\(country.currency.rawValue.uppercased()) · \(method == .bank ? "Bank account" : "Mobile money")")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 16)
+        .padding(.vertical, 8)
+        .fliqGlass(Capsule())
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder
     private func fields(_ entry: AccountEntry) -> some View {
         @Bindable var entry = entry
-        label("Recipient country")
-        HStack(spacing: 12) {
-            CountryFlag(country: country, size: 26)
-            Text(country.name).font(.system(size: 17))
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .frame(height: 56)
-        .background(Theme.surfaceRaised.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
-
-        label(method == .bank ? "Bank" : "Mobile money provider")
-        Button { choosingProvider = true } label: {
-            HStack(spacing: 12) {
-                // Before a choice there is no logo to show: a placeholder bank's would read as already picked.
-                if providers(entry).contains(entry.institution) {
-                    InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 28)
-                } else {
-                    Icon(method == .bank ? "building.columns" : "iphone", size: 18)
-                        .foregroundStyle(Theme.textSecondary)
-                        .frame(width: 28, height: 28)
-                }
-                Text(providers(entry).contains(entry.institution) ? entry.institution.name : "Choose")
-                    .font(.system(size: 17))
-                Spacer()
-                Icon("chevron.down", size: 17).foregroundStyle(Theme.textTertiary)
-            }
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 16)
-            .frame(height: 56)
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.14)))
-        }
-        .accessibilityLabel("Bank: \(entry.institution.name)")
 
         label(method == .bank ? "Account number" : "Phone number")
         HStack {
-            TextField("", text: $entry.number, prompt: Text(method == .bank ? "Enter account number" : "07XX XXX XXX").foregroundStyle(Theme.textTertiary))
+            TextField("", text: $entry.number, prompt: Text(method == .bank ? "0000000000" : "07XX XXX XXX").foregroundStyle(Theme.textTertiary))
                 .keyboardType(.numberPad)
                 .focused($numberFocused)
-                .font(.system(size: 18, weight: .medium).monospacedDigit())
+                .font(.system(size: 22, weight: .semibold).monospacedDigit())
                 .accessibilityLabel(method == .bank ? "Account number" : "Phone number")
-            Text("\(entry.number.count)/\(entry.maxLength)").font(.system(size: 13)).foregroundStyle(Theme.textTertiary)
+            Group {
+                if entry.number.isEmpty {
+                    PasteButton(payloadType: String.self) { strings in
+                        guard let text = strings.first else { return }
+                        Task { @MainActor in entry.number = String(text.filter(\.isNumber).prefix(entry.maxLength)) }
+                    }
+                    .labelStyle(.titleOnly)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .tint(Color.white.opacity(0.16))
+                    .transition(.opacity)
+                } else if entry.verified != nil {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 20))
+                        .foregroundStyle(Theme.confirmed)
+                        .transition(.scale(scale: 0.3).combined(with: .opacity))
+                } else if entry.isVerifying {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button { entry.number = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 18)).foregroundStyle(Theme.textTertiary)
+                    }
+                    .accessibilityLabel("Clear")
+                }
+            }
+            .frame(minWidth: 36, alignment: .trailing)
         }
         .padding(.horizontal, 16)
-        .frame(height: 56)
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(entry.verified == nil ? Color.white.opacity(0.14) : Theme.confirmed))
+        .frame(height: 62)
+        .fliqGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(fieldStroke(entry), lineWidth: 1.5)
+        )
+        .modifier(Shake(animatableData: CGFloat(shakes)))
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: numberFocused)
+        .animation(.spring(response: 0.35, dampingFraction: 0.7), value: entry.verified)
+        .animation(.easeOut(duration: 0.2), value: entry.isVerifying)
+        .animation(.easeOut(duration: 0.2), value: entry.number.isEmpty)
         .onChange(of: entry.number) {
-            entry.number = String(entry.number.filter(\.isNumber).prefix(entry.maxLength))
+            let clean = String(entry.number.filter(\.isNumber).prefix(entry.maxLength))
+            if clean != entry.number { entry.number = clean }
             if entry.checksOnLastDigit { numberFocused = false }
         }
-        .task(id: "\(entry.institution.code)-\(entry.number)") {
+        .onChange(of: entry.errorMessage) { _, message in
+            guard message != nil else { return }
+            withAnimation(.linear(duration: 0.4)) { shakes += 1 }
+        }
+        .sensoryFeedback(.error, trigger: shakes)
+        .sensoryFeedback(.success, trigger: entry.verified) { _, now in now != nil }
+        // The number is in: ask the likeliest banks at once, so the bank and the name just appear.
+        .task(id: entry.number) {
             guard entry.isComplete, entry.verified == nil else { return }
-            if !entry.checksOnLastDigit { try? await Task.sleep(for: .milliseconds(800)) }
-            guard !Task.isCancelled else { return }
-            await entry.verify()
+            if !entry.checksOnLastDigit { try? await Task.sleep(for: .milliseconds(700)) }
+            guard !Task.isCancelled, AccountGuess.isConfident(entry.number, country: country, method: method) else { return }
+            await entry.detect(among: Array(guesses(entry).prefix(AccountGuess.tries)))
         }
 
-        Group {
+        if entry.isComplete {
+            bankSection(entry)
+                .transition(.opacity.combined(with: .offset(y: -6)))
+        }
+
+        ZStack(alignment: .topLeading) {
             if let verified = entry.verified {
-                Label { Text(verified.accountName).fontWeight(.semibold) + Text("  ·  confirmed by \(verified.institution)").foregroundStyle(Theme.textTertiary) } icon: {
-                    Icon("checkmark.circle.fill", size: 18)
-                }
-                .foregroundStyle(Theme.confirmed)
+                recipientCard(verified, entry: entry)
+                    .transition(.asymmetric(
+                        insertion: .scale(scale: 0.92, anchor: .top).combined(with: .opacity).combined(with: .offset(y: -8)),
+                        removal: .opacity
+                    ))
             } else if entry.isVerifying {
-                HStack(spacing: 8) { ProgressView().controlSize(.mini); Text("Checking with \(entry.institution.name)") }
-                    .foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.mini)
+                    Text(checkingLine(entry))
+                }
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .transition(.opacity)
             } else if let message = entry.errorMessage {
-                Text(message).foregroundStyle(Theme.warning)
+                Text(message)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.warning)
+                    .transition(.opacity.combined(with: .offset(y: -4)))
+            } else if entry.isComplete, !entry.ruledOut.isEmpty {
+                Text("Not found at \(entry.ruledOut.map(\.name).sorted().joined(separator: ", ")). Pick the \(method == .bank ? "bank" : "network").")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .transition(.opacity)
             }
         }
-        .font(.system(size: 14))
-        .padding(.top, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.top, 12)
+        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: entry.verified)
+        .animation(.easeOut(duration: 0.2), value: entry.isVerifying)
+        .animation(.easeOut(duration: 0.2), value: entry.errorMessage)
 
         IconLabel("Check the details. A payout to the wrong account can't be pulled back.", icon: "exclamationmark.shield.fill")
-            .font(.system(size: 14))
-            .foregroundStyle(Theme.warning)
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 14))
-            .padding(.top, 22)
+            .font(.system(size: 13))
+            .foregroundStyle(Theme.textSecondary)
+            .padding(.top, 18)
+    }
+
+    /// The bank: found on its own, or a few likely ones to tap, as OPay shows them.
+    @ViewBuilder
+    private func bankSection(_ entry: AccountEntry) -> some View {
+        label(method == .bank ? "Bank" : "Network")
+        if entry.verified != nil {
+            HStack(spacing: 12) {
+                InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 30)
+                Text(entry.institution.name).font(.system(size: 17, weight: .medium))
+                Spacer()
+                Button("Change") { choosingProvider = true }
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x8FB4FF))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 58)
+            .fliqGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .transition(.opacity)
+        } else {
+            let shown = entry.isVerifying ? entry.asking : Array(guesses(entry).filter { !entry.ruledOut.contains($0) }.prefix(3))
+            FlowChips {
+                ForEach(shown, id: \.self) { bank in
+                    Button {
+                        entry.institution = bank
+                        Task { await entry.verify() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            InstitutionLogo(logoKey: bank.logoKey, name: bank.name, size: 22)
+                            Text(bank.name).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        }
+                        .padding(.leading, 6)
+                        .padding(.trailing, 14)
+                        .frame(height: 40)
+                        .fliqGlass(Capsule(), interactive: true)
+                        .opacity(entry.isVerifying ? 0.6 : 1)
+                    }
+                    .buttonStyle(.pressable(scale: 0.95))
+                    .disabled(entry.isVerifying)
+                    .accessibilityIdentifier("bank-\(bank.code)")
+                }
+                Button { choosingProvider = true } label: {
+                    HStack(spacing: 6) {
+                        Icon("magnifyingglass", size: 14)
+                        Text(method == .bank ? "Other bank" : "Other network").font(.system(size: 15, weight: .medium))
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 40)
+                    .fliqGlass(Capsule(), interactive: true)
+                }
+                .buttonStyle(.pressable(scale: 0.95))
+                .disabled(entry.isVerifying)
+            }
+            .foregroundStyle(Theme.textPrimary)
+            .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shown)
+        }
+    }
+
+    private func guesses(_ entry: AccountEntry) -> [Institution] {
+        AccountGuess.rank(entry.number, in: providers(entry), country: country, method: method)
+    }
+
+    private func checkingLine(_ entry: AccountEntry) -> String {
+        if entry.asking.count > 1 { return "Finding the \(method == .bank ? "bank" : "network")" }
+        return "Checking with \((entry.asking.first ?? entry.institution).name)"
+    }
+
+    /// Who the money goes to, as the bank names them: the moment the person knows it's right.
+    private func recipientCard(_ verified: VerifiedAccount, entry: AccountEntry) -> some View {
+        HStack(spacing: 14) {
+            ZStack(alignment: .bottomTrailing) {
+                Text(initials(verified.accountName))
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .frame(width: 48, height: 48)
+                    .background(Theme.confirmed.opacity(0.22), in: Circle())
+                InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 20)
+                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 2))
+                    .offset(x: 4, y: 4)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verified.accountName)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Text("\(verified.institution) · \(verified.number)")
+                    .font(.system(size: 13).monospacedDigit())
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 22))
+                .foregroundStyle(Theme.confirmed)
+                .symbolEffect(.bounce, value: verified)
+        }
+        .padding(14)
+        .fliqGlass(RoundedRectangle(cornerRadius: 20, style: .continuous), tint: Theme.confirmed.opacity(0.18))
+    }
+
+    private func fieldStroke(_ entry: AccountEntry) -> Color {
+        if entry.verified != nil { return Theme.confirmed.opacity(0.9) }
+        if entry.errorMessage != nil { return Theme.warning.opacity(0.8) }
+        return numberFocused ? Color.white.opacity(0.45) : Color.clear
+    }
+
+    private func initials(_ name: String) -> String {
+        name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
     }
 
     private func label(_ text: String) -> some View {
