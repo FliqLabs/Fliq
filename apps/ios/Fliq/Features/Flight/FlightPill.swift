@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The send on its way, at the top of Home where it can't be missed: a coin spinning between dollars and the other
+/// Money on its way, out or in, at the top of Home where it can't be missed: a coin spinning between dollars and the other
 /// money while it says Sending. When the money has really landed the coin turns to dust, a tick takes its place and it
 /// says Sent. It stays until it has been seen.
 struct FlightPill: View {
@@ -26,7 +26,7 @@ struct FlightPill: View {
 
     var body: some View {
         button
-            .sensoryFeedback(trigger: flight.outcome) { _, now in Self.feedback(now) }
+            .sensoryFeedback(trigger: ticked) { _, now in now ? Self.feedback(flight.outcome) : nil }
             .task(id: flight.outcome) { await settle() }
             .task(id: Moment(outcome: flight.outcome, seen: scenePhase == .active)) { await leave() }
     }
@@ -82,11 +82,12 @@ struct FlightPill: View {
     }
 
     private var title: String {
-        switch flight.outcome {
-        case .moving: hidesAmount ? "Sending" : "Sending \(trip.amount)"
-        case .sent: hidesAmount ? "Sent" : "Sent \(trip.amount)"
+        let verb = trip.isIncoming ? ("Receiving", "Received") : ("Sending", "Sent")
+        return switch flight.outcome {
+        case .moving: hidesAmount ? verb.0 : "\(verb.0) \(trip.amount)"
+        case .sent: hidesAmount ? verb.1 : "\(verb.1) \(trip.amount)"
         case .returned: "Sent back to you"
-        case .failed: "Didn't go through"
+        case .failed: trip.isIncoming ? "Didn't arrive" : "Didn't go through"
         }
     }
 

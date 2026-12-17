@@ -113,6 +113,7 @@ final class PayFlow {
         unit = .dollars
         amountText = Self.text(amount)
         errorMessage = nil
+        isMax = false
     }
 
     var overBalanceWithFeesMessage: String? {
@@ -126,12 +127,30 @@ final class PayFlow {
 
     /// Fills in the most that will actually go through, in dollars: the vault less every fee the API will take, so
     /// Confirm never meets a refusal. The balance less two cents shows at once and is corrected when the quote answers.
+    ///
+    /// The dollar wallet has no such figure to ask for before there is an order, and the vault's own answer there is $0.
+    /// So it keeps back a little more than the partner takes, and the amount stays as filled.
     func useMax() async {
+        if dollar != nil {
+            fill(mostFromWallet(keepingCents: 3, orPerMille: 5))
+            isMax = true
+            return
+        }
         let first = TokenAmount(baseUnits: max(0, available.baseUnits / Self.cent - Self.maxReserveCents) * Self.cent)
         fill(first)
         guard first > .zero, let quote = try? await api.quote(QuoteRequest(token: .usdc, currency: currency, amount: first)),
               let most = mostSendable(by: quote), amountText == Self.text(first) else { return }
         fill(min(most, first))
+    }
+
+    /// The amount came from Max, so it can be brought down if the partner's fee turns out higher. Typing ends it.
+    private var isMax = false
+
+    /// The partner took $0.024 on $6.50 (17 Dec 2026).
+    private func mostFromWallet(keepingCents cents: Int64, orPerMille share: Int64) -> TokenAmount {
+        let whole = available.baseUnits / Self.cent
+        let kept = max(cents, (whole * share + 999) / 1_000)
+        return TokenAmount(baseUnits: max(0, whole - kept) * Self.cent)
     }
 
     private static func text(_ amount: TokenAmount) -> String {
@@ -177,6 +196,7 @@ final class PayFlow {
     func enterAmount(_ typed: String) -> String {
         amountText = AmountTyping.clean(typed, previous: amountText)
         errorMessage = nil
+        isMax = false
         return amountText
     }
 
@@ -311,7 +331,16 @@ final class PayFlow {
         defer { isQuoting = false }
         do {
             let recipientId = try await serverId(for: verified)
-            let draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            var amount = amount
+            let draft: DollarSendDraft
+            do {
+                draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            } catch where isMax && Self.isShort(error) {
+                amount = mostFromWallet(keepingCents: 25, orPerMille: 20)
+                guard amount > .zero else { throw error }
+                fill(amount)
+                draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            }
             dollarDraft = draft
             quote = Self.quote(from: draft, amount: amount, currency: currency)
             quoteExpiresAt = .now.addingTimeInterval(TimeInterval(Self.draftLifetime))
@@ -325,6 +354,15 @@ final class PayFlow {
             errorMessage = "No quote right now. Try again in a moment."
         }
         return false
+    }
+
+    /// The balance doesn't cover the amount and its fee.
+    private static func isShort(_ error: any Error) -> Bool {
+        switch error {
+        case APIError.server(_, let detail): detail.code == "insufficient_balance"
+        case APIError.refused(let refusal): refusal.error.code == "insufficient_balance"
+        default: false
+        }
     }
 
     /// The dollar wallet pays saved accounts by their server id, so a new account is saved there first.

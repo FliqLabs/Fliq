@@ -22,6 +22,7 @@ final class MoveOldBalanceModel {
         guard stage == .ready, let dollarAPI = environment.dollarAPI else { return }
         stage = .moving
         problem = nil
+        environment.flight.expectOwnMoney()
         do {
             let address = try await dollarAPI.wallet().address
             let flow = flow ?? WithdrawFlow(

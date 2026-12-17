@@ -38,6 +38,9 @@ struct ActivityLine: Identifiable {
     var txHash: String?
     /// The bank's NIP session ID for a cash-out, when this phone has it.
     var bankReference: String?
+    /// Money coming to the person, and how many dollars of it, for the pill at the top of Home.
+    var isIncoming = false
+    var usd: TokenAmount?
 
     var isAgent: Bool { if case .agent = badge { true } else { false } }
 }
@@ -104,6 +107,8 @@ extension ActivityLine {
         statusColor = status.1
         payoutId = item.kind == .payout ? item.refId : nil
         txHash = item.txHash
+        isIncoming = item.kind == .deposit || item.kind == .transferIn
+        usd = item.usd.flatMap(TokenAmount.init(decimalString:))
 
         switch item.kind {
         case .deposit:

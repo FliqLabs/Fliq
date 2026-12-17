@@ -14,6 +14,7 @@ enum HomeSheet: Identifiable {
 
 struct RootView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.scenePhase) private var scenePhase
     @State private var flow: PayFlow?
     @State private var personFlow: PersonPayFlow?
     @State private var withdrawFlow: WithdrawFlow?
@@ -103,6 +104,15 @@ struct RootView: View {
         .onChange(of: environment.flight.isAccepted) { _, accepted in
             if accepted { showsRecipients = false }
         }
+        // On Home the pill says it; anywhere else this does.
+        .onChange(of: environment.flight.arrival) { _, arrival in
+            if let arrival, tab != .home || !router.path.isEmpty { environment.announceArrival(arrival.amount) }
+        }
+        .task(id: scenePhase) { if scenePhase == .active { await environment.watchBalance() } }
+        // Money taken out of Earn is the person's own.
+        .onChange(of: tab) { old, new in
+            if old == .earn || new == .earn { environment.flight.expectOwnMoney() }
+        }
         .onChange(of: environment.flight.outcome) { _, outcome in
             guard outcome != .moving else { return }
             Task {
@@ -151,6 +161,7 @@ struct RootView: View {
                 api: earnAPI, dollar: dollarAPI, transfers: transfers,
                 overview: environment.earn, spendable: environment.vault.balance
             ), onAddMoney: { open(.add) }) {
+                environment.flight.expectOwnMoney()
                 Task {
                     await environment.refreshVault()
                     await environment.refreshActivity()
@@ -187,6 +198,7 @@ struct RootView: View {
     private func content(of sheet: HomeSheet) -> some View {
         if sheet == .dollarWallet, let dollarAPI = environment.dollarAPI {
             DollarReceiveView(model: DollarReceiveModel(api: dollarAPI, deposits: environment.deposits), name: environment.profile.name)
+                .task { environment.watchForArrival() }
         } else if sheet == .qr {
             ReceiveTokensView(
                 model: ReceiveTokensModel(flow: makeReceive()),
@@ -426,8 +438,8 @@ struct RootView: View {
         case .wallet(let sent):
             walletSend = sent
             environment.router.push(.walletSend)
-        // Home shows a line from Activity itself.
-        case .line: break
+        // Home shows a line from Activity itself, and dollars with no line have nothing more to show.
+        case .line, .balance: break
         }
         if outcome != .moving { environment.flight.dismiss() }
     }

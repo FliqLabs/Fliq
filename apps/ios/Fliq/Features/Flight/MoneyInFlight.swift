@@ -2,9 +2,9 @@ import Foundation
 import Observation
 import UIKit
 
-/// Money the person just sent, from the moment Face ID passes until it lands: the coins crossing over, then the pill at
+/// Money on the move. What the person just sent, from the moment Face ID passes until it lands: the coins crossing over, then the pill at
 /// the top of Home that says Sending and, once it's really there, Sent. It lives above every screen, so leaving one
-/// never stops it.
+/// never stops it. Money coming in has the same pill: Receiving, then Received once the balance has gone up by it.
 @MainActor
 @Observable
 final class MoneyInFlight {
@@ -22,6 +22,9 @@ final class MoneyInFlight {
         case wallet(WalletSendModel)
         /// Read from Activity: sent before the app was last opened.
         case line(ActivityLine)
+        /// Dollars that reached the balance with nothing in Activity to explain them, such as USDC sent straight to the
+        /// wallet's Solana address.
+        case balance
     }
 
     struct Trip {
@@ -37,7 +40,8 @@ final class MoneyInFlight {
         let place: Place?
         let source: Source
         /// "₦68,816", as the pill says it.
-        let amount: String
+        var amount: String
+        var isIncoming = false
     }
 
     enum Outcome: Equatable { case moving, sent, returned, failed }
@@ -67,6 +71,15 @@ final class MoneyInFlight {
     /// Sends whose end was already shown. A history read a moment too early must not bring them back as Sending.
     @ObservationIgnored private var finished: Set<String> = []
 
+    /// Money that just arrived, for the banner on screens other than Home.
+    struct Arrival: Equatable {
+        let id: UUID
+        let amount: TokenAmount
+    }
+
+    private(set) var arrival: Arrival?
+    @ObservationIgnored private var ledger = ArrivalLedger()
+
     /// Nothing under the animation should ever be seen changing, so Home is put in place only once it is covered.
     static let coversAfter: TimeInterval = 0.4
     /// How long Home gets to settle before it shows through.
@@ -85,6 +98,7 @@ final class MoneyInFlight {
     /// Face ID passed. Nothing has moved yet, so nothing here says it has.
     func begin(_ trip: Trip, animated: Bool = !UIAccessibility.isReduceMotionEnabled) {
         guard self.trip?.id != trip.id else { return }
+        ledger.expectOwnMoney()
         self.trip = trip
         outcome = .moving
         isAccepted = false
@@ -186,6 +200,8 @@ final class MoneyInFlight {
     func forget() {
         clear()
         finished = []
+        arrival = nil
+        ledger = ArrivalLedger()
     }
 
     /// The outcome stays as it was, so the pill doesn't flash back to Sending as it leaves.
@@ -205,7 +221,7 @@ final class MoneyInFlight {
         case .bank(let flow): flow.payout?.payoutId
         case .wallet(let model): model.sendId
         case .line(let line): Self.key(line)
-        case nil: nil
+        case .balance, nil: nil
         }
     }
 
@@ -220,6 +236,7 @@ final class MoneyInFlight {
     func sync(_ lines: [ActivityLine], now: Date = .now) {
         if let trip {
             guard case .line = trip.source, let line = lines.first(where: shows) else { return }
+            if trip.isIncoming { return land(trip, line, now: now) }
             let ended: Outcome? = switch line.outcome {
             case .moving: nil
             case .done: .sent
@@ -232,9 +249,103 @@ final class MoneyInFlight {
         guard let line = lines.first(where: {
             $0.outcome == .moving && ["Cash out", "Sent"].contains($0.category)
                 && now.timeIntervalSince($0.date) < Self.adoptsWithin && !finished.contains(Self.key($0))
-        }) else { return }
+        }) else { return receive(lines, now: now) }
         trip = Trip(line)
         outcome = .moving
+        isAccepted = true
+        spinsFrom = now
+        stage = .home
+    }
+
+    // MARK: Money coming in
+
+    /// Something is listed as received and the balance hasn't shown it yet, so it is worth checking often.
+    var isExpecting: Bool { trip?.isIncoming == true && outcome == .moving || ledger.isWaiting }
+
+    /// True once the pill has told this line's story, so it isn't shown as on its way again by a late history.
+    func hasEnded(_ line: ActivityLine) -> Bool { finished.contains(Self.key(line)) }
+
+    /// A balance the server just gave. Says whether it went up.
+    @discardableResult
+    func read(balance: TokenAmount, now: Date = .now) -> Bool { ledger.read(balance.baseUnits, now: now) }
+
+    /// The balance is about to be read from somewhere else, so the next one is not a rise or a fall.
+    func startBalanceOver() { ledger.startOver() }
+
+    /// The person is moving their own money, such as out of Earn. A rise soon after is theirs, not money received.
+    func expectOwnMoney() { ledger.expectOwnMoney() }
+
+    /// What Activity already listed as finished is old news: only what finishes after this is announced.
+    func remember(_ lines: [ActivityLine]) { ledger.start(with: lines.filter { $0.outcome != .moving }.map(Self.key)) }
+
+    private func receive(_ lines: [ActivityLine], now: Date) {
+        guard ledger.hasStarted else { return }
+        // A refund is the person's own money coming back, and the send already says so.
+        let refunds = lines.filter { !$0.isIncoming && $0.outcome == .refunded }.map(Self.key)
+        ledger.absorb(refunds, now: now)
+        let coming = lines.filter {
+            $0.isIncoming && now.timeIntervalSince($0.date) < Self.adoptsWithin && !finished.contains(Self.key($0))
+        }
+        if let line = coming.first(where: { $0.outcome == .moving }) {
+            let trip = MoneyInFlight.Trip(line)
+            show(trip, .moving, now: now)
+            return land(trip, line, now: now)
+        }
+        for line in coming where line.outcome == .done && ledger.isNews(Self.key(line)) {
+            guard ledger.take(line.usd?.baseUnits ?? 0, for: Self.key(line), now: now) else { continue }
+            let trip = MoneyInFlight.Trip(line)
+            finished.insert(Self.key(line))
+            show(trip, .sent, now: now)
+            arrival = line.usd.map { Arrival(id: trip.id, amount: $0) }
+            return
+        }
+    }
+
+    /// Received is said only when the balance has gone up by the money, never on the list's word alone.
+    private func land(_ trip: Trip, _ line: ActivityLine, now: Date) {
+        let key = Self.key(line)
+        guard outcome == .moving, !finished.contains(key) else { return }
+        let expected = line.usd?.baseUnits ?? 0
+        switch line.outcome {
+        case .moving:
+            guard let landed = ledger.takeEarly(expected, for: key) else { return }
+            received(trip, TokenAmount(baseUnits: landed), key)
+        case .done:
+            if ledger.take(expected, for: key, now: now) {
+                received(trip, TokenAmount(baseUnits: expected), key)
+            } else if !ledger.isNews(key) {
+                // The balance never showed a rise of its own. Recent has the money; the pill doesn't guess.
+                dismiss()
+            }
+        case .refunded, .refused, .failed:
+            Task { await finish(trip.id, .failed) }
+        }
+    }
+
+    private func received(_ trip: Trip, _ amount: TokenAmount, _ key: String) {
+        finished.insert(key)
+        self.trip?.amount = "$" + Money.dollars(amount)
+        Task {
+            await finish(trip.id, .sent)
+            if self.trip?.id == trip.id { arrival = Arrival(id: trip.id, amount: amount) }
+        }
+    }
+
+    /// Dollars that came with no row of their own. Called once the history and a second balance agree.
+    func receiveUnlisted(_ lines: [ActivityLine], now: Date = .now) {
+        guard trip == nil, !lines.contains(where: { $0.outcome == .moving }), let units = ledger.takeUnlisted(now: now) else { return }
+        let amount = TokenAmount(baseUnits: units)
+        let trip = Trip(
+            to: "", dollars: 0, arriving: 0, symbol: "$", decimals: 2, coin: .cash("$"), place: nil, source: .balance,
+            amount: "$" + Money.dollars(amount), isIncoming: true
+        )
+        show(trip, .sent, now: now)
+        arrival = Arrival(id: trip.id, amount: amount)
+    }
+
+    private func show(_ trip: Trip, _ outcome: Outcome, now: Date) {
+        self.trip = trip
+        self.outcome = outcome
         isAccepted = true
         spinsFrom = now
         stage = .home
@@ -273,11 +384,20 @@ extension MoneyInFlight.Trip {
     }
 
     init(_ line: ActivityLine) {
+        if line.isIncoming, let usd = line.usd {
+            let fromBank = if case .nigerianBank = line.badge { true } else { false }
+            self.init(
+                to: line.title, dollars: 0, arriving: 0, symbol: "$", decimals: 2, coin: .cash(fromBank ? "₦" : "$"), place: nil,
+                source: .line(line), amount: "$" + Money.dollars(usd), isIncoming: true
+            )
+            return
+        }
         let amount = line.amount.trimmingCharacters(in: CharacterSet(charactersIn: "+-"))
         let symbol = String(amount.prefix { !$0.isNumber })
         self.init(
             to: line.title, dollars: 0, arriving: 0, symbol: symbol, decimals: 0,
-            coin: symbol.isEmpty || symbol == "$" ? .cash("$") : .cash(symbol), place: nil, source: .line(line), amount: amount
+            coin: symbol.isEmpty || symbol == "$" ? .cash("$") : .cash(symbol), place: nil, source: .line(line), amount: amount,
+            isIncoming: line.isIncoming
         )
     }
 

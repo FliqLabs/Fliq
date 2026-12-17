@@ -53,6 +53,10 @@ struct HTTPDollarAPI: DollarAPI {
         return try await client.send("POST", "sends/dollars", body: Draft(to: to, usd: usd.decimalString))
     }
 
+    func renewSend(id: String) async throws -> DollarSendRenewal {
+        try await client.send("POST", "sends/\(id)/renew")
+    }
+
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {
         try await client.send("POST", "sends/\(id)/approve", body: Approve(stamp: stamp))
     }
@@ -180,6 +184,10 @@ actor FixtureDollarAPI: DollarAPI {
             receive: receive, cashOutId: cashOutId,
             approval: DollarApproval(body: "{}", rpId: "fliq.cash", credentialIds: [])
         )
+    }
+
+    func renewSend(id: String) async throws -> DollarSendRenewal {
+        DollarSendRenewal(sendId: id, approval: DollarApproval(body: "{}", rpId: "fliq.cash", credentialIds: []))
     }
 
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {

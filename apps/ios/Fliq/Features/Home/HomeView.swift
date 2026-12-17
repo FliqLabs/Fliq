@@ -47,7 +47,7 @@ struct HomeView: View {
                             lines: Array(finished), isEmpty: activity?.hasLoaded ?? true, isStarting: lines.contains { $0.outcome == .moving } || pilled != nil,
                             onSeeAll: onSeeAll
                         ) { selected = $0 }
-                        ForEach(lines.filter { $0.outcome == .moving && !environment.flight.shows($0) }.prefix(2)) { line in
+                        ForEach(lines.filter { $0.outcome == .moving && !environment.flight.shows($0) && !environment.flight.hasEnded($0) }.prefix(2)) { line in
                             HomeInProgressCard(line: line) { selected = $0 }
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -67,14 +67,15 @@ struct HomeView: View {
         }
         .background(Theme.ground.ignoresSafeArea())
         .overlay(alignment: .top) { flightPill }
-        .onChange(of: activity?.rows, initial: true) { environment.flight.sync(activity?.lines ?? []) }
+        .onChange(of: activity?.rows, initial: true) { environment.syncFlight() }
+        .onChange(of: activity?.hasLoaded) { environment.syncFlight() }
         .onChange(of: environment.flight.trip == nil) { _, free in
-            if free { environment.flight.sync(activity?.lines ?? []) }
+            if free { environment.syncFlight() }
         }
         .task { await model.load() }
         // While something is on its way, Home checks every few seconds, so the card turns into a Recent row when it lands.
-        .task(id: isMoving) {
-            while isMoving, !Task.isCancelled {
+        .task(id: isMoving || environment.flight.isExpecting) {
+            while isMoving || environment.flight.isExpecting, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 await onRefresh()
             }
@@ -118,7 +119,7 @@ struct HomeView: View {
         .padding(.top, 16)
     }
 
-    /// Money on its way out sits where the name is, and stays there while Home scrolls.
+    /// Money on its way, out or in, sits where the name is, and stays there while Home scrolls.
     private var flightPill: some View {
         ZStack {
             if environment.flight.isOnHome, let trip = environment.flight.trip {
