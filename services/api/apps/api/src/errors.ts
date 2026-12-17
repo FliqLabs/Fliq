@@ -21,6 +21,7 @@ export type ErrorCode =
   | "idempotency_mismatch"
   | "rate_limited"
   | "chain_unavailable"
+  | "send_expired"
   | "agent_limit"
   | "paused"
   | "payment_required"

@@ -24,6 +24,7 @@ import { DEFAULT_ROUTING_CONFIG, NO_SIGNALS } from "../packages/domain/routing.j
 import type { OrderStatus, ProviderAdapter } from "../packages/providers/types.js";
 import {
   usdcAccountOf,
+  SolanaError,
   TurnkeyError,
   type StampedRequest,
   type Wallet,
@@ -143,6 +144,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   let feePayer: string | null = null;
   let openFails = false;
   let relayFails = false;
+  let tooOld = false;
+  let renewals = 0;
   let txStatus = "PENDING";
   // Off by default so the older tests keep the sponsored path; the fee-payer tests switch it on.
   let paysFees = false;
@@ -181,9 +184,15 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       signature: txStatus === "INCLUDED" ? "sig-1" : null,
       error: null,
     }),
+    renew: async () => ({
+      unsignedTransaction: `bb${++renewals}`,
+      recentBlockhash: "2".repeat(32),
+      lastValidBlockHeight: 900n,
+    }),
     paysFees: () => paysFees,
     sendCoSigned: async (_wallet, stamped, unsigned) => {
       if (relayFails) throw new TurnkeyError("policy denied", 403);
+      if (tooOld) throw new SolanaError("Blockhash not found", "expired");
       coSigned.push({ stamped, unsigned });
       return `cosig-${coSigned.length}`;
     },
@@ -719,6 +728,42 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     } finally {
       paysFees = false;
       landed = "pending";
+    }
+  });
+
+  it("renews a send that waited too long, changing only the request to stamp", async () => {
+    const user = await holder("renew", 50n);
+    const other = await holder("renewto", 0n);
+    const stranger = await holder("renewno", 0n);
+    paysFees = true;
+    try {
+      const draft = (
+        await call(user.access, "POST", "/sends/dollars", { to: { person: other.name }, usd: "7" })
+      ).json();
+      tooOld = true;
+      const late = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "pk" });
+      expect(late.statusCode).toBe(410);
+      expect(late.json().error.code).toBe("send_expired");
+      tooOld = false;
+      const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
+      expect(hold?.released, "Nothing moved, so nothing counts against the limit").toBe(true);
+
+      expect((await call(stranger.access, "POST", `/sends/${draft.send_id}/renew`)).statusCode).toBe(404);
+      const renewed = await call(user.access, "POST", `/sends/${draft.send_id}/renew`);
+      expect(renewed.statusCode).toBe(200);
+      const before = JSON.parse(draft.approval.body);
+      const after = JSON.parse(renewed.json().approval.body);
+      expect(after.parameters).toEqual({ ...before.parameters, unsignedTransaction: `bb${renewals}` });
+
+      const sent = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "pk" });
+      expect(sent.json()).toEqual({ send_id: draft.send_id, state: "sending" });
+      expect(coSigned.at(-1)?.unsigned).toBe(`bb${renewals}`);
+      const held = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
+      expect(held?.released, "The second try counts against the limit").toBe(false);
+      expect((await call(user.access, "POST", `/sends/${draft.send_id}/renew`)).statusCode).toBe(409);
+    } finally {
+      paysFees = false;
+      tooOld = false;
     }
   });
 

@@ -74,7 +74,12 @@ export async function prepareEarnMove(
   const instructions: Instruction[] = [computeUnitLimit(COMPUTE_UNITS)];
   if (input.direction === "in" && !(await accountExists(rpc, receipt)))
     instructions.push(
-      getCreateAssociatedTokenIdempotentInstruction({ payer: createNoopSigner(feePayer), ata: receipt, owner, mint }),
+      getCreateAssociatedTokenIdempotentInstruction({
+        payer: createNoopSigner(feePayer),
+        ata: receipt,
+        owner,
+        mint,
+      }),
     );
   if (input.direction === "out" && !(await accountExists(rpc, await usdcAccountOf(owner))))
     instructions.push(
@@ -127,7 +132,8 @@ async function tokenBalance(rpc: SolanaRpc, owner: Address, mint: Address): Prom
     return BigInt(result.value?.amount ?? "0");
   } catch (error) {
     // An account that does not exist yet holds nothing.
-    if (error instanceof SolanaError && /could not find account|invalid param/i.test(error.message)) return 0n;
+    if (error instanceof SolanaError && /could not find account|invalid param/i.test(error.message))
+      return 0n;
     throw error;
   }
 }
@@ -175,7 +181,8 @@ export type KaminoReserve = {
 };
 
 export function decodeKaminoReserve(data: Uint8Array): KaminoReserve {
-  if (data.length < RESERVE_MIN_BYTES) throw new SolanaError("Kamino's reserve is not the expected size", "rpc");
+  if (data.length < RESERVE_MIN_BYTES)
+    throw new SolanaError("Kamino's reserve is not the expected size", "rpc");
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const key = (at: number) => addressAt(data, at);
   const u64 = (at: number) => view.getBigUint64(at, true);
@@ -421,7 +428,11 @@ export function createJupiterVenue(deps: EarnDeps): EarnVenue {
       const token = await usdcToken();
       if (direction === "in") {
         if (units === "all") throw new SolanaError("Say how much to put in", "invalid_amount");
-        const raw = await post("deposit-instructions", { asset: USDC_MINT, signer: owner, amount: units.toString() });
+        const raw = await post("deposit-instructions", {
+          asset: USDC_MINT,
+          signer: owner,
+          amount: units.toString(),
+        });
         return raw.map((item) => fromJupiterInstruction(item, owner));
       }
       // Everything out redeems every share, so no dust is left behind.
@@ -432,7 +443,11 @@ export function createJupiterVenue(deps: EarnDeps): EarnVenue {
               signer: owner,
               shares: (await tokenBalance(rpc, owner, address(token.address))).toString(),
             })
-          : await post("withdraw-instructions", { asset: USDC_MINT, signer: owner, amount: units.toString() });
+          : await post("withdraw-instructions", {
+              asset: USDC_MINT,
+              signer: owner,
+              amount: units.toString(),
+            });
       return raw.map((item) => fromJupiterInstruction(item, owner));
     },
   };
