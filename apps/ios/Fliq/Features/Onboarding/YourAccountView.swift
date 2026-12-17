@@ -22,19 +22,14 @@ struct YourAccountView: View {
                 }
                 .padding(.top, 40)
 
-                VStack(spacing: 10) {
-                    HStack {
-                        Text("Nigeria").font(.system(size: 16))
-                        Spacer()
-                        Text("Kenya soon")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.textTertiary)
+                VStack(alignment: .leading, spacing: 0) {
+                    CountryChips(selected: entry.country) { country in
+                        Task { await entry.choose(country) }
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: 54)
-                    .background(Theme.field, in: RoundedRectangle(cornerRadius: 12))
-
-                    BankAccountFields(entry: entry)
+                    FindAccountFields(
+                        entry: entry, country: entry.country, method: SendMethodView.methods(for: entry.country)[0], autoFocus: false
+                    )
+                    .id(entry.country)
                 }
                 .padding(.top, 32)
             }

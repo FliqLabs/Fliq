@@ -5,6 +5,8 @@ struct NairaTopUpView: View {
     let onDone: () -> Void
     @Environment(AppEnvironment.self) private var environment
     @State private var verifying = false
+    /// Refunds go back to a bank in your own name, so the first top-up asks for it right here.
+    @State private var addingBank = false
 
     private var dollarAPI: any DollarAPI { environment.dollarAPI ?? FixtureDollarAPI() }
 
@@ -60,7 +62,11 @@ struct NairaTopUpView: View {
                     if let own = environment.accounts.own {
                         Text("\(own.institution) •••\(own.number.suffix(4))")
                     } else {
-                        Text("Mark your own bank first").foregroundStyle(Theme.warning)
+                        Button { addingBank = true } label: {
+                            Label("Add your bank", systemImage: "plus.circle.fill")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Color(hex: 0x8FB4FF))
+                        }
                     }
                 }
             }
@@ -84,9 +90,21 @@ struct NairaTopUpView: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(model.naira == nil || environment.accounts.own == nil)
+            .disabled(model.naira == nil)
             .allowsHitTesting(!model.isWorking)
             .sensoryFeedback(.impact(weight: .light), trigger: model.isWorking) { _, working in working }
+        }
+        .sheet(isPresented: $addingBank) {
+            NavigationStack {
+                AddAccountView(api: environment.api, nigeriaOnly: true, title: "Your bank") { account in
+                    if environment.accounts.own == nil { environment.accounts.setOwn(account) } else { environment.accounts.makeOwn(account) }
+                    addingBank = false
+                }
+                .sheetToolbar { addingBank = false }
+            }
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(32)
+            .presentationBackground(Color(hex: 0x161616))
         }
         .sheet(isPresented: $verifying) {
             VerifyIdentitySheet(api: dollarAPI) { name in
@@ -110,11 +128,12 @@ struct NairaTopUpView: View {
         if model.isWorking { return "Getting bank details" }
         if model.isOverLimit { return "₦5,000,000 at most per top-up" }
         guard let naira = model.naira else { return "Enter an amount" }
-        if environment.accounts.own == nil { return "Mark one of your banks as yours" }
+        if environment.accounts.own == nil { return "Add your bank to continue" }
         return model.needsIdentity ? "Verify, then add \(Money.local(naira, .ngn))" : "Get bank details"
     }
 
     private func next() {
+        if environment.accounts.own == nil { return addingBank = true }
         if model.needsIdentity { verifying = true } else { Task { await model.start() } }
     }
 
