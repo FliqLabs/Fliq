@@ -65,7 +65,7 @@ struct NotificationsView: View {
                 Text("Alert me above")
                 Spacer()
                 Menu {
-                    ForEach(Currency.allCases, id: \.self) { currency in
+                    ForEach(Currency.alertable, id: \.self) { currency in
                         Button(currency.symbol) {
                             // ₦1,460 means nothing in shillings, so a new currency starts from its own rate.
                             if currency != preferences.rateCurrency { Task { await suggestRate(in: currency) } }
@@ -130,6 +130,11 @@ enum RateSuggestion {
         switch currency {
         case .ngn: 1_500
         case .kes: 135
+        case .ghs: 12
+        case .ugx: 4_300
+        case .tzs: 2_800
+        case .rwf: 1_480
+        case .zmw: 22
         }
     }
 }

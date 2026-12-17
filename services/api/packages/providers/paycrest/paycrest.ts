@@ -20,7 +20,17 @@ export const PAYCREST_SIGNATURE_HEADER = "x-paycrest-signature";
 
 // USDC and USDT are 6 decimals on these networks; BNB Smart Chain (18 decimals) is deliberately absent.
 const NETWORKS: Partial<Record<Chain, string>> = { base: "base", polygon: "polygon", solana: "solana" };
-const CURRENCY_BY_COUNTRY: Partial<Record<Country, FiatCurrency>> = { NG: "NGN", KE: "KES" };
+// Every currency Paycrest v2 lists (GET /v2/currencies, 17 Dec 2026). Whether a provider takes an amount right now
+// is the rate call's answer, not this table's.
+const CURRENCY_BY_COUNTRY: Partial<Record<Country, FiatCurrency>> = {
+  NG: "NGN",
+  KE: "KES",
+  GH: "GHS",
+  UG: "UGX",
+  TZ: "TZS",
+  RW: "RWF",
+  ZM: "ZMW",
+};
 
 // payment_order.compliance_hold is on-ramp only, so it is left out and alerts if it ever arrives.
 const WEBHOOK_EVENTS: ReadonlySet<string> = new Set(
@@ -60,6 +70,13 @@ export function createPaycrestAdapter(options: PaycrestOptions): ProviderAdapter
       { country: "NG", currency: "NGN", payoutType: "bank" },
       { country: "KE", currency: "KES", payoutType: "bank" },
       { country: "KE", currency: "KES", payoutType: "mobile_money" },
+      { country: "GH", currency: "GHS", payoutType: "bank" },
+      { country: "GH", currency: "GHS", payoutType: "mobile_money" },
+      { country: "UG", currency: "UGX", payoutType: "mobile_money" },
+      { country: "TZ", currency: "TZS", payoutType: "bank" },
+      { country: "TZ", currency: "TZS", payoutType: "mobile_money" },
+      { country: "RW", currency: "RWF", payoutType: "mobile_money" },
+      { country: "ZM", currency: "ZMW", payoutType: "mobile_money" },
     ],
     sources: Object.keys(NETWORKS).flatMap((chain) => [
       { asset: "USDC" as const, chain: chain as Chain },

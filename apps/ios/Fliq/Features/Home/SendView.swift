@@ -67,7 +67,7 @@ struct SendView: View {
         } detail: {
             HStack(spacing: 8) {
                 LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"], size: 16)
-                Text("Nigeria, or Kenya bank and M-Pesa")
+                Text("Nigeria, Kenya, Uganda, Tanzania, Rwanda")
             }
         }
 

@@ -277,7 +277,7 @@ describe("paycrest adapter", () => {
       { code: "AIRTKEPC", name: "AIRTEL", type: "mobile_money" },
       { code: "SAFAKEPC", name: "M-PESA", type: "mobile_money" },
     ]);
-    expect(await adapter.institutions("GH")).toEqual([]);
+    expect(await adapter.institutions("ID")).toEqual([]);
   });
 
   it("reports health from the public health endpoint", async () => {

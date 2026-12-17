@@ -3,7 +3,7 @@ import type { Asset, FiatCurrency } from "./types";
 export const ASSET_DECIMALS: Record<Asset, number> = { USDC: 6, USDT: 6 };
 
 // ISO 4217 minor units. IDR is 2 in ISO 4217 even though rupiah is usually quoted whole.
-export const FIAT_DECIMALS: Record<FiatCurrency, number> = { NGN: 2, KES: 2, GHS: 2, IDR: 2, PHP: 2 };
+export const FIAT_DECIMALS: Record<FiatCurrency, number> = { NGN: 2, KES: 2, GHS: 2, UGX: 2, TZS: 2, RWF: 2, ZMW: 2, IDR: 2, PHP: 2 };
 
 const DECIMAL = /^(\d+)(?:\.(\d+))?$/;
 

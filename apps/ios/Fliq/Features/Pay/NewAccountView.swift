@@ -39,7 +39,7 @@ struct CountryChips: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            ForEach(Country.allCases, id: \.self) { country in
+            ForEach(Country.payable, id: \.self) { country in
                 Button { onSelect(country) } label: {
                     HStack(spacing: 8) {
                         CountryFlag(country: country)
