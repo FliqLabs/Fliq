@@ -141,7 +141,7 @@ struct RootView: View {
     @ViewBuilder
     private func content(of sheet: HomeSheet) -> some View {
         if sheet == .dollarWallet, let dollarAPI = environment.dollarAPI {
-            DollarReceiveView(api: dollarAPI)
+            DollarReceiveView(model: DollarReceiveModel(api: dollarAPI, deposits: environment.deposits), name: environment.profile.name)
         } else if sheet == .qr {
             ReceiveTokensView(
                 model: ReceiveTokensModel(flow: makeReceive()),

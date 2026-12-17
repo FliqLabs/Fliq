@@ -28,6 +28,8 @@ struct DepositSource: Hashable, Sendable, Identifiable {
     var address: String?
     /// Paid in from the user's bank through the on-ramp partner, so fliq names their bank and never the chain.
     var fromBank = false
+    /// Lands as USDC in the Solana dollar wallet instead of the NEAR vault.
+    var toWallet = false
 
     var id: String { "\(tokenId)-\(chainId)" }
     var token: String { tokenId.uppercased() }
