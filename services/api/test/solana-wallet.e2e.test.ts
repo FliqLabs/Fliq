@@ -1165,6 +1165,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(noRefund.json().error.code).toBe("refund_account_required");
 
     await savedBank(user.userId);
+    const under = await call(user.access, "POST", "/topups/bank", { naira: "1999.99" });
+    expect(under.statusCode, "under the ₦2,000 floor").toBe(400);
     const over = await call(user.access, "POST", "/topups/bank", { naira: "5000000.01" });
     expect(over.statusCode).toBe(400);
     expect(over.json().error.message).toBe("The most you can add at once is ₦5,000,000.");
@@ -1221,7 +1223,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
 
     onrampRefuses = true;
     try {
-      const refused = await call(user.access, "POST", "/topups/bank", { naira: "1000" });
+      const refused = await call(user.access, "POST", "/topups/bank", { naira: "2000" });
       expect(refused.statusCode).toBe(422);
       expect(refused.json().error).toEqual({
         code: "provider_rejected",
@@ -1239,7 +1241,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       tx.solanaWallet.update({ where: { userId: user.userId }, data: { usdcAccountReady: false } }),
     );
     const reply = await call(user.access, "POST", "/topups/bank", {
-      naira: "1000",
+      naira: "2000",
       kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", nin: "12345678901" },
     });
     expect(reply.json().error.code).toBe("cannot_receive_yet");
