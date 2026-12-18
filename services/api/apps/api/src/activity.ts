@@ -37,7 +37,7 @@ export type ActivityItem = {
   tx_hash: string | null;
 };
 
-const CHAIN_NAMES: Record<string, string> = {
+export const CHAIN_NAMES: Record<string, string> = {
   base: "Base",
   solana: "Solana",
   tron: "Tron",
@@ -55,7 +55,7 @@ const SEND_STATUS: Record<string, ActivityItem["status"]> = {
   failed: "failed",
   expired: "expired",
 };
-const shortAddress = (address: string) =>
+export const shortAddress = (address: string) =>
   address.length > 12 ? `${address.slice(0, 6)}...${address.slice(-4)}` : address;
 
 const REFUSAL_REASONS: Record<string, string> = {

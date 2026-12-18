@@ -1619,6 +1619,20 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
         party: expect.objectContaining({ name: "actpay" }),
       }),
     );
+
+    const outside = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+    accounts.add(outside);
+    const toWallet = (
+      await call(payer.access, "POST", "/sends/dollars", { to: { address: outside }, usd: "2" })
+    ).json();
+    await call(payer.access, "POST", `/sends/${toWallet.send_id}/approve`, { stamp: "s" });
+    expect((await call(payer.access, "GET", "/activity")).json().items).toContainEqual(
+      expect.objectContaining({
+        ref_id: toWallet.send_id,
+        kind: "transfer_out",
+        party: expect.objectContaining({ name: "Solana wallet 7xKXtg...gAsU" }),
+      }),
+    );
   });
 
   it("gives saved recipients a bank name and currency for the web", async () => {
