@@ -1,6 +1,6 @@
 import { decrypt } from "../../../packages/db/src/crypto.js";
 import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
-import type { ActivityItem } from "./activity.js";
+import { CHAIN_NAMES, shortAddress, type ActivityItem } from "./activity.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { formatUnits } from "./deposits.js";
@@ -104,6 +104,18 @@ export async function solanaActivity(
     ...sent.map((row) => ({ address: row.toAddress })),
     ...received.map((row) => ({ userId: row.userId })),
   ]);
+  // A send to an outside wallet is shown as that wallet and its network. One to another network went through a swap
+  // address, so the wallet it really reached is read from the crossing.
+  const crossings = await tx.walletSend.findMany({
+    where: { depositAddress: { in: sent.map((row) => row.toAddress) } },
+    select: { depositAddress: true, chain: true, toAddress: true },
+  });
+  const crossed = new Map(crossings.map((row) => [row.depositAddress, row]));
+  const walletName = (address: string) => {
+    const crossing = crossed.get(address);
+    const chain = crossing?.chain ?? "solana";
+    return `${CHAIN_NAMES[chain] ?? chain} wallet ${shortAddress(crossing?.toAddress ?? address)}`;
+  };
   const recipients = await tx.recipient.findMany({
     where: { id: { in: cashOuts.map((row) => row.recipientId) } },
   });
@@ -115,7 +127,7 @@ export async function solanaActivity(
         "transfer_out",
         SEND_STATUS[row.state] as ActivityItem["status"],
         row.createdAt,
-        party(names.byAddress.get(row.toAddress) ?? "someone"),
+        party(names.byAddress.get(row.toAddress) ?? walletName(row.toAddress)),
         row.units,
       ),
     ),
