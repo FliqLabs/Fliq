@@ -8,7 +8,8 @@ import {
   isTokenAccount,
   prepareUsdcTransfer,
   renewTransaction,
-  sendCoSigned,
+  broadcast,
+  coSign,
   sendTreasuryUsdc,
   signatureState,
   usdcAccountReady,
@@ -67,7 +68,13 @@ export interface WalletService {
   // True when fliq's fee payer pays fees: the passkey signs with sign_transaction and fliq co-signs and sends.
   paysFees(): boolean;
   // The passkey-stamped sign request goes to Turnkey; the signed transaction must match the prepared one.
-  sendCoSigned(wallet: Wallet, stamped: StampedRequest, unsignedTransaction: string): Promise<string>;
+  // Signed by both, not sent: the signature is known before anything reaches Solana.
+  coSign(
+    wallet: Wallet,
+    stamped: StampedRequest,
+    unsignedTransaction: string,
+  ): Promise<{ signature: string; wire: string }>;
+  broadcast(wire: string): Promise<void>;
   signatureState(
     signature: string,
     lastValidBlockHeight: bigint,
@@ -163,10 +170,11 @@ export function createWalletService(
       }),
     renew: (unsignedTransaction) => renewTransaction(rpc, unsignedTransaction),
     paysFees: () => config.feePayerKey !== null,
-    sendCoSigned: async (wallet, stamped, unsignedTransaction) => {
+    coSign: async (wallet, stamped, unsignedTransaction) => {
       const signedTransaction = await turnkey.relaySolSign(stamped, wallet);
-      return sendCoSigned(rpc, await payer(), { unsignedTransaction, signedTransaction });
+      return coSign(await payer(), { unsignedTransaction, signedTransaction });
     },
+    broadcast: (wire) => broadcast(rpc, wire),
     signatureState: (signature, lastValidBlockHeight) => signatureState(rpc, signature, lastValidBlockHeight),
     isTokenAccount: (address) => isTokenAccount(rpc, address),
     sendSponsored: (wallet, stamped) => turnkey.relaySolSend(stamped, wallet.subOrganizationId),
