@@ -433,7 +433,7 @@ final class AppEnvironment {
             preferences: Preferences(defaults: defaults), biometrics: AlwaysApprove(), lock: uiTestingLock(arguments, defaults: defaults),
             // `--no-dollars` starts the dollar wallet at $0, what a new account sees.
             dollarAPI: walletCards
-                ? FixtureDollarAPI(hasWallet: onDollarWallet, usd: TokenAmount(baseUnits: arguments.contains("--no-dollars") ? 0 : 50_000_000)) : nil,
+                ? FixtureDollarAPI(hasWallet: onDollarWallet, usd: TokenAmount(baseUnits: arguments.contains("--no-dollars") ? 0 : 100_000_000)) : nil,
             earnAPI: onDollarWallet ? FixtureEarnAPI(kamino: arguments.contains("--earning") ? 250_041_200 : 0) : nil,
             rail: onDollarWallet ? .dollar : .vault,
             // UI tests have no passkey: the sample API accepts any stamp.

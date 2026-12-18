@@ -143,7 +143,7 @@ extension ActivityLine {
         case .transferIn, .transferOut:
             let incoming = item.kind == .transferIn
             let network = item.party.name.split(separator: " ").first.map(String.init)?.lowercased()
-            if !incoming, item.party.nearAccount == nil, let network, ["solana", "base", "tron", "bnb"].contains(network), item.party.name.contains(" wallet ") {
+            if !incoming, item.party.nearAccount == nil, let network, Self.walletNetworks.contains(network), item.party.name.contains(" wallet ") {
                 badge = .source(DepositSource(tokenId: ["tron", "bnb"].contains(network) ? "usdt" : "usdc", chainId: network, group: .dollars))
             } else {
                 badge = .person(name: item.party.name, photo: item.party.photoUrl.flatMap(URL.init(string:)), incoming: incoming)
@@ -189,6 +189,9 @@ extension ActivityLine {
             ]
         }
     }
+
+    /// Networks a send to an outside wallet can name ("Base wallet 0x12ab...9f3c"), each with its logo in the app.
+    static let walletNetworks: Set<String> = ["solana", "base", "tron", "bnb", "arbitrum", "ethereum", "polygon", "optimism"]
 
     private static func outcome(of stage: PayoutState) -> Outcome {
         switch stage {
