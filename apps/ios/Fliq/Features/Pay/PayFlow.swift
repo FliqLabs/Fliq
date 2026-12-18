@@ -236,7 +236,11 @@ final class PayFlow {
             errorMessage = overBalanceWithFeesMessage
             return false
         }
-        if let dollar, let dollarDraft { return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar, onSigned: onSigned) }
+        if let dollar {
+            // The dollar wallet never falls through to the vault's payout below.
+            guard let dollarDraft else { return false }
+            return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar, onSigned: onSigned)
+        }
         isSending = true
         defer { isSending = false }
         do {
@@ -341,6 +345,8 @@ final class PayFlow {
                 fill(amount)
                 draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
             }
+            // The account was changed while this was drafting: Confirm must never show one account and pay another.
+            guard self.verified == verified else { return false }
             dollarDraft = draft
             quote = Self.quote(from: draft, amount: amount, currency: currency)
             quoteExpiresAt = .now.addingTimeInterval(TimeInterval(Self.draftLifetime))
@@ -395,6 +401,11 @@ final class PayFlow {
             errorMessage = refusal.error.message
         } catch APIError.server(_, let detail) {
             errorMessage = "\(detail.message) Nothing moved."
+            // The network refused this one for good: only a new quote can go on.
+            if detail.code == "chain_unavailable" { quoteExpiresAt = .now }
+        } catch TransferError.refused {
+            errorMessage = "It didn't go through. Nothing moved."
+            quoteExpiresAt = .now
         } catch {
             if SignFailure.isCancel(error) {
                 errorMessage = nil

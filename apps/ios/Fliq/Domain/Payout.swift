@@ -24,9 +24,13 @@ struct VerifiedAccount: Codable, Sendable, Hashable {
     var hasFullNumber: Bool { !number.isEmpty && number.allSatisfy(\.isNumber) }
 
     /// The same account, however much of its number each side knows.
+    /// Two saved accounts at one bank can share their last four digits, so the last four decide only when one side
+    /// knows nothing more. Matching wrongly would pay one account under the other's name.
     func isSame(as other: VerifiedAccount) -> Bool {
-        if let recipientId, recipientId == other.recipientId { return true }
-        return bank == other.bank && number.suffix(4) == other.number.suffix(4)
+        if let recipientId, let theirs = other.recipientId { return recipientId == theirs }
+        guard bank == other.bank else { return false }
+        if hasFullNumber && other.hasFullNumber { return number == other.number }
+        return number.suffix(4) == other.number.suffix(4)
     }
 
     init(bank: String, number: String, accountName: String, institution: String, country: Country? = nil, logoKey: String? = nil, recipientId: String? = nil) {

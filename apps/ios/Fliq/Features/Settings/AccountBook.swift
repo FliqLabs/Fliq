@@ -100,10 +100,12 @@ final class AccountBook {
 
     /// The server's list, keeping the full number wherever this iPhone already had it.
     private func apply(_ listed: [Recipient]) {
-        let known = [own].compactMap { $0 } + saved
+        var known = [own].compactMap { $0 } + saved
         let accounts = listed.map { recipient -> VerifiedAccount in
             let restored = VerifiedAccount(recipient)
-            guard var local = known.first(where: { $0.isSame(as: restored) }), local.hasFullNumber else { return restored }
+            // Each local account fills in one server row at most, so two rows can never take the same full number.
+            guard let index = known.firstIndex(where: { $0.isSame(as: restored) }), known[index].hasFullNumber else { return restored }
+            var local = known.remove(at: index)
             local.recipientId = recipient.recipientId
             return local
         }

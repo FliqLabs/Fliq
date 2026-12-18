@@ -16,10 +16,45 @@ struct DollarTransfers: VaultTransfers {
         try await send(amount, to: .person(recipient), onSigned: onSigned)
     }
 
+    /// Returns once the send has landed. An approval whose answer was lost may still have gone out, so it is looked up,
+    /// never reported as "nothing moved": paying again would pay twice.
     func send(_ amount: TokenAmount, to recipient: DollarRecipient, onSigned: @Sendable () async -> Void) async throws -> RelayResult? {
         let draft = try await api.draftSend(to: recipient, usd: amount)
-        try await approve(draft, onSigned: onSigned)
+        let signed = Signed()
+        do {
+            try await approve(draft) {
+                await signed.mark()
+                await onSigned()
+            }
+        } catch {
+            guard await signed.isMarked, !Self.isAnswer(error) else { throw error }
+        }
+        try await landed(draft.sendId)
         return nil
+    }
+
+    /// The server answered, so it said what happened: nothing was sent.
+    private static func isAnswer(_ error: Error) -> Bool {
+        switch error {
+        case APIError.server, APIError.refused, TransferError.refused, PasskeyError.cancelled: true
+        default: false
+        }
+    }
+
+    /// Solana confirms in seconds. Past about a minute it is still worth waiting for, not retrying.
+    private func landed(_ sendId: String, tries: Int = 30) async throws {
+        for attempt in 0..<tries {
+            if attempt > 0 { try await Task.sleep(for: .seconds(2)) }
+            guard let status = try? await api.sendStatus(id: sendId) else { continue }
+            if status.isConfirmed { return }
+            if status.isFailed { throw TransferError.refused("The send didn't go through") }
+        }
+        throw TransferError.stillPending
+    }
+
+    private actor Signed {
+        private(set) var isMarked = false
+        func mark() { isMarked = true }
     }
 
     /// This iPhone's key signs after Face ID, like a card payment. The first send sets the key up with one passkey
@@ -67,7 +102,8 @@ struct DollarTransfers: VaultTransfers {
         await onSigned()
         do {
             return try await api.approveSend(id: id, deviceStamp: deviceStamp)
-        } catch APIError.server(let status, _) where status == 409 {
+        } catch APIError.server(let status, let detail) where status == 409 && detail.message.contains("Set up this iPhone") {
+            // Only the server's "this key is not active" answer drops the key. A wallet refusal is also a 409.
             DeviceSendKey.forget()
             return try await api.approveSend(id: id, stamp: try await stamp(approval))
         }

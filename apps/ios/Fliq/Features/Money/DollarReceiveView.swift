@@ -24,7 +24,7 @@ struct DollarReceiveView: View {
             .fliqScreen()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                if let address = model.address {
+                if let address = model.address, model.wallet?.canReceive != false {
                     ToolbarItem(placement: .primaryAction) {
                         ShareLink(item: address) { Image(systemName: "square.and.arrow.up") }
                     }
@@ -67,14 +67,20 @@ struct DollarReceiveView: View {
                 .foregroundStyle(Theme.textMuted)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button(copied ? "Copied" : "Copy address") {
-                guard let address = model.address else { return }
-                UIPasteboard.general.string = address
-                copied = true
-                Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+            if model.isClosed {
+                Button("Get a new address") { Task { await model.pick(model.source) } }
+                    .buttonStyle(PrimaryButtonStyle(filled: true))
+                    .disabled(model.isReserving)
+            } else {
+                Button(copied ? "Copied" : "Copy address") {
+                    guard let address = model.address else { return }
+                    UIPasteboard.general.string = address
+                    copied = true
+                    Task { try? await Task.sleep(for: .seconds(2)); copied = false }
+                }
+                .buttonStyle(PrimaryButtonStyle(filled: true))
+                .disabled(model.address == nil || model.wallet?.canReceive == false)
             }
-            .buttonStyle(PrimaryButtonStyle(filled: true))
-            .disabled(model.address == nil || model.wallet?.canReceive == false)
         }
         .padding(.top, 8)
     }
@@ -92,6 +98,8 @@ struct DollarReceiveView: View {
                     Text("Address").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                     if let address = model.address {
                         Text(short(address)).font(.system(size: 15, design: .monospaced))
+                    } else if model.isClosed {
+                        Text("Closed").font(.system(size: 15, weight: .semibold)).foregroundStyle(Theme.textSecondary)
                     } else if model.isReserving {
                         Text("Getting your address…").font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
                     } else {
@@ -105,8 +113,10 @@ struct DollarReceiveView: View {
             }
             Spacer(minLength: 0)
             ZStack {
-                if let address = model.address {
+                if let address = model.address, model.wallet?.canReceive != false {
                     QRCode(text: address, color: .white) { Image(model.source.chainImage).resizable().frame(width: 24, height: 24).clipShape(Circle()) }
+                } else if model.isClosed {
+                    Image(systemName: "lock.fill").font(.system(size: 28)).foregroundStyle(Theme.textMuted)
                 } else {
                     ProgressView()
                 }

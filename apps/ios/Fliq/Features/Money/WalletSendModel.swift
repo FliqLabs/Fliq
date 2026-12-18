@@ -221,9 +221,18 @@ final class WalletSendModel {
         } catch TransferError.refused {
             stage = .failed
         } catch {
-            problem = approved
-                ? "We lost the connection after you approved it. Check Activity before trying again."
-                : "We couldn't send it just now. Nothing left your balance. Try again."
+            // Approved, then the answer was lost: it may have gone out. Follow it rather than offer a second swipe.
+            if approved, let sendId {
+                stage = .sending
+                if let trip {
+                    await flight?.accept(trip.id)
+                    if flight != nil { onTaken() }
+                }
+                await follow(sendId)
+                if let trip { await land(trip) }
+                return
+            }
+            problem = "We couldn't send it just now. Nothing left your balance. Try again."
         }
         // Refused: back to this screen, which says why.
         if let trip { flight?.cancel(trip.id) }
