@@ -185,11 +185,12 @@ function statusOf(
 export function pacedView(view: (account: string) => Promise<unknown>): ViewBalance {
   return async (account) => {
     for (let attempt = 1; ; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+      // Public NEAR RPCs answer 429 for a while once limited, so later tries wait up to 10 seconds.
+      await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 300 : Math.min(10_000, 1_000 * 2 ** attempt)));
       try {
         return (await view(account)) as Record<string, unknown> | null;
       } catch (error) {
-        if (attempt >= 5) throw error;
+        if (attempt >= 8) throw error;
       }
     }
   };
