@@ -347,6 +347,7 @@ if (solana && solanaTopUps) {
       await step("cash-outs", () =>
         solana.pollCashOuts(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId })),
       );
+    await step("sends", () => solana.settleSends(unit));
     await step("delivered", () => solanaTopUps.matchDeliveredAmounts(unit));
     await step("expire", () => solanaTopUps.expireUnpaid(unit));
     await step("bridge", async () => topUpBridge?.advance(unit));

@@ -1101,7 +1101,7 @@ model SolanaSend {
   // The exact Turnkey request the passkey stamps; one changed byte invalidates the stamp.
   activityBody         String    @map("activity_body") @db.Text
   lastValidBlockHeight BigInt    @map("last_valid_block_height")
-  // prepared, submitted, confirmed or failed.
+  // prepared, approving (one approval at a time), submitted, confirmed or failed.
   state                String    @default("prepared") @db.Text
   turnkeyStatusId      String?   @map("turnkey_status_id") @db.Text
   signature            String?   @db.Text

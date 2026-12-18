@@ -246,7 +246,7 @@ describe("fliq's fee payer pays the fee", () => {
         unsignedTransaction: prepared.unsignedTransaction,
         signedTransaction: signedHex,
       }),
-    ).toBe("sig");
+    ).toMatch(/^[1-9A-HJ-NP-Za-km-z]{64,90}$/);
     const sent = getTransactionDecoder().decode(getBase64Encoder().encode(wire));
     for (const signer of [user.address, payer.address]) {
       const signature = sent.signatures[signer];
@@ -302,7 +302,14 @@ describe("fliq's fee payer pays the fee", () => {
     await expect(answering("Transaction simulation failed: Blockhash not found")).rejects.toMatchObject({
       code: "expired",
     });
-    await expect(answering("Node is behind")).rejects.toMatchObject({ code: "rpc" });
+    await expect(answering("Node is behind")).rejects.toMatchObject({ code: "rejected" });
+    const unreachable = createSolanaRpc(
+      "https://rpc.example",
+      (async () => new Response("bad gateway", { status: 502 })) as typeof fetch,
+    ).call("sendTransaction", []);
+    await expect(unreachable, "No answer is not a refusal: it may have gone out").rejects.toMatchObject({
+      code: "rpc",
+    });
   });
 
   it("reads whether a signature landed, failed, or expired", async () => {

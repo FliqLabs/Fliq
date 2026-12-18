@@ -145,6 +145,9 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   let openFails = false;
   let relayFails = false;
   let tooOld = false;
+  let chainRefuses = false;
+  let noReply = false;
+  const sentWires: string[] = [];
   let renewals = 0;
   let txStatus = "PENDING";
   // Off by default so the older tests keep the sponsored path; the fee-payer tests switch it on.
@@ -190,11 +193,16 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       lastValidBlockHeight: 900n,
     }),
     paysFees: () => paysFees,
-    sendCoSigned: async (_wallet, stamped, unsigned) => {
+    coSign: async (_wallet, stamped, unsigned) => {
       if (relayFails) throw new TurnkeyError("policy denied", 403);
-      if (tooOld) throw new SolanaError("Blockhash not found", "expired");
       coSigned.push({ stamped, unsigned });
-      return `cosig-${coSigned.length}`;
+      return { signature: `cosig-${coSigned.length}`, wire: `wire-${coSigned.length}` };
+    },
+    broadcast: async (wire) => {
+      if (tooOld) throw new SolanaError("Blockhash not found", "expired");
+      if (chainRefuses) throw new SolanaError("Transaction simulation failed", "rejected");
+      if (noReply) throw new SolanaError("Solana RPC answered 504", "rpc");
+      sentWires.push(wire);
     },
     signatureState: async () => ({
       state: landed,
@@ -597,7 +605,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(relayed.length).toBe(before);
   });
 
-  it("marks a send Turnkey refuses as failed and frees its hold", async () => {
+  it("leaves a send Turnkey refuses waiting, so it can be approved again, and frees its hold", async () => {
     const user = await holder("denied", 50n);
     const other = await holder("deniedto", 0n);
     const draft = (
@@ -611,9 +619,11 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     } finally {
       relayFails = false;
     }
-    expect((await call(user.access, "GET", `/money/sends/${draft.send_id}`)).json().state).toBe("failed");
+    expect((await call(user.access, "GET", `/money/sends/${draft.send_id}`)).json().state).toBe("prepared");
     const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
     expect(hold?.released).toBe(true);
+    const again = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "s" });
+    expect(again.json()).toEqual({ send_id: draft.send_id, state: "sending" });
   });
 
   it("lets fliq's fee payer pay the fee: the passkey signs only, fliq co-signs and follows the signature", async () => {
@@ -728,6 +738,70 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     } finally {
       paysFees = false;
       landed = "pending";
+    }
+  });
+
+  it("never sends one approval twice, and keeps a send whose reply was lost as sending", async () => {
+    const user = await holder("once", 50n);
+    const other = await holder("onceto", 0n);
+    paysFees = true;
+    try {
+      const draft = (
+        await call(user.access, "POST", "/sends/dollars", { to: { person: other.name }, usd: "5" })
+      ).json();
+      const signedBefore = coSigned.length;
+      const sentBefore = sentWires.length;
+      const both = await Promise.all([
+        call(user.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "pk" }),
+        call(user.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "pk" }),
+      ]);
+      expect(both.map((reply) => reply.statusCode)).toEqual([200, 200]);
+      expect(coSigned.length - signedBefore, "Signed once").toBe(1);
+      expect(sentWires.length - sentBefore, "Sent once").toBe(1);
+
+      const lost = (
+        await call(user.access, "POST", "/sends/dollars", { to: { person: other.name }, usd: "6" })
+      ).json();
+      noReply = true;
+      const reply = await call(user.access, "POST", `/sends/${lost.send_id}/approve`, { stamp: "pk" });
+      noReply = false;
+      expect(reply.json(), "It may have gone out, so it is not called failed").toEqual({
+        send_id: lost.send_id,
+        state: "sending",
+      });
+      const row = await unit((tx) => tx.solanaSend.findUniqueOrThrow({ where: { id: lost.send_id } }));
+      expect(row.state).toBe("submitted");
+      expect(row.signature, "Its signature was stored before sending").toBe(`cosig-${coSigned.length}`);
+      const held = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${lost.send_id}` } }));
+      expect(held?.released, "Its dollars stay held").toBe(false);
+      expect((await call(user.access, "POST", `/sends/${lost.send_id}/renew`)).statusCode).toBe(409);
+      const retried = await call(user.access, "POST", `/sends/${lost.send_id}/approve`, { stamp: "pk" });
+      expect(retried.json().state).toBe("sending");
+      expect(coSigned.length - signedBefore, "A retry signs nothing new").toBe(2);
+    } finally {
+      paysFees = false;
+      noReply = false;
+    }
+  });
+
+  it("fails a send the network refused before it ran", async () => {
+    const user = await holder("refused", 50n);
+    const other = await holder("refusedto", 0n);
+    paysFees = true;
+    try {
+      const draft = (
+        await call(user.access, "POST", "/sends/dollars", { to: { person: other.name }, usd: "2" })
+      ).json();
+      chainRefuses = true;
+      const reply = await call(user.access, "POST", `/sends/${draft.send_id}/approve`, { stamp: "pk" });
+      chainRefuses = false;
+      expect(reply.statusCode).toBe(503);
+      expect((await call(user.access, "GET", `/money/sends/${draft.send_id}`)).json().state).toBe("failed");
+      const hold = await unit((tx) => tx.spendHold.findUnique({ where: { ref: `solana:${draft.send_id}` } }));
+      expect(hold?.released).toBe(true);
+    } finally {
+      paysFees = false;
+      chainRefuses = false;
     }
   });
 

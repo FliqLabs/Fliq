@@ -90,11 +90,12 @@ const SOURCE = { asset: "USDC", chain: "solana" } as const;
 const MAX_FEE_BPS = 1_000n;
 const ACCOUNT_CHECKS = 30;
 const ACCOUNT_CHECK_MS = 500;
-const FINAL_SENDS = ["confirmed", "failed"];
 const CASH_OUT_POLL_MS = 48 * 60 * 60_000;
 const FINAL_CASH_OUTS = ["settled", "refunded", "failed", "expired"];
 // Long enough for Face ID and for the dollars to land before the provider closes its address.
 const ORDER_MARGIN_MS = 60_000;
+// An approval takes seconds; one still open after this was cut off.
+const SETTLE_AFTER_MS = 2 * 60_000;
 const expired = () => new ApiError(410, "send_expired", "This quote ran out. Get a new one.");
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
@@ -743,59 +744,40 @@ export function createSolanaWallets({
         if (JSON.parse(send.activityBody).type !== SIGN_TX_TYPE)
           throw invalidRequest("This send must be approved with your passkey.");
       }
+      // One approval per send: the claim names the exact body, so a second tap, a retry or an approve that raced a
+      // renew finds nothing to claim and only reads the send's state.
       const wallet = await unit(async (tx) => {
+        const { count } = await tx.solanaSend.updateMany({
+          where: { id: send.id, state: "prepared", activityBody: send.activityBody },
+          data: { state: "approving" },
+        });
+        if (count === 0) return null;
         // Moving dollars into or out of Earn keeps them the user's, so it does not count against the daily limit.
         if (!send.kind.startsWith("earn_")) await holdSpend(tx, userId, holdRef(send.id), send.units, now());
         if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "authorized");
         return walletOf(tx, userId);
       });
-      try {
-        const stamped = {
-          body: send.activityBody,
-          stamp: { header: header as "X-Stamp" | "X-Stamp-WebAuthn", value: stamp },
-        };
-        const signed = JSON.parse(send.activityBody) as {
-          type?: string;
-          parameters?: { unsignedTransaction?: string };
-        };
-        const sent =
-          signed.type === SIGN_TX_TYPE
-            ? {
-                signature: await wallets.sendCoSigned(
-                  toWallet(wallet),
-                  stamped,
-                  signed.parameters?.unsignedTransaction ?? "",
-                ),
-                turnkeyStatusId: null,
-              }
-            : {
-                signature: null,
-                turnkeyStatusId: (await wallets.sendSponsored(toWallet(wallet), stamped))
-                  .sendTransactionStatusId,
-              };
-        const submitted = await unit(async (tx) => {
-          if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "funding");
-          return tx.solanaSend.update({
-            where: { id: send.id },
-            data: { state: "submitted", ...sent, submittedAt: now() },
+      if (!wallet) {
+        const current = await unit((tx) => tx.solanaSend.findFirstOrThrow({ where: { id: send.id } }));
+        return approvalView(await refresh(unit, current));
+      }
+      // Nothing reached Solana: the send waits again, renewable, and the dollars are free.
+      const waitAgain = () =>
+        unit(async (tx) => {
+          await releaseSpend(tx, holdRef(send.id));
+          if (send.cashOutId)
+            await tx.solanaCashOut.updateMany({
+              where: { id: send.cashOutId, state: { in: ["authorized", "funding"] } },
+              data: { state: "created" },
+            });
+          await tx.solanaSend.updateMany({
+            where: { id: send.id, state: { in: ["approving", "submitted"] } },
+            data: { state: "prepared", signature: null, submittedAt: null },
           });
         });
-        return approvalView(submitted);
-      } catch (error) {
-        console.warn(`send ${send.id} not taken: ${error instanceof Error ? error.message : "unknown"}`);
-        if (error instanceof SolanaError && error.code === "expired") {
-          // Solana refused it before it ran, so it can't land later: the send goes back to waiting and can be renewed.
-          await unit(async (tx) => {
-            await releaseSpend(tx, holdRef(send.id));
-            if (send.cashOutId)
-              await tx.solanaCashOut.updateMany({
-                where: { id: send.cashOutId, state: "authorized" },
-                data: { state: "created" },
-              });
-          });
-          throw expired();
-        }
-        await unit(async (tx) => {
+      // It can never land: Solana refused it before it ran.
+      const fail = (error: unknown) =>
+        unit(async (tx) => {
           await releaseSpend(tx, holdRef(send.id));
           if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "failed");
           await tx.solanaSend.update({
@@ -803,20 +785,114 @@ export function createSolanaWallets({
             data: { state: "failed", error: error instanceof Error ? error.message : "relay failed" },
           });
         });
-        if (error instanceof SolanaError)
-          throw new ApiError(
-            503,
-            "chain_unavailable",
-            "The network didn't take this send. Try again shortly.",
-          );
+      const stamped = {
+        body: send.activityBody,
+        stamp: { header: header as "X-Stamp" | "X-Stamp-WebAuthn", value: stamp },
+      };
+      const signedBody = JSON.parse(send.activityBody) as { type?: string; parameters?: { unsignedTransaction?: string } };
+
+      if (signedBody.type !== SIGN_TX_TYPE) {
+        // Turnkey signs and sends in one call, so an error may still mean it went out: it stays approving for a person.
+        try {
+          const { sendTransactionStatusId } = await wallets.sendSponsored(toWallet(wallet), stamped);
+          const submitted = await unit(async (tx) => {
+            if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "funding");
+            return tx.solanaSend.update({
+              where: { id: send.id },
+              data: { state: "submitted", turnkeyStatusId: sendTransactionStatusId, submittedAt: now() },
+            });
+          });
+          return approvalView(submitted);
+        } catch (error) {
+          console.warn(`send ${send.id} not taken: ${error instanceof Error ? error.message : "unknown"}`);
+          if (error instanceof TurnkeyError && error.status !== null && error.status >= 400 && error.status < 500) {
+            await waitAgain();
+            throw asApiError(error);
+          }
+          console.error(`[solana] sponsored send ${send.id} has an unknown outcome; check it by hand`);
+          return approvalView({ ...send, state: "submitted" });
+        }
+      }
+
+      let signed: { signature: string; wire: string };
+      try {
+        signed = await wallets.coSign(toWallet(wallet), stamped, signedBody.parameters?.unsignedTransaction ?? "");
+      } catch (error) {
+        // Not signed by both, so nothing can be sent: a wrong passkey or a busy Turnkey leaves the send to try again.
+        console.warn(`send ${send.id} not signed: ${error instanceof Error ? error.message : "unknown"}`);
+        await waitAgain();
         throw asApiError(error);
       }
+      // Stored before it is sent, so a reply lost on the way back can be looked up by its signature.
+      let submitted: SolanaSend;
+      try {
+        submitted = await unit(async (tx) => {
+          if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "funding");
+          return tx.solanaSend.update({
+            where: { id: send.id },
+            data: { state: "submitted", signature: signed.signature, submittedAt: now() },
+          });
+        });
+      } catch (error) {
+        await waitAgain();
+        throw asApiError(error);
+      }
+      try {
+        await wallets.broadcast(signed.wire);
+      } catch (error) {
+        console.warn(`send ${send.id} not taken: ${error instanceof Error ? error.message : "unknown"}`);
+        if (error instanceof SolanaError && error.code === "expired") {
+          await waitAgain();
+          throw expired();
+        }
+        if (error instanceof SolanaError && error.code === "rejected") {
+          await fail(error);
+          throw new ApiError(503, "chain_unavailable", "The network didn't take this send. Try again shortly.");
+        }
+        // No answer: it may have gone out. It stays submitted and its signature settles it, landed or expired.
+      }
+      return approvalView(submitted);
     },
 
     async getSend(unit: Unit, userId: string, sendId: string) {
       const send = await unit((tx) => tx.solanaSend.findFirst({ where: { id: sendId, userId } }));
       if (!send) throw notFound("No such send.");
       return sendView(await refresh(unit, send));
+    },
+
+    // Sends are settled here too, not only when their sender looks: an approval cut off before it was signed goes
+    // back to waiting, and a submitted one is confirmed or failed by its signature.
+    async settleSends(unit: Unit) {
+      const stale = new Date(now().getTime() - SETTLE_AFTER_MS);
+      const stuck = await unit((tx) =>
+        tx.solanaSend.findMany({
+          where: { state: "approving", signature: null, turnkeyStatusId: null, updatedAt: { lt: stale } },
+          take: 50,
+        }),
+      );
+      for (const send of stuck)
+        await unit(async (tx) => {
+          const { count } = await tx.solanaSend.updateMany({
+            where: { id: send.id, state: "approving", signature: null },
+            data: { state: "prepared" },
+          });
+          if (count === 0) return;
+          await releaseSpend(tx, holdRef(send.id));
+          if (send.cashOutId)
+            await tx.solanaCashOut.updateMany({
+              where: { id: send.cashOutId, state: "authorized" },
+              data: { state: "created" },
+            });
+        });
+      const open = await unit((tx) =>
+        tx.solanaSend.findMany({
+          where: { state: "submitted", submittedAt: { lt: stale } },
+          orderBy: { submittedAt: "asc" },
+          take: 50,
+        }),
+      );
+      for (const send of open) await refresh(unit, send).catch(() => undefined);
+      return { reset: stuck.length, checked: open.length };
     },
 
     async getCashOut(unit: Unit, userId: string, cashOutId: string) {
@@ -938,7 +1014,7 @@ function sendView(send: SolanaSend) {
     state: send.state,
     signature: send.signature,
     // The device stamps this exact string with the passkey and returns only the stamp.
-    sign: FINAL_SENDS.includes(send.state) || send.state === "submitted" ? null : { body: send.activityBody },
+    sign: send.state === "prepared" ? { body: send.activityBody } : null,
     created_at: send.createdAt.toISOString(),
   };
 }

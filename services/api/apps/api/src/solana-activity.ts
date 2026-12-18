@@ -41,6 +41,7 @@ const item = (
 
 // A draft nobody approved, and a top-up nobody paid, are not money, so neither is listed (see #360).
 const SEND_STATUS: Record<string, ActivityItem["status"]> = {
+  approving: "pending",
   submitted: "pending",
   confirmed: "sent",
   failed: "failed",

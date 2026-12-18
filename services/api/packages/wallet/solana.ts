@@ -10,6 +10,7 @@ import {
   getBase64EncodedWireTransaction,
   getCompiledTransactionMessageDecoder,
   getCompiledTransactionMessageEncoder,
+  getSignatureFromTransaction,
   getTransactionDecoder,
   getTransactionEncoder,
   pipe,
@@ -41,6 +42,8 @@ export class SolanaError extends Error {
     readonly code:
       | "rpc"
       | "expired"
+      // rejected: the RPC answered with an error, so the transaction was not sent on (a failed preflight, a bad signature).
+      | "rejected"
       | "no_usdc_account"
       | "invalid_amount"
       | "invalid_address"
@@ -75,7 +78,7 @@ export function createSolanaRpc(url: string, doFetch: typeof fetch = fetch): Sol
       const reply = (await response.json()) as { result?: unknown; error?: { message?: string } };
       if (reply.error) {
         const message = reply.error.message ?? "Solana RPC error";
-        throw new SolanaError(message, /blockhash not found/i.test(message) ? "expired" : "rpc");
+        throw new SolanaError(message, /blockhash not found/i.test(message) ? "expired" : "rejected");
       }
       return reply.result;
     },
@@ -238,13 +241,13 @@ export async function compile(
   };
 }
 
-// The user's wallet signed (through Turnkey) the exact transaction fliq prepared; fliq's fee payer adds its signature
-// and sends it. Any change to the message is refused, so the fee payer never signs anything fliq did not build.
-export async function sendCoSigned(
-  rpc: SolanaRpc,
+// The user's wallet signed (through Turnkey) the exact transaction fliq prepared; fliq's fee payer adds its signature.
+// Any change to the message is refused, so the fee payer never signs anything fliq did not build. Nothing is sent here:
+// the caller stores the signature first, so a send whose reply is lost can still be found on chain.
+export async function coSign(
   payer: FeePayer,
   input: { unsignedTransaction: string; signedTransaction: string },
-): Promise<string> {
+): Promise<{ signature: string; wire: string }> {
   const decoder = getTransactionDecoder();
   const unsigned = decoder.decode(Buffer.from(input.unsignedTransaction, "hex"));
   const fromUser = decoder.decode(wireBytes(input.signedTransaction));
@@ -256,11 +259,26 @@ export async function sendCoSigned(
   )
     throw new SolanaError("The signed transaction is not the one prepared", "rpc");
   const signed = await signTransaction([payer.keyPair], fromUser);
-  const signature = await rpc.call("sendTransaction", [
-    getBase64EncodedWireTransaction(signed),
-    { encoding: "base64", preflightCommitment: "confirmed" },
-  ]);
-  if (typeof signature !== "string") throw new SolanaError("Solana returned no signature", "rpc");
+  return { signature: getSignatureFromTransaction(signed), wire: getBase64EncodedWireTransaction(signed) };
+}
+
+// Sending the same signed bytes twice is safe: Solana runs a signature once. "Already processed" means it ran.
+export async function broadcast(rpc: SolanaRpc, wire: string): Promise<void> {
+  try {
+    await rpc.call("sendTransaction", [wire, { encoding: "base64", preflightCommitment: "confirmed" }]);
+  } catch (error) {
+    if (error instanceof SolanaError && /already (been )?processed/i.test(error.message)) return;
+    throw error;
+  }
+}
+
+export async function sendCoSigned(
+  rpc: SolanaRpc,
+  payer: FeePayer,
+  input: { unsignedTransaction: string; signedTransaction: string },
+): Promise<string> {
+  const { signature, wire } = await coSign(payer, input);
+  await broadcast(rpc, wire);
   return signature;
 }
 
