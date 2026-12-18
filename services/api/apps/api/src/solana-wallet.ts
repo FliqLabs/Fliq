@@ -313,9 +313,16 @@ export function createSolanaWallets({
     });
     if (!person) throw notFound("No one on fliq has that name.");
     if (person.user.id === userId) throw invalidRequest("That is you.");
-    if (!person.wallet?.usdcAccountReady) throw invalidRequest("They cannot receive dollars yet.");
+    if (!person.wallet) throw invalidRequest("They cannot receive dollars yet.");
     await spendable(toWallet(wallet), units);
-    const { body, lastValidBlockHeight } = await prepare(wallet, person.wallet.address, units, undefined);
+    // fliq opens accounts only when money is about to arrive, so a person who never received has none yet. The fee
+    // payer opens it inside this send, which the sender signs, and only for at least $1.
+    const ready =
+      person.wallet.usdcAccountReady || (await call(() => wallets.usdcAccountReady(toWallet(person.wallet!))));
+    if (!ready && !wallets.paysFees()) throw invalidRequest("They cannot receive dollars yet.");
+    if (!ready && units < MIN_NEW_ACCOUNT_UNITS)
+      throw invalidRequest("They have never held dollars, so the first send must be at least $1.");
+    const { body, lastValidBlockHeight } = await prepare(wallet, person.wallet.address, units, undefined, !ready);
     const send = await unit((tx) =>
       tx.solanaSend.create({
         data: {
@@ -418,12 +425,15 @@ export function createSolanaWallets({
     if (funding.units < units || funding.units > units + (units * MAX_FEE_BPS) / 10_000n)
       throw new ApiError(502, "provider_rejected", "The provider asked for an unexpected amount.");
     await spendable(toWallet(wallet), funding.units);
-    await ensureUsdcAccount(funding.address);
+    // With fliq's fee payer, the account is opened inside the send the user signs, so a draft that is never approved
+    // costs fliq nothing. Opening it here would let anyone drain the fee payer by starting cash-outs.
+    if (!wallets.paysFees()) await ensureUsdcAccount(funding.address);
     const { body, lastValidBlockHeight } = await prepare(
       wallet,
       funding.address,
       funding.units,
       funding.memo,
+      wallets.paysFees(),
     );
     const validUntil = funding.validUntil;
 
@@ -489,10 +499,24 @@ export function createSolanaWallets({
       });
     },
 
-    // Best effort right after signup; the sweep below keeps trying until the account exists.
-    async openAccount(unit: Unit, userId: string): Promise<void> {
+    // Opening a USDC account costs fliq's fee payer about 0.002 SOL, so it is never done at signup, where anyone could
+    // repeat it for free. It is done when money is about to arrive: the receive screen, a top-up, a deposit or a
+    // pay link. Once open the account stays open, so each wallet costs fliq this at most once. Waits up to about 15
+    // seconds for Solana to show the account; the sweep keeps trying after that.
+    async ensureReceiving(unit: Unit, userId: string): Promise<void> {
       const wallet = await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }));
-      if (wallet && !wallet.usdcAccountReady) await openOne(unit, wallet).catch(() => undefined);
+      if (!wallet || wallet.usdcAccountReady) return;
+      const outcome = await openOne(unit, wallet).catch(() => "skipped" as const);
+      if (outcome !== "sent") return;
+      for (let attempt = 0; attempt < ACCOUNT_CHECKS; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, ACCOUNT_CHECK_MS));
+        if (await wallets.usdcAccountReady(toWallet(wallet)).catch(() => false)) {
+          await unit((tx) =>
+            tx.solanaWallet.update({ where: { id: wallet.id }, data: { usdcAccountReady: true } }),
+          );
+          return;
+        }
+      }
     },
 
     // Marks wallets whose USDC account now exists, opens the rest through fliq's fee payer, and counts the claims
@@ -533,7 +557,8 @@ export function createSolanaWallets({
     async sweep(unit: Unit): Promise<{ ready: number; opened: number; orphans: number }> {
       const waiting = await unit((tx) =>
         tx.solanaWallet.findMany({
-          where: { usdcAccountReady: false },
+          // Only wallets that asked to receive: the sweep must not open an account for every signup.
+          where: { usdcAccountReady: false, usdcAccountTried: { not: null } },
           orderBy: { createdAt: "asc" },
           take: 50,
         }),

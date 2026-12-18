@@ -351,6 +351,25 @@ if (solana && solanaTopUps) {
     await step("delivered", () => solanaTopUps.matchDeliveredAmounts(unit));
     await step("expire", () => solanaTopUps.expireUnpaid(unit));
     await step("bridge", async () => topUpBridge?.advance(unit));
+    await step("fee payer", checkFeePayer);
+  };
+  // fliq's fee payer pays every network fee and every new USDC account. Empty, no send can land, so it is watched.
+  // One alert every six hours at most while it stays low.
+  const FEE_PAYER_LOW_LAMPORTS = 50_000_000; // 0.05 SOL
+  let feePayerAlertedAt = 0;
+  const checkFeePayer = async () => {
+    const address = await walletService?.feePayerAddress();
+    if (!address || !walletConfig) return;
+    const reply = await fetch(walletConfig.solanaRpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getBalance", params: [address] }),
+    });
+    const lamports = ((await reply.json()) as { result?: { value?: unknown } }).result?.value;
+    if (typeof lamports !== "number" || lamports >= FEE_PAYER_LOW_LAMPORTS) return;
+    if (Date.now() - feePayerAlertedAt < 6 * 60 * 60_000) return;
+    feePayerAlertedAt = Date.now();
+    alert(`[solana] fee payer ${address} is low: ${(lamports / 1e9).toFixed(4)} SOL. Top it up.`);
   };
   setInterval(() => void sweep(), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
 }

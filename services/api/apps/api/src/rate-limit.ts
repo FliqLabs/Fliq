@@ -29,8 +29,11 @@ const perMinute = (name: string, capacity: number): Policy => ({
 });
 
 // Sign-in endpoints are the brute-force target, so they get the smallest bucket and are always keyed by IP.
+// New accounts also get a daily bucket per IP, on top of auth, so no one can make accounts in bulk. It is generous
+// because many phones on one mobile network can share an IP.
 export const POLICIES = {
   auth: perMinute("auth", 10),
+  signup: { name: "signup", capacity: 20, refillPerSecond: 20 / 86_400 } as Policy,
   anonymous: perMinute("anonymous", 60),
   signedIn: perMinute("signed_in", 300),
   apiKey: perMinute("api_key", 300),
@@ -158,6 +161,8 @@ function setHeaders(reply: FastifyReply, decision: Decision) {
   reply.header("RateLimit-Reset", decision.resetSeconds);
 }
 
+const SIGNUP_PATH = "/v1/auth/passkeys/register/verify";
+
 // A broken limiter must not take the API down, so it fails open and logs.
 export function rateLimitHook(limiter: Limiter, accessSecret: string, provenKeys: ProvenKeys) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
@@ -168,8 +173,14 @@ export function rateLimitHook(limiter: Limiter, accessSecret: string, provenKeys
     });
     if (!decision) return;
     setHeaders(reply, decision);
-    if (decision.allowed) return;
-    reply.header("Retry-After", decision.resetSeconds);
-    throw new ApiError(429, "rate_limited", "Too many requests. Try again later.");
+    if (!decision.allowed) {
+      reply.header("Retry-After", decision.resetSeconds);
+      throw new ApiError(429, "rate_limited", "Too many requests. Try again later.");
+    }
+    if (request.method !== "POST" || !request.url.startsWith(SIGNUP_PATH)) return;
+    const signup = await limiter.take(`ip:${request.ip}`, POLICIES.signup).catch(() => null);
+    if (!signup || signup.allowed) return;
+    reply.header("Retry-After", signup.resetSeconds);
+    throw new ApiError(429, "rate_limited", "Too many new accounts from this network today. Try again tomorrow.");
   };
 }

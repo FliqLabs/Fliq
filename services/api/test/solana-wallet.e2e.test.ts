@@ -531,6 +531,31 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(Number(reply.json().home.rate)).toBeGreaterThan(0);
   });
 
+  it("opens a person's USDC account inside the first send to them, and only for at least $1", async () => {
+    const payer = await holder("firstpay", 50n);
+    const payee = await holder("firstget", 0n);
+    accounts.delete(payee.address);
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { userId: payee.userId }, data: { usdcAccountReady: false } }),
+    );
+    try {
+      const without = await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "2" });
+      expect(without.json().error.message, "Without fliq's fee payer the account cannot be opened").toBe(
+        "They cannot receive dollars yet.",
+      );
+      paysFees = true;
+      const small = await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "0.50" });
+      expect(small.json().error.message).toBe("They have never held dollars, so the first send must be at least $1.");
+      preparedOpen.length = 0;
+      const draft = await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "2" });
+      expect(draft.statusCode).toBe(201);
+      expect(preparedOpen).toEqual([true]);
+    } finally {
+      paysFees = false;
+      accounts.add(payee.address);
+    }
+  });
+
   it("drafts a send to a person that only that user's passkey can approve, then relays only what it drafted", async () => {
     const payer = await holder("payer", 50n);
     const payee = await holder("payee", 0n);
@@ -939,7 +964,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect(asked).toHaveLength(1);
   });
 
-  it("opens the USDC account of Paycrest's new deposit address before the cash-out transfer", async () => {
+  it("opens the USDC account of Paycrest's new deposit address only inside the send the user signs", async () => {
     const user = await holder("cashacct", 60n);
     const recipientId = await savedBank(user.userId);
     accounts.delete(PAYCREST_ADDRESS);
@@ -950,14 +975,18 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       accounts.add(wallet.address);
       return "open-deposit";
     };
+    paysFees = true;
+    preparedOpen.length = 0;
     try {
       const draft = await call(user.access, "POST", "/sends/dollars", {
         to: { recipient_id: recipientId },
         usd: "50",
       });
       expect(draft.statusCode).toBe(201);
-      expect(openedFor).toEqual([PAYCREST_ADDRESS]);
+      expect(openedFor, "A draft alone must cost fliq's fee payer nothing").toEqual([]);
+      expect(preparedOpen).toEqual([true]);
     } finally {
+      paysFees = false;
       wallets.openUsdcAccount = openUsdcAccount;
       accounts.add(PAYCREST_ADDRESS);
     }
@@ -1093,7 +1122,7 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     ).not.toBeNull();
   });
 
-  it("opens each new wallet's USDC account through the fee payer, and marks it once it exists", async () => {
+  it("opens a wallet's USDC account only once money is coming, never at signup, and marks it once it exists", async () => {
     const { userId } = await signedUp("sweep");
     const address = `sweep${suffix}`.padEnd(32, "1");
     await unit((tx) =>
@@ -1111,14 +1140,19 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
 
     feePayer = "Payer11111111111111111111111111";
     try {
+      await solana.sweep(unit);
+      expect(opened, "A wallet that never asked to receive costs fliq nothing").not.toContain(address);
+
       openFails = true;
-      await solana.openAccount(unit, userId);
+      await solana.ensureReceiving(unit, userId);
       openFails = false;
       expect(opened).not.toContain(address);
       await solana.sweep(unit);
       expect(opened, "A failed try waits before the next").not.toContain(address);
 
-      await unit((tx) => tx.solanaWallet.update({ where: { userId }, data: { usdcAccountTried: null } }));
+      await unit((tx) =>
+        tx.solanaWallet.update({ where: { userId }, data: { usdcAccountTried: new Date(0) } }),
+      );
       await solana.sweep(unit);
       expect(opened.filter((item) => item === address)).toHaveLength(1);
       const sent = await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId } }));
@@ -1129,6 +1163,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       expect(
         (await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId } }))).usdcAccountReady,
       ).toBe(true);
+      await solana.ensureReceiving(unit, userId);
+      expect(opened.filter((item) => item === address), "An open account is never paid for again").toHaveLength(1);
     } finally {
       feePayer = null;
       openFails = false;
@@ -1240,11 +1276,32 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     await unit((tx) =>
       tx.solanaWallet.update({ where: { userId: user.userId }, data: { usdcAccountReady: false } }),
     );
+    accounts.delete(user.address);
+    try {
+      const reply = await call(user.access, "POST", "/topups/bank", {
+        naira: "2000",
+        kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", nin: "12345678901" },
+      });
+      expect(reply.json().error.code).toBe("cannot_receive_yet");
+    } finally {
+      accounts.add(user.address);
+    }
+  });
+
+  it("opens the wallet's USDC account when a top-up starts, and checks the chain before refusing", async () => {
+    const user = await holder("lateacct", 0n);
+    await savedBank(user.userId);
+    await unit((tx) =>
+      tx.solanaWallet.update({ where: { userId: user.userId }, data: { usdcAccountReady: false } }),
+    );
     const reply = await call(user.access, "POST", "/topups/bank", {
       naira: "2000",
       kyc: { full_name: "Tobi Adebayo", birth_date: "1990-01-01", nin: "12345678901" },
     });
-    expect(reply.json().error.code).toBe("cannot_receive_yet");
+    expect(reply.statusCode, "A stale flag must not refuse a wallet Solana shows as open").toBe(201);
+    expect(
+      (await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId: user.userId } }))).usdcAccountReady,
+    ).toBe(true);
   });
 
   it("bridges a top-up Paycrest paid to the Base hop: one burn to the user's USDC account, then delivered", async () => {

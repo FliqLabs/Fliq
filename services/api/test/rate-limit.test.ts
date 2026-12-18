@@ -63,6 +63,25 @@ describe("request pipeline", () => {
     expect((await app.inject({ method: "GET", url: "/v1/health" })).statusCode).toBe(200);
   });
 
+  it("caps new accounts per IP per day, on top of the sign-in bucket", async () => {
+    let now = 0;
+    const app = buildApp({
+      config,
+      unit: idle as never,
+      limiter: new MemoryLimiter(() => now),
+      handlers: { finishPasskeyRegistration: ok, getHealth: ok },
+    });
+    const statuses = [];
+    for (let i = 0; i < 21; i++) {
+      now += 60_000; // a minute apart, so only the daily bucket can refuse
+      statuses.push((await app.inject({ method: "POST", url: "/v1/auth/passkeys/register/verify" })).statusCode);
+    }
+    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
+    expect(statuses.at(-1)).toBe(429);
+    now += 60 * 60_000;
+    expect((await app.inject({ method: "POST", url: "/v1/auth/passkeys/register/verify" })).statusCode).not.toBe(429);
+  });
+
   it("limits signed-in users per user, not per address", async () => {
     const app = appWith();
     for (let i = 0; i < 60; i++) await app.inject({ method: "GET", url: "/v1/health" });
