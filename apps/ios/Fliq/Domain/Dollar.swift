@@ -141,8 +141,14 @@ struct BankTopUp: Codable, Sendable, Equatable {
         case created
         case paidIn = "paid_in"
         case delivered, refunding, refunded, expired, failed
+        /// A state this build doesn't know yet. Treated as still moving, so the screen keeps watching.
+        case unknown
 
-        var isOpen: Bool { self == .created || self == .paidIn || self == .refunding }
+        var isOpen: Bool { self == .created || self == .paidIn || self == .refunding || self == .unknown }
+
+        init(from decoder: Decoder) throws {
+            self = State(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
     }
 
     let topupId: String

@@ -80,14 +80,7 @@ struct SettingsView: View {
         }
         .confirmationDialog("Sign out of fliq on this iPhone?", isPresented: $confirmingSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) {
-                environment.accounts.clear()
-                environment.wallets.clear()
-                environment.router.reset()
-                profile.signOut()
-                Task {
-                    await PushNotifications.shared.signOut()
-                    await environment.api.signOut()
-                }
+                Task { await environment.signOut() }
             }
         } message: {
             Text("Your money stays in your account. You can sign back in with your passkey.")

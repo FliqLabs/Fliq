@@ -132,6 +132,7 @@ struct NairaTopUpView: View {
     private var buttonTitle: String {
         if model.isWorking { return "Getting bank details" }
         if model.isOverLimit { return "₦5,000,000 at most per top-up" }
+        if model.isUnderMinimum { return "₦2,000 at least" }
         guard let naira = model.naira else { return "Enter an amount" }
         if environment.accounts.own == nil { return "Add your bank to continue" }
         return model.needsIdentity ? "Verify, then add \(Money.local(naira, .ngn))" : "Get bank details"

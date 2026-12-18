@@ -230,16 +230,36 @@ final class AppEnvironment {
         return HTTPClient(baseURL: base, apiKey: info["FliqAPIKey"] as? String ?? "")
     }
 
-    /// The API refused the session for good: back to sign-in, keeping this iPhone's saved accounts and its device key.
+    /// The API refused the session for good: back to sign-in. The next one in may be someone else, so nothing of this
+    /// account stays: not its balance, history, saved banks and wallets, name, Earn or money on its way.
     func signedOutByServer() {
+        forgetAccount()
+    }
+
+    /// Sign out from Settings. Also drops this iPhone's send key, which belongs to this account's wallet.
+    func signOut() async {
+        forgetAccount()
+        DeviceSendKey.forget()
+        await PushNotifications.shared.signOut()
+        await api.signOut()
+    }
+
+    private func forgetAccount() {
         router.reset()
         riseCheck?.cancel()
         hasReadBalance = false
         flight.forget()
         profile.signOut()
         vault.forget()
+        oldVault.forget()
         activity.forget()
         dollar?.forget()
+        home.forget()
+        accounts.clear()
+        wallets.clear()
+        earn = nil
+        kyc = nil
+        Self.verifiedNames.delete(Self.verifiedNameKey)
         rail = .vault
         railChecked = false
         MoneyRail.forget()
@@ -248,10 +268,8 @@ final class AppEnvironment {
 
     /// Forgot the app passcode: sign out and clear the lock. Signing back in with the passkey loses nothing.
     func forgotPasscode() async {
-        await PushNotifications.shared.signOut()
-        await api.signOut()
         lock.reset()
-        signedOutByServer()
+        await signOut()
     }
 
     /// Reads the balance from the API. On fixtures the vault mirrors this device's own top-ups and payouts.

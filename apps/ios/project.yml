@@ -3,7 +3,7 @@ name: Fliq
 configs:
   Debug: debug
   Release: release
-  Mainnet: debug
+  Mainnet: release
 
 options:
   bundleIdPrefix: cash.fliq

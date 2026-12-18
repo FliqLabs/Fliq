@@ -222,12 +222,14 @@ final class MoveDollarsModel {
 
     /// Face ID on a phone. UI tests have none, so they get a stand-in that takes a moment like the real sheet does.
     static func forThisBuild() -> MoveDollarsModel {
+        #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
             return MoveDollarsModel { _ in
                 try await Task.sleep(for: .seconds(1))
                 return (Data("{}".utf8), nil)
             }
         }
+        #endif
         return MoveDollarsModel { options in
             let passkeys = PasskeyAuthenticator()
             let credential = try await passkeys.register(options)

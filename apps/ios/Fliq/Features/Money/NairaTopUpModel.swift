@@ -11,6 +11,8 @@ final class NairaTopUpModel {
     }
 
     static let maxNaira = 5_000_000
+    /// About $1.40: below this the provider's fees eat most of it. The API refuses less too.
+    static let minNaira = 2_000
     static let pollInterval: Duration = .seconds(5)
 
     private(set) var stage: Stage = .amount
@@ -34,9 +36,11 @@ final class NairaTopUpModel {
         self.needsIdentity = needsIdentity
     }
 
-    var naira: Int? { Int(text).flatMap { (1...Self.maxNaira).contains($0) ? $0 : nil } }
+    var naira: Int? { Int(text).flatMap { (Self.minNaira...Self.maxNaira).contains($0) ? $0 : nil } }
 
     var isOverLimit: Bool { (Int(text) ?? 0) > Self.maxNaira }
+
+    var isUnderMinimum: Bool { (Int(text) ?? 0) > 0 && (Int(text) ?? 0) < Self.minNaira }
 
     /// Roughly what lands, at the live rate. Nil until there is an amount and a rate.
     var dollarsEstimate: Decimal? {
