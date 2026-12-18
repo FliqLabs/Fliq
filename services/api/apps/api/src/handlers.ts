@@ -239,7 +239,6 @@ export function createHandlers({
       if (solana && "value" in outcome) await solana.provision(tx, outcome.value.user.user_id, credential);
       return outcome;
     });
-    if (solana && "value" in outcome) await solana.openAccount(unit, outcome.value.user.user_id);
     return outcome;
   };
   const walletForExistingAccount = async (
@@ -252,7 +251,6 @@ export function createHandlers({
     // that fails to be made must never leave the account without a passkey that signs in.
     await unit((tx) => finishWalletPasskey(tx, config, userId, challengeId, credential));
     await unit((tx) => wallets.provision(tx, userId, credential));
-    await wallets.openAccount(unit, userId);
     return wallets.getWallet(unit, userId);
   };
   const keyId = (request: FastifyRequest) => (request.params as { keyId: string }).keyId;
@@ -835,6 +833,7 @@ export function createHandlers({
           name,
           code,
           body<{ token: DepositToken; chain: DepositChain }>(request),
+          solana ? (payee) => solana.ensureReceiving(unit, payee) : undefined,
         ),
       };
     },
@@ -913,11 +912,15 @@ export function createHandlers({
     estimateDeposit: async (request) => {
       const { token, chain, amount } = request.query as { token?: string; chain?: string; amount?: string };
       const input = { token: token as DepositToken, chain: chain as DepositChain, amount: amount ?? "" };
+      if (solana && (request.query as { to?: string }).to === "wallet")
+        await solana.ensureReceiving(unit, auth(request).userId);
       return { status: 200, body: await deposits.estimate(unit, auth(request).userId, input) };
     },
     createDeposit: async (request) => {
       ops.assertRunning("deposits");
       await ops.assertRoomInVault();
+      if (solana && body<DepositInput>(request)?.to === "wallet")
+        await solana.ensureReceiving(unit, auth(request).userId);
       const reply = await withIdempotency(unit, auth(request).userId, request, async (tx) => ({
         status: 201,
         body: await deposits.create(tx, auth(request).userId, body<DepositInput>(request)),
@@ -1007,7 +1010,10 @@ function moneyHandlers({
       ? {
           createBankTopUp: async (request: FastifyRequest) => ({
             status: 201,
-            body: await topUps.create(unit, userId(request), body<TopUpInput>(request)),
+            body: await (async () => {
+              await solana.ensureReceiving(unit, userId(request));
+              return topUps.create(unit, userId(request), body<TopUpInput>(request));
+            })(),
           }),
           getKyc: async (request: FastifyRequest) => ({
             status: 200,
@@ -1057,7 +1063,10 @@ function moneyHandlers({
       status: 200,
       body: await solana.balance(unit, userId(request), homeRate),
     }),
-    getMoneyWallet: async (request) => ({ status: 200, body: await solana.getWallet(unit, userId(request)) }),
+    getMoneyWallet: async (request) => {
+      await solana.ensureReceiving(unit, userId(request));
+      return { status: 200, body: await solana.getWallet(unit, userId(request)) };
+    },
     draftDollarSend: async (request) => ({
       status: 201,
       body: await solana.draft(unit, userId(request), body<DraftInput>(request)),

@@ -161,9 +161,15 @@ export async function payRequestDeposit(
   label: string,
   code: string,
   input: { token: DepositToken; chain: DepositChain },
+  // Opens the payee's USDC account before money is routed to it; fliq opens accounts only when money is coming.
+  ensureReceiving?: (userId: string) => Promise<void>,
 ) {
   if (!DOLLAR_TOKENS.has(input.token))
     throw invalidRequest("This request is in dollars; pay it with USDC or USDT.");
+  if (ensureReceiving) {
+    const payee = await unit(async (tx) => (await findPublic(tx, config, label, code)).user.id);
+    await ensureReceiving(payee);
+  }
   return unit(async (tx) => {
     const { user, request } = await findPublic(tx, config, label, code);
     if (request.state !== "open") throw conflict(`This request is ${request.state}.`);
