@@ -269,7 +269,7 @@ describe.skipIf(!enabled)("the app's activity, agents, requests and settings", (
       const pay = await signDelegate({ ...newUser(payer.account), accountId: payer.account }, { receiverId: config.vaultAccount, methodName: "transfer", deposit: 1n, args: { to_account: moved.account, amount: "5000000" } });
       const refused = await send("POST", "/v1/relays", { signed_delegate: pay.base64 }, payer.headers);
       expect(refused.statusCode).toBe(409);
-      expect(refused.json().error).toMatchObject({ code: "conflict", message: "This person has moved to the new fliq. Update your app to pay them." });
+      expect(refused.json().error).toMatchObject({ code: "conflict", message: "This person has moved to the new fliq. Move to your dollar wallet on the home screen to pay them." });
       expect(relayed).toBe(0);
     } finally {
       await unit((tx) => tx.solanaWallet.deleteMany({ where: { userId: movedId } }));
