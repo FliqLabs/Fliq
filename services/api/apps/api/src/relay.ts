@@ -253,7 +253,7 @@ async function refuseUpgradedRecipient(
     const user = await tx.user.findFirst({ where: { nearAccount: to }, select: { id: true } });
     return user ? tx.solanaWallet.findUnique({ where: { userId: user.id }, select: { id: true } }) : null;
   });
-  if (upgraded) throw conflict("This person has moved to the new fliq. Update your app to pay them.");
+  if (upgraded) throw conflict("This person has moved to the new fliq. Move to your dollar wallet on the home screen to pay them.");
 }
 
 // Which key a key-change delegate adds or removes. The relayer has already verified it, so a failure to read it here
