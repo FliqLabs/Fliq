@@ -305,7 +305,9 @@ describe.skipIf(!enabled)("the app's activity, agents, requests and settings", (
     const reserve = () => app.inject({ method: "POST", url: `/v1/pay/${frank.name}/${request.code}/deposits`, payload: { token: "usdc", chain: "base" } });
     const deposit = (await reserve()).json();
     expect(deposit).toMatchObject({ state: "waiting", amount: "12.00" });
-    expect((await reserve()).json().deposit_id).toBe(deposit.deposit_id);
+    const second = (await reserve()).json();
+    expect(second.deposit_id, "A second payer never gets the first payer's one-use address").not.toBe(deposit.deposit_id);
+    expect(second.address).not.toBe(deposit.address);
     expect((await app.inject({ method: "POST", url: `/v1/pay/${frank.name}/${request.code}/deposits`, payload: { token: "btc", chain: "bitcoin" } })).statusCode).toBe(400);
 
     // An open address that has taken a transfer, even one 1Click has not reported yet, is never handed back (5 Dec).
