@@ -24,6 +24,8 @@ export type KycStatus = { status: "required" | "done" };
 
 // ₦5,000,000, inside Paycrest's 10,000 USD per-order limit for NGN to USDC on Base.
 export const MAX_TOPUP_NAIRA_MINOR = 500_000_000n;
+// ₦2,000, about $1.40: below it the provider's fees take most of the top-up.
+export const MIN_TOPUP_NAIRA_MINOR = 200_000n;
 const ELEVEN_DIGITS = /^[0-9]{11}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const ORDER = ["created", "paid_in", "bridging", "delivered"];
@@ -363,6 +365,7 @@ function nairaOf(value: string): bigint {
   const minor = typeof value === "string" ? parseUnits(value, 2) : null;
   if (minor === null || minor <= 0n) throw invalidRequest('naira must be an amount such as "20000".');
   if (minor > MAX_TOPUP_NAIRA_MINOR) throw invalidRequest("The most you can add at once is ₦5,000,000.");
+  if (minor < MIN_TOPUP_NAIRA_MINOR) throw invalidRequest("The least you can add at once is ₦2,000.");
   return minor;
 }
 
