@@ -661,10 +661,9 @@ export function createDeposits(deps: DepositDeps) {
         data: { ...data, polledAt: at, updatedAt: next.state === current.state ? current.updatedAt : at },
       });
       // A deposit to a Solana wallet is already in the wallet when 1Click says it landed: the vault has nothing to credit.
-      if (landedNow && !saved.solanaAddress) {
+      if (landedNow && !saved.solanaAddress)
         await postEntry(tx, vaultCredited(saved.id, saved.account, "USDC", saved.landedUnits as bigint));
-        await markRequestPaid(tx, saved);
-      }
+      if (landedNow) await markRequestPaid(tx, saved);
       return {
         updated: saved,
         landed: landedNow,
