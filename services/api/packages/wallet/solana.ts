@@ -109,7 +109,8 @@ export async function usdcBalance(rpc: SolanaRpc, owner: string): Promise<bigint
 
 // fliq's fee payer pays the network fee, so the sender's wallet needs no SOL and Turnkey needs no gas sponsorship:
 // the user's passkey signs only the transfer (docs/adr/0002). Without feePayer the sender pays its own fee.
-// The recipient's USDC account must exist, unless openAccount lets the fee payer open it in the same transaction.
+// The recipient's USDC account must exist, unless openAccount lets the fee payer open it in the same transaction. A
+// sender paying its own fee may open it only when named as feePayer too: fliq's treasury is, a user's wallet never.
 export async function prepareUsdcTransfer(
   rpc: SolanaRpc,
   input: { from: string; to: string; units: bigint; memo?: string; feePayer?: string; openAccount?: boolean },
@@ -121,7 +122,7 @@ export async function prepareUsdcTransfer(
   const destination = await usdcAccountOf(to);
   const instructions: Instruction[] = [];
   if (!(await accountExists(rpc, destination))) {
-    if (!input.openAccount || payer === from)
+    if (!input.openAccount || (payer === from && input.feePayer === undefined))
       throw new SolanaError("The recipient has no USDC account yet", "no_usdc_account");
     instructions.push(
       getCreateAssociatedTokenIdempotentInstruction({
@@ -196,7 +197,13 @@ export async function sendTreasuryUsdc(
   payer: FeePayer,
   input: { to: string; units: bigint; memo?: string },
 ): Promise<string> {
-  const prepared = await prepareUsdcTransfer(rpc, { from: payer.address, ...input });
+  // The treasury pays the rent for a wallet that has never held dollars, such as one made by moving from the vault.
+  const prepared = await prepareUsdcTransfer(rpc, {
+    from: payer.address,
+    feePayer: payer.address,
+    openAccount: true,
+    ...input,
+  });
   return signAndSend(rpc, payer, prepared.unsignedTransaction);
 }
 
