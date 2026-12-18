@@ -81,10 +81,14 @@ describe.skipIf(!enabled)("running the vault migration plan", () => {
         address: `migready${suffix}`.padEnd(32, "1"),
         units: "20000000",
       },
+      {
+        near_account: `mignotready${suffix}.fliq.near`,
+        address: `mignotready${suffix}`.padEnd(32, "1"),
+        units: "1000000",
+      },
     ]);
-    expect(result.skipped.map((entry) => entry.reason)).toEqual([
+    expect(result.skipped.map((entry) => entry.reason), "A wallet with no USDC account is paid too").toEqual([
       "no wallet yet",
-      "wallet cannot receive yet",
     ]);
     expect(paid).toEqual([]);
   });
@@ -122,12 +126,18 @@ describe.skipIf(!enabled)("running the vault migration plan", () => {
   it("pays each ready holder once, and never again on a second run", async () => {
     const text = await planText();
     const first = await runMigration({ db, view, planText: text, executeHash: sha256(text), pay });
-    expect(first.paid).toEqual([{ near_account: `migready${suffix}.fliq.near`, signature: "sig-1" }]);
-    expect(paid).toEqual([{ address: `migready${suffix}`.padEnd(32, "1"), units: 20_000_000n }]);
+    expect(first.paid).toEqual([
+      { near_account: `migready${suffix}.fliq.near`, signature: "sig-1" },
+      { near_account: `mignotready${suffix}.fliq.near`, signature: "sig-2" },
+    ]);
+    expect(paid).toEqual([
+      { address: `migready${suffix}`.padEnd(32, "1"), units: 20_000_000n },
+      { address: `mignotready${suffix}`.padEnd(32, "1"), units: 1_000_000n },
+    ]);
 
     const second = await runMigration({ db, view, planText: text, executeHash: sha256(text), pay });
     expect(second.paid).toEqual([]);
     expect(second.skipped[0]?.reason).toBe("already paid in sig-1");
-    expect(paid).toHaveLength(1);
+    expect(paid).toHaveLength(2);
   });
 });

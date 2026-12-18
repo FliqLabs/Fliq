@@ -10,7 +10,7 @@ export type Row = {
   reserved_units: string;
   solana_address: string | null;
   send_units: string;
-  status: "ready" | "no wallet yet" | "wallet cannot receive yet" | "nothing to move" | "has reserved funds";
+  status: "ready" | "no wallet yet" | "nothing to move" | "has reserved funds";
 };
 
 export type Plan = { generated_at: string; vault: string; total_units: string; holders: Row[] };
@@ -172,23 +172,25 @@ async function solanaWallets(db: PrismaClient) {
 function statusOf(
   available: bigint,
   reserved: bigint,
-  wallet: { usdcAccountReady: boolean } | null,
+  wallet: unknown,
 ): Row["status"] {
   if (reserved > 0n) return "has reserved funds";
   if (available === 0n) return "nothing to move";
   if (!wallet) return "no wallet yet";
-  return wallet.usdcAccountReady ? "ready" : "wallet cannot receive yet";
+  // A wallet without a USDC account is still paid: the treasury opens the account in the same transfer.
+  return "ready";
 }
 
 // The public NEAR RPC answers 429 to a burst of views, so each holder is read with a pause and a few retries.
 export function pacedView(view: (account: string) => Promise<unknown>): ViewBalance {
   return async (account) => {
     for (let attempt = 1; ; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
+      // Public NEAR RPCs answer 429 for a while once limited, so later tries wait up to 10 seconds.
+      await new Promise((resolve) => setTimeout(resolve, attempt === 1 ? 300 : Math.min(10_000, 1_000 * 2 ** attempt)));
       try {
         return (await view(account)) as Record<string, unknown> | null;
       } catch (error) {
-        if (attempt >= 5) throw error;
+        if (attempt >= 8) throw error;
       }
     }
   };

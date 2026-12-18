@@ -219,6 +219,24 @@ describe("fliq's fee payer pays the fee", () => {
     expect(message.instructions).toHaveLength(2);
   });
 
+  it("lets fliq's treasury open a new wallet's account when it pays, but never a user paying its own fee", async () => {
+    const { user, payer } = await keys();
+    const to = (await generateKeyPairSigner()).address;
+    await expect(
+      prepareUsdcTransfer(fakeRpc(new Set()), { from: user.address, to, units: 1n, openAccount: true }),
+    ).rejects.toMatchObject({ code: "no_usdc_account" });
+    const prepared = await prepareUsdcTransfer(fakeRpc(new Set()), {
+      from: payer.address,
+      to,
+      units: 1_000_000n,
+      feePayer: payer.address,
+      openAccount: true,
+    });
+    const { message } = decode(prepared.unsignedTransaction);
+    expect(message.feePayer.address).toBe(payer.address);
+    expect(message.instructions, "Open the account, then transfer").toHaveLength(2);
+  });
+
   it("adds the fee payer's signature to what the user signed and sends it, and refuses any other transaction", async () => {
     const { user, payer } = await keys();
     const to = (await generateKeyPairSigner()).address;
