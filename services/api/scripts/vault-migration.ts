@@ -102,6 +102,9 @@ export async function runMigration(input: {
   if (input.executeHash !== null && input.executeHash !== planHash)
     throw new Error(`--execute needs this plan's sha256, ${planHash}.`);
 
+  // Reading every vault balance takes minutes, and Railway's proxy drops a connection left idle that long.
+  await db.$disconnect();
+  await db.$connect();
   const done = await db.vaultMigrationPayment.findMany({ select: { userId: true, signature: true } });
   const paidBefore = new Map(done.map((row) => [row.userId, row.signature]));
   const result: RunResult = {
