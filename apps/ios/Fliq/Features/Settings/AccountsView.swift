@@ -64,7 +64,7 @@ struct AccountsView: View {
                         .foregroundStyle(Theme.onInverse)
                         .padding(.horizontal, 18)
                         .frame(height: 50)
-                        .background(Theme.inverse, in: Capsule())
+                        .fliqPrimaryFill(Capsule())
                         .shadow(color: Theme.shade(0.5), radius: 15, y: 10)
                 }
             }

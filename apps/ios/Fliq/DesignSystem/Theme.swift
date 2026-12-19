@@ -34,6 +34,12 @@ enum Theme {
     /// The high-contrast fill for the main action (a white pill in dark, a black pill in light) and what sits on it.
     static let inverse = Color(dark: 0xFFFFFF, light: 0x0A0A0A)
     static let onInverse = Color(dark: 0x000000, light: 0xFFFFFF)
+    /// The tint for the main action's Liquid Glass: dense enough that the label keeps strong contrast.
+    static let primaryGlassTint = Color(UIColor { traits in
+        traits.userInterfaceStyle == .light
+            ? UIColor.black.withAlphaComponent(0.85)
+            : UIColor.white.withAlphaComponent(0.9)
+    })
     /// Recessed and raised panels that were near-black in the dark design.
     static let well = Color(dark: 0x000000, light: 0xF2F2F2)
     static let inset = Color(dark: 0x0E0E0E, light: 0xF2F2F2)

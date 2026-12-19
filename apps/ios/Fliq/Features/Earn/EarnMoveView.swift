@@ -251,7 +251,7 @@ struct EarnMoveView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(Theme.onInverse)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Theme.inverse, in: Capsule())
+                .fliqPrimaryFill(Capsule())
         }
         .buttonStyle(.pressable(scale: 0.97))
         .padding(.bottom, 8)

@@ -13,6 +13,17 @@ extension View {
         }
     }
 
+    /// The main action's fill: tinted Liquid Glass on iOS 26 (near black in light, near white in dark), a solid
+    /// fill before that. The label on it uses `Theme.onInverse`.
+    @ViewBuilder
+    func fliqPrimaryFill<S: Shape>(_ shape: S, interactive: Bool = true) -> some View {
+        if #available(iOS 26.0, *) {
+            background { Color.clear.glassEffect(.regular.tint(Theme.primaryGlassTint).interactive(interactive), in: shape) }
+        } else {
+            background(Theme.inverse, in: shape)
+        }
+    }
+
     /// Ties two glass shapes together so they blend and morph into each other as they move.
     @ViewBuilder
     func fliqGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
@@ -105,5 +116,15 @@ struct FlowChips: SwiftUI.Layout {
             rows[rows.count - 1] = row
         }
         return rows
+    }
+}
+
+/// `fliqPrimaryFill` only when `on`, for buttons that switch between the main action and a plain one.
+struct PrimaryFillIf<S: Shape>: ViewModifier {
+    let on: Bool
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if on { content.fliqPrimaryFill(shape) } else { content }
     }
 }

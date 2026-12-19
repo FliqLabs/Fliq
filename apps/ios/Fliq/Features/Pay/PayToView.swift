@@ -389,7 +389,7 @@ struct PayToView: View {
                 .foregroundStyle(Theme.onInverse)
                 .padding(.horizontal, 22)
                 .frame(height: 52)
-                .background(Theme.inverse, in: Capsule())
+                .fliqPrimaryFill(Capsule())
                 .shadow(color: Theme.shade(0.5), radius: 16, y: 6)
         }
         .padding(.trailing, 16)

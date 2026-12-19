@@ -124,7 +124,7 @@ struct RecipientsView: View {
                     .foregroundStyle(Theme.onInverse)
                     .padding(.horizontal, 16)
                     .frame(height: 36)
-                    .background(Theme.inverse, in: Capsule())
+                    .fliqPrimaryFill(Capsule())
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("Add a bank account")

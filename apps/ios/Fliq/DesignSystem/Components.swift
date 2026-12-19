@@ -21,7 +21,7 @@ struct PrimaryButtonStyle: ButtonStyle {
                 if glass && isEnabled {
                     Color.clear.fliqGlass(shape, tint: Theme.wash(0.12), interactive: true)
                 } else if filled && isEnabled {
-                    shape.fill(Theme.inverse)
+                    Color.clear.fliqPrimaryFill(shape)
                 } else if isEnabled {
                     Color.clear.fliqGlass(shape, interactive: true)
                 }

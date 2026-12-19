@@ -121,7 +121,8 @@ struct EarnView: View {
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(primary ? Theme.onInverse : Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 54)
-                .background(primary ? Theme.textPrimary : Theme.surfaceRaised, in: Capsule())
+                .background { if !primary { Capsule().fill(Theme.surfaceRaised) } }
+                .modifier(PrimaryFillIf(on: primary, shape: Capsule()))
         }
         .buttonStyle(.pressable(scale: 0.97))
     }
