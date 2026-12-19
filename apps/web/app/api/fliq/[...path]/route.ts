@@ -1,3 +1,4 @@
+import { isSameOrigin } from "../../../lib/same-origin";
 import { NextRequest, NextResponse } from "next/server";
 import { CORRIDORS } from "../../../lib/corridors";
 
@@ -179,7 +180,7 @@ async function handle(request: NextRequest, context: RouteContext) {
     );
   }
 
-  if (method !== "GET" && request.headers.get("origin") !== request.nextUrl.origin) {
+  if (method !== "GET" && !isSameOrigin(request)) {
     return NextResponse.json(
       { error: { message: "Invalid request origin." } },
       { status: 403, headers: NO_STORE },

@@ -1,3 +1,4 @@
+import { isSameOrigin } from "../../../lib/same-origin";
 import { NextRequest, NextResponse } from "next/server";
 
 const ACCOUNT_ID = /^[a-z0-9][a-z0-9._-]{0,62}[a-z0-9]$/;
@@ -5,7 +6,7 @@ const PUBLIC_KEY = /^ed25519:[1-9A-HJ-NP-Za-km-z]{43,44}$/;
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(request: NextRequest) {
-  if (request.headers.get("origin") !== request.nextUrl.origin) {
+  if (!isSameOrigin(request)) {
     return NextResponse.json({ error: "Invalid request origin." }, { status: 403, headers: NO_STORE });
   }
 
