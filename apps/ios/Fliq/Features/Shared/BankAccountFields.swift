@@ -56,7 +56,7 @@ struct BankAccountFields: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
     }
 

@@ -205,8 +205,8 @@ private struct DoneStep: View {
                             .textSelection(.enabled)
                             .padding(14)
                     }
-                    .background(Color(hex: 0x0E0E0E), in: RoundedRectangle(cornerRadius: 14))
-                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Color.white.opacity(0.08)))
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: 14))
+                    .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.wash(0.08)))
 
                     Button {
                         UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: setup.snippet]],

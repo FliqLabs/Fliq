@@ -137,6 +137,8 @@ struct ScanToPayView: View {
             #endif
         }
         .onDisappear { setTorch(false) }
+        // The camera is always a dark surface, so this screen stays dark in light mode too.
+        .environment(\.colorScheme, .dark)
     }
 
     // MARK: Camera
@@ -166,7 +168,7 @@ struct ScanToPayView: View {
     private var viewfinder: some View {
         VStack(spacing: 22) {
             RoundedRectangle(cornerRadius: 32)
-                .strokeBorder(Color.white.opacity(model.isScanning ? 0.9 : 0.3), lineWidth: 3)
+                .strokeBorder(Theme.wash(model.isScanning ? 0.9 : 0.3), lineWidth: 3)
                 .frame(width: 270, height: 270)
                 .accessibilityHidden(true)
             if model.isScanning {
@@ -262,7 +264,7 @@ private struct ScanResultCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fliqGlass(RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.wash(0.06)))
         .foregroundStyle(Theme.textPrimary)
     }
 

@@ -45,7 +45,7 @@ struct DollarPickView: View {
         }
         .padding(.horizontal, 18)
         .frame(height: 56)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .background(Theme.wash(0.06), in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.hairline))
     }
 
@@ -130,7 +130,7 @@ struct DollarBankSendView: View {
             }
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
     }
 

@@ -12,6 +12,8 @@ struct HomeView: View {
     var onSend: () -> Void = {}
     var onGetPaid: () -> Void = {}
     var onSendToBank: () -> Void = {}
+    var onEarn: () -> Void = {}
+    var onOpenFlight: (MoneyInFlight.Trip) -> Void = { _ in }
     @State private var selected: ActivityLine?
     @Environment(AppEnvironment.self) private var environment
     /// Remembered on this iPhone, so the balance stays hidden after the app is closed.
@@ -31,19 +33,21 @@ struct HomeView: View {
                         actions
                             .padding(.horizontal, 16)
                             .padding(.top, 36)
-                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid)
+                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid, onEarn: onEarn)
                             .padding(.top, 36)
-                        Spacer(minLength: 24)
+                        Spacer(minLength: hasFinished ? 24 : 14)
                     }
-                    .frame(minHeight: max(0, proxy.size.height - Self.recentPeek))
+                    .frame(minHeight: max(0, proxy.size.height - (hasFinished ? Self.recentPeek : Self.emptyPeek)))
                     VStack(spacing: 12) {
                         // Money on its way gets its own live card, so Recent shows what has finished.
                         let lines = activity?.lines ?? []
-                        let finished = lines.filter { $0.outcome != .moving }.prefix(4)
-                        if !finished.isEmpty {
-                            HomeRecentCard(lines: Array(finished), onSeeAll: onSeeAll) { selected = $0 }
-                        }
-                        ForEach(lines.filter { $0.outcome == .moving }.prefix(2)) { line in
+                        let pilled = environment.flight.outcome == .moving ? lines.first(where: environment.flight.shows)?.id : nil
+                        let finished = lines.filter { $0.outcome != .moving && $0.id != pilled }.prefix(4)
+                        HomeRecentCard(
+                            lines: Array(finished), isEmpty: activity?.hasLoaded ?? true, isStarting: lines.contains { $0.outcome == .moving } || pilled != nil,
+                            onSeeAll: onSeeAll
+                        ) { selected = $0 }
+                        ForEach(lines.filter { $0.outcome == .moving && !environment.flight.shows($0) && !environment.flight.hasEnded($0) }.prefix(2)) { line in
                             HomeInProgressCard(line: line) { selected = $0 }
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -62,10 +66,16 @@ struct HomeView: View {
             }
         }
         .background(Theme.ground.ignoresSafeArea())
+        .overlay(alignment: .top) { flightPill }
+        .onChange(of: activity?.rows, initial: true) { environment.syncFlight() }
+        .onChange(of: activity?.hasLoaded) { environment.syncFlight() }
+        .onChange(of: environment.flight.trip == nil) { _, free in
+            if free { environment.syncFlight() }
+        }
         .task { await model.load() }
         // While something is on its way, Home checks every few seconds, so the card turns into a Recent row when it lands.
-        .task(id: isMoving) {
-            while isMoving, !Task.isCancelled {
+        .task(id: isMoving || environment.flight.isExpecting) {
+            while isMoving || environment.flight.isExpecting, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 await onRefresh()
             }
@@ -74,7 +84,7 @@ struct HomeView: View {
             ActivityDetailSheet(line: line, onReceipt: onOpenPayout)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
     }
 
@@ -93,6 +103,9 @@ struct HomeView: View {
             .accessibilityLabel("Profile")
             Spacer()
             Wordmark()
+                .opacity(environment.flight.isOnHome ? 0 : 1)
+                .blur(radius: environment.flight.isOnHome ? 6 : 0)
+                .animation(.smooth(duration: 0.3), value: environment.flight.isOnHome)
             Spacer()
             Button(action: onQR) {
                 Icon("qrcode", size: 22)
@@ -106,9 +119,34 @@ struct HomeView: View {
         .padding(.top, 16)
     }
 
+    /// Money on its way, out or in, sits where the name is, and stays there while Home scrolls.
+    private var flightPill: some View {
+        ZStack {
+            if environment.flight.isOnHome, let trip = environment.flight.trip {
+                FlightPill(flight: environment.flight, trip: trip, hidesAmount: hidesBalance) {
+                    if case .line(let line) = trip.source {
+                        selected = activity?.lines.first(where: environment.flight.shows) ?? line
+                        if environment.flight.outcome != .moving { environment.flight.dismiss() }
+                    } else {
+                        onOpenFlight(trip)
+                    }
+                }
+                .id(trip.id)
+                .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.35), value: environment.flight.trip?.id)
+        .padding(.horizontal, 68)
+        .padding(.top, 13)
+    }
+
     static let hiddenAmount = "••••"
     /// How much of Recent shows above the tab bar before scrolling: its heading and about two and a half rows.
     static let recentPeek: CGFloat = 228
+    /// The empty Recent card fits whole above the tab bar.
+    static let emptyPeek: CGFloat = 264
+
+    private var hasFinished: Bool { activity?.lines.contains { $0.outcome != .moving } ?? false }
 
     private var actions: some View {
         HStack(spacing: 10) {
@@ -200,7 +238,7 @@ struct HomeView: View {
                     let dollars = Text("$" + Money.dollars(model.balance)).fontWeight(.medium).foregroundStyle(Theme.textPrimary)
                     Text("\(dollars) · $1 = \(value)")
                 } else {
-                    Text("$1 = \(value) · \(rate.providersQuoting) quoting")
+                    Text("$1 = \(value)")
                 }
             }
             .font(.system(size: 13))

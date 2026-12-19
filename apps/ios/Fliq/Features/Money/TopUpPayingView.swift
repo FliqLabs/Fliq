@@ -15,21 +15,32 @@ struct TopUpPayingView: View {
     /// Paycrest's exact figure, kobo included: a transfer short by even 14 kobo is sent back.
     private var exact: Decimal { Decimal(string: topUp.naira, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
     private var received: Bool { topUp.state == .paidIn }
+    /// Moves every second, so the account leaves the screen the moment its time is up.
+    @State private var now = Date()
+    /// Paycrest stops watching the account at payBy: the number is never shown or copied after that.
+    private var closed: Bool { !received && now >= topUp.payBy }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 header
-                if !received { payFromCard }
-                accountCard
-                TopUpProgress(received: received, sent: sent)
+                if closed {
+                    closedCard
+                } else {
+                    if !received { payFromCard }
+                    accountCard
+                    TopUpProgress(received: received, sent: sent)
+                }
             }
             .padding(.top, 12)
         }
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 10) {
-                if received || !sent {
+                if closed {
+                    Button("Start again", action: onDone)
+                        .buttonStyle(PrimaryButtonStyle(capsule: true, glass: true))
+                } else if received || !sent {
                     Button(received ? "Done" : "I've sent it") {
                         if received { onDone() } else { withAnimation(.smooth(duration: 0.3)) { sent = true } }
                     }
@@ -46,11 +57,31 @@ struct TopUpPayingView: View {
             .padding(.top, 8)
         }
         .sensoryFeedback(.success, trigger: copied) { _, now in now != nil }
+        .task {
+            while !Task.isCancelled {
+                now = Date()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private var closedCard: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("This account has closed")
+                .font(.system(size: 17, weight: .semibold))
+            Text("Don't send money to it. Start again for a new account. If you already sent money, keep your bank receipt and contact support.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fliqGlass(RoundedRectangle(cornerRadius: 24, style: .continuous))
     }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(received ? "Payment received" : sent ? "Watching for your transfer of" : "Send exactly")
+            Text(received ? "Payment received" : closed ? "Time ran out for" : sent ? "Watching for your transfer of" : "Send exactly")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .center, spacing: 12) {
@@ -60,7 +91,7 @@ struct TopUpPayingView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
-                if !received { copyButton(Self.plain(exact), key: "amount") }
+                if !received && !closed { copyButton(Self.plain(exact), key: "amount") }
             }
             if let requested, exact > Decimal(requested) {
                 Text("\(Money.local(requested, .ngn)) + \(Self.nairaText(exact - Decimal(requested))) Paycrest fee")
@@ -74,7 +105,7 @@ struct TopUpPayingView: View {
                     .frame(height: 28)
                     .background(Theme.confirmed.opacity(0.18), in: Capsule())
                     .foregroundStyle(Theme.confirmed)
-                if !received { Countdown(until: topUp.payBy) }
+                if !received && !closed { Countdown(until: topUp.payBy) }
             }
         }
     }
@@ -111,7 +142,7 @@ struct TopUpPayingView: View {
                 Text(String(topUp.bankName.prefix(1)))
                     .font(.system(size: 17, weight: .bold))
                     .frame(width: 40, height: 40)
-                    .background(Color.white.opacity(0.1), in: Circle())
+                    .background(Theme.wash(0.1), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(topUp.bankName).font(.system(size: 16, weight: .semibold))
                     Text(topUp.accountName).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(1)
@@ -119,7 +150,7 @@ struct TopUpPayingView: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(Theme.wash(0.08))
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Account number").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
@@ -191,7 +222,7 @@ private struct Countdown: View {
                 .padding(.horizontal, 10)
                 .frame(height: 28)
                 .foregroundStyle(left < 300 ? Theme.warning : Theme.textSecondary)
-                .background(Color.white.opacity(0.08), in: Capsule())
+                .background(Theme.wash(0.08), in: Capsule())
         }
     }
 }
@@ -230,7 +261,7 @@ private struct TopUpProgress: View {
                 case .active:
                     Circle().fill(Theme.warning).frame(width: 10, height: 10)
                         .overlay(Circle().stroke(Theme.warning.opacity(0.5), lineWidth: 6).scaleEffect(pulse ? 1.8 : 1).opacity(pulse ? 0 : 1))
-                case .waiting: Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
+                case .waiting: Circle().strokeBorder(Theme.wash(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
                 }
             }
             .frame(width: 22, height: 22)
@@ -244,7 +275,7 @@ private struct TopUpProgress: View {
 
     private func line(done: Bool) -> some View {
         Rectangle()
-            .fill(done ? Theme.confirmed : Color.white.opacity(0.12))
+            .fill(done ? Theme.confirmed : Theme.wash(0.12))
             .frame(width: 2, height: 18)
             .padding(.leading, 10)
     }

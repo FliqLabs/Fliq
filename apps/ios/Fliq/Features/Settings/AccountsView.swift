@@ -61,11 +61,11 @@ struct AccountsView: View {
                 Button(action: onAdd) {
                     IconLabel("Add account", icon: "plus")
                         .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(Theme.onInverse)
                         .padding(.horizontal, 18)
                         .frame(height: 50)
-                        .background(.white, in: Capsule())
-                        .shadow(color: .black.opacity(0.5), radius: 15, y: 10)
+                        .fliqPrimaryFill(Capsule())
+                        .shadow(color: Theme.shade(0.5), radius: 15, y: 10)
                 }
             }
             .padding(.bottom, 12)
@@ -92,7 +92,7 @@ struct AccountsView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 9)
                     .frame(height: 24)
-                    .background(Color(hex: 0x262626), in: Capsule())
+                    .background(Theme.divider, in: Capsule())
             }
         }
         .frame(height: 66)

@@ -13,7 +13,7 @@ struct LiveRatesSheet: View {
                 VStack(spacing: 4) {
                     Text("$1 after fees").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                     HeroAmount(symbol: rate.currency.symbol, value: rate.rate.formatted(.number.precision(.fractionLength(2))), size: 48)
-                    Text("Best of \(rate.providersQuoting) quoting · \(rate.provider.displayName)")
+                    Text("Paid out by \(rate.provider.displayName)")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.textSecondary)
                 }

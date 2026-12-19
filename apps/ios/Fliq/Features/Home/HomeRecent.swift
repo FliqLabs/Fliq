@@ -1,8 +1,13 @@
 import SwiftUI
 
-/// App Design v5 Home: the two newest things that moved money, with See all opening Activity.
+/// App Design v5 Home: the newest things that moved money, with See all opening Activity. It is always there: before the
+/// first one, it says so.
 struct HomeRecentCard: View {
     let lines: [ActivityLine]
+    /// Nothing has finished yet. False while the history is still being read, so nobody with a past sees "No transactions".
+    var isEmpty = false
+    /// The first one is on its way right now.
+    var isStarting = false
     let onSeeAll: () -> Void
     let onSelect: (ActivityLine) -> Void
 
@@ -23,17 +28,65 @@ struct HomeRecentCard: View {
                 .foregroundStyle(Theme.textSecondary)
             }
             .padding(.horizontal, 8)
-            VStack(spacing: 0) {
-                ForEach(lines) { line in
-                    Button { onSelect(line) } label: {
-                        ActivityCell(line: line, boxed: false, compact: true)
+            if !lines.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(lines) { line in
+                        Button { onSelect(line) } label: {
+                            ActivityCell(line: line, boxed: false, compact: true)
+                        }
+                        .buttonStyle(.pressable(scale: 0.98))
                     }
-                    .buttonStyle(.pressable(scale: 0.98))
                 }
+                .padding(.vertical, 8)
+                .fliqGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
+            } else if isEmpty {
+                NoTransactionsYet(isStarting: isStarting)
+            } else {
+                RoundedRectangle(cornerRadius: 26, style: .continuous)
+                    .fill(Theme.surface)
+                    .frame(height: NoTransactionsYet.height)
+                    .accessibilityLabel("Loading activity")
             }
-            .padding(.vertical, 8)
-            .fliqGlass(RoundedRectangle(cornerRadius: 26, style: .continuous))
         }
+    }
+}
+
+/// Recent before anything has moved: a dollar rolls through, turns into naira and rolls on.
+private struct NoTransactionsYet: View {
+    let isStarting: Bool
+    static let height: CGFloat = 134
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+        VStack(spacing: 0) {
+            CoinScene(still: 2.3) { context, size, t in
+                let floor = size.height - 1
+                let line = Path(CGRect(x: 0, y: floor, width: size.width, height: 1))
+                context.fill(line, with: .linearGradient(
+                    Gradient(colors: [.clear, Theme.wash(0.16), .clear]),
+                    startPoint: CGPoint(x: size.width * 0.12, y: 0), endPoint: CGPoint(x: size.width * 0.88, y: 0)
+                ))
+                CoinStroll(size: size, radius: 18, floor: floor).coin(at: t).draw(in: context)
+            }
+            .frame(height: 64)
+            Text(isStarting ? "Your first one is on its way" : "No transactions yet")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.top, 12)
+            Text(isStarting ? "It shows up here when it lands." : "Add or send money and it shows up here.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 3)
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height)
+        .clipShape(shape)
+        .fliqGlass(shape)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home.recent.empty")
     }
 }
 
@@ -45,7 +98,7 @@ extension ActivityItem {
         case .deposit, .transferIn: return "+" + dollars
         case .transferOut: return "-" + dollars
         default:
-            guard let local, let value = Int(local.amount) else { return dollars }
+            guard let local, let value = Int(local.amount) ?? Double(local.amount).map({ Int($0) }) else { return dollars }
             guard let currency = Currency(rawValue: local.currency.lowercased()) else { return "\(local.currency) \(local.amount)" }
             return Money.local(value, currency)
         }

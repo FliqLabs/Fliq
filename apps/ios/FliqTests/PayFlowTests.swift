@@ -58,7 +58,7 @@ final class PayFlowTests: XCTestCase {
         XCTAssertNil(flow.verified, "Editing the number must drop the old confirmation")
     }
 
-    func testQuoteShowsTheServerReceiveAndTheRouteAdvantage() async throws {
+    func testQuoteShowsWhatTheServerSaysTheyReceive() async throws {
         let flow = makeFlow()
         flow.enterAmount("50")
 
@@ -68,7 +68,6 @@ final class PayFlowTests: XCTestCase {
         XCTAssertTrue(quoted)
         XCTAssertEqual(quote.receive, 68816)
         XCTAssertEqual(Money.fee(quote.fees.total, quote.currency), "₦344")
-        XCTAssertEqual(Money.routeAdvantage(quote), 312)
         XCTAssertEqual(flow.secondsLeft(at: .now), 90)
     }
 

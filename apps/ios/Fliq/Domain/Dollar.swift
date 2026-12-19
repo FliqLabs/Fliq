@@ -35,6 +35,18 @@ struct DollarSendDraft: Codable, Sendable, Equatable {
     /// Set for a send to another network: the NEAR Intents crossing to follow with GET /sends/{id}.
     var crossingId: String?
     let approval: DollarApproval
+    /// When this iPhone got it: what there is to sign goes stale in about 30 seconds.
+    var receivedAt = Date.now
+
+    private enum CodingKeys: String, CodingKey {
+        case sendId, toName, usd, feeUsd, receive, cashOutId, crossingId, approval
+    }
+}
+
+/// The same send with something fresh to sign.
+struct DollarSendRenewal: Codable, Sendable, Equatable {
+    let sendId: String
+    let approval: DollarApproval
 }
 
 /// A dollar cash-out to a bank, as the partner reports it.
@@ -129,8 +141,14 @@ struct BankTopUp: Codable, Sendable, Equatable {
         case created
         case paidIn = "paid_in"
         case delivered, refunding, refunded, expired, failed
+        /// A state this build doesn't know yet. Treated as still moving, so the screen keeps watching.
+        case unknown
 
-        var isOpen: Bool { self == .created || self == .paidIn || self == .refunding }
+        var isOpen: Bool { self == .created || self == .paidIn || self == .refunding || self == .unknown }
+
+        init(from decoder: Decoder) throws {
+            self = State(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unknown
+        }
     }
 
     let topupId: String
@@ -148,6 +166,8 @@ protocol DollarAPI: Sendable {
     /// Throws a 404 when the account has no dollar wallet, so the app stays on the NEAR vault.
     func wallet() async throws -> MoneyWallet
     func draftSend(to: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft
+    /// The same send, ready to sign again: who is paid, how much and the fee don't change.
+    func renewSend(id: String) async throws -> DollarSendRenewal
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult
     /// The same, signed by this iPhone's key after Face ID instead of the passkey.
     func approveSend(id: String, deviceStamp: String) async throws -> DollarSendResult

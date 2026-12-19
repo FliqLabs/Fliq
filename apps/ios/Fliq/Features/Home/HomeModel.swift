@@ -43,6 +43,12 @@ final class HomeModel {
         rates[currency].map { Money.estimate(balance, at: $0.rate) }
     }
 
+    /// Signing out: the next account must not see this one's name or photo.
+    func forget() {
+        me = nil
+        defaults.removeObject(forKey: Self.photoKey)
+    }
+
     /// Runs on every return to Home, so a photo changed in Settings shows straight away.
     func loadProfile() async {
         guard let user = try? await api.me() else { return }

@@ -156,7 +156,7 @@ struct RecipientCurrencyView: View {
                     .foregroundStyle(Theme.textSecondary)
                     .padding(.horizontal, 9)
                     .frame(height: 24)
-                    .background(Color.white.opacity(0.08), in: Capsule())
+                    .background(Theme.wash(0.08), in: Capsule())
             }
         }
         .foregroundStyle(Theme.textPrimary)
@@ -164,7 +164,7 @@ struct RecipientCurrencyView: View {
         .padding(.vertical, 13)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
-            if !isLast { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 70) }
+            if !isLast { Rectangle().fill(Theme.wash(0.06)).frame(height: 1).padding(.leading, 70) }
         }
     }
 }
@@ -208,9 +208,9 @@ struct SendMethodView: View {
         Button { onPick(method) } label: {
             HStack(alignment: .top, spacing: 16) {
                 Icon(symbol, size: 23)
-                    .foregroundStyle(Color(hex: 0x8FB4FF))
+                    .foregroundStyle(Theme.link)
                     .frame(width: 48, height: 48)
-                    .background(Color(hex: 0x8FB4FF).opacity(0.14), in: Circle())
+                    .background(Theme.link.opacity(0.14), in: Circle())
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.system(size: 17, weight: .semibold))
                     Text(detail).font(.system(size: 15)).foregroundStyle(Theme.textSecondary).fixedSize(horizontal: false, vertical: true)

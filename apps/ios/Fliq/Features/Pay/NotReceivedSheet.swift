@@ -41,13 +41,13 @@ struct NotReceivedSheet: View {
                         } label: {
                             Icon(copied ? "checkmark" : "doc.on.doc", size: 18)
                                 .frame(width: 36, height: 36)
-                                .background(Color(hex: 0x2A2A2A), in: RoundedRectangle(cornerRadius: 10))
+                                .background(Theme.divider, in: RoundedRectangle(cornerRadius: 10))
                         }
                         .accessibilityLabel(copied ? "Copied" : "Copy session ID")
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 14)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Color(hex: 0x2A2A2A)).frame(height: 1) }
+                    .overlay(alignment: .bottom) { Rectangle().fill(Theme.divider).frame(height: 1) }
                 }
                 HStack {
                     VStack(alignment: .leading, spacing: 3) {
@@ -61,7 +61,7 @@ struct NotReceivedSheet: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
             }
-            .background(Color(hex: 0x1E1E1E), in: RoundedRectangle(cornerRadius: 16))
+            .background(Theme.card, in: RoundedRectangle(cornerRadius: 16))
             .padding(.top, 6)
 
             Spacer()

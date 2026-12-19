@@ -121,10 +121,10 @@ struct RecipientsView: View {
             Button { tap(onAdd) } label: {
                 IconLabel("Add", icon: "plus", size: 16)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.onInverse)
                     .padding(.horizontal, 16)
                     .frame(height: 36)
-                    .background(.white, in: Capsule())
+                    .fliqPrimaryFill(Capsule())
             }
             .buttonStyle(.pressable)
             .accessibilityLabel("Add a bank account")
@@ -178,12 +178,12 @@ struct RecipientsView: View {
         switch recipient.kind {
         case .bank(let account):
             InstitutionLogo(logoKey: account.logoKey, name: account.institution, size: size)
-                .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))
+                .overlay(Circle().strokeBorder(Theme.sheetDeep, lineWidth: 2))
         case .person:
             FliqUserMark(size: size)
                 .frame(width: size, height: size)
                 .background(Color.black, in: Circle())
-                .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))
+                .overlay(Circle().strokeBorder(Theme.sheetDeep, lineWidth: 2))
         case .wallet(let wallet):
             ChainBadge(chain: wallet.network, size: size)
         }
@@ -194,7 +194,7 @@ struct RecipientsView: View {
     private var sheet: some View {
         VStack(spacing: 0) {
             Capsule()
-                .fill(Color.white.opacity(0.2))
+                .fill(Theme.wash(0.2))
                 .frame(width: 36, height: 5)
                 .padding(.top, 8)
             HStack(spacing: 10) {
@@ -242,7 +242,7 @@ struct RecipientsView: View {
             .scrollDismissesKeyboard(.immediately)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .background(Color(hex: 0x161616), in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous))
+        .background(Theme.sheet, in: UnevenRoundedRectangle(topLeadingRadius: 32, topTrailingRadius: 32, style: .continuous))
         .ignoresSafeArea(edges: .bottom)
     }
 
@@ -273,7 +273,7 @@ struct RecipientsView: View {
             .padding(.vertical, 12)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
-                if !isLast { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 80) }
+                if !isLast { Rectangle().fill(Theme.wash(0.06)).frame(height: 1).padding(.leading, 80) }
             }
         }
         .buttonStyle(.pressable(scale: reduceMotion ? 1 : 0.98))
@@ -353,10 +353,10 @@ private struct FilterControl: View {
         } label: {
             Text(title)
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(selected ? .black : Theme.textSecondary)
+                .foregroundStyle(selected ? Theme.onInverse : Theme.textSecondary)
                 .padding(.horizontal, 14)
                 .frame(height: 32)
-                .background(selected ? Color.white : Color.clear, in: Capsule())
+                .background(selected ? Theme.inverse : Color.clear, in: Capsule())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

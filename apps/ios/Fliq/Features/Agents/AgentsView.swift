@@ -136,9 +136,9 @@ private struct SpendBar: View {
 
     var body: some View {
         GeometryReader { proxy in
-            Capsule().fill(Color(hex: 0x262626))
+            Capsule().fill(Theme.divider)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(.white)
+                    Capsule().fill(Theme.textPrimary)
                         .frame(width: proxy.size.width * CGFloat(min(used, cap)) / CGFloat(max(cap, 1)))
                 }
         }
@@ -211,12 +211,12 @@ struct CompactButtonStyle: ButtonStyle {
         configuration.label
             .font(.system(size: 15, weight: .medium))
             .frame(maxWidth: .infinity, minHeight: 46)
-            .foregroundStyle(prominent ? Theme.textPrimary : Color(hex: 0xE5E5E5))
+            .foregroundStyle(prominent ? Theme.textPrimary : Color(dark: 0xE5E5E5, light: 0x2A2A2A))
             .contentShape(RoundedRectangle(cornerRadius: 14))
             .fliqGlass(RoundedRectangle(cornerRadius: 14), interactive: true)
             .overlay(
                 RoundedRectangle(cornerRadius: 14)
-                    .strokeBorder(prominent ? Color.white.opacity(0.35) : Color(hex: 0x3A3A3A))
+                    .strokeBorder(prominent ? Theme.wash(0.35) : Color(dark: 0x3A3A3A, light: 0xD6D6D6))
             )
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.65), value: configuration.isPressed)

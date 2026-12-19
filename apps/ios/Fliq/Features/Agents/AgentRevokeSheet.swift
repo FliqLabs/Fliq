@@ -24,7 +24,7 @@ struct AgentRevokeSheet: View {
             Spacer(minLength: 24)
 
             Button { revoke() } label: {
-                if revoking { ProgressView().tint(.black) } else { Text("Revoke with Face ID") }
+                if revoking { ProgressView().tint(Theme.onInverse) } else { Text("Revoke with Face ID") }
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(revoking)

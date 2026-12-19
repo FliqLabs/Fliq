@@ -87,7 +87,7 @@ struct ClaimNameView: View {
         .font(.system(size: 26, weight: .bold))
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, minHeight: 64)
-        .background(Color.white.opacity(0.06), in: Capsule())
+        .background(Theme.wash(0.06), in: Capsule())
         .overlay(TravellingBorder(tint: tint))
         .background {
             Capsule()
@@ -125,7 +125,7 @@ struct ClaimNameView: View {
     }
 
     private var tint: Color {
-        accent ?? Color.white.opacity(0.35)
+        accent ?? Theme.wash(0.35)
     }
 
     private var accent: Color? {

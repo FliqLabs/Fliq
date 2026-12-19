@@ -70,7 +70,7 @@ struct SentCelebration<Details: View>: View {
                             .frame(width: 28, height: 28).background(Theme.confirmed, in: Circle())
                     }
                 }
-                .overlay(Circle().strokeBorder(Color.black, lineWidth: 3))
+                .overlay(Circle().strokeBorder(Theme.base, lineWidth: 3))
                 .offset(x: 6, y: 6)
             }
     }
@@ -142,7 +142,7 @@ private struct Burst: View {
             let dash = Bool.random(using: &generator)
             length = dash ? Double.random(in: 7...13, using: &generator) : Double.random(in: 4...7, using: &generator)
             width = dash ? 3 : length
-            let palette: [Color] = [.white, Theme.confirmed, Color(hex: 0x2775CA), Color(hex: 0x8FB4FF), Color(hex: 0x32D74B)]
+            let palette: [Color] = [Theme.textPrimary, Theme.confirmed, Color(hex: 0x2775CA), Color(hex: 0x8FB4FF), Color(hex: 0x32D74B)]
             color = palette[Int.random(in: 0..<palette.count, using: &generator)]
         }
     }

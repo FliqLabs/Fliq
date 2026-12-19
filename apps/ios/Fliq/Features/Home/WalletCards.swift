@@ -1,65 +1,20 @@
 import Observation
 import SwiftUI
 
-/// Home's card for an account still on the NEAR vault: one Face ID gives it a dollar wallet, and fliq moves the
-/// vault balance over.
-struct MoveDollarsCard: View {
-    let balance: TokenAmount
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("New")
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Color.black.opacity(0.25), in: Capsule())
-            Spacer(minLength: 8)
-            Text("Move to your dollar wallet")
-                .font(.system(size: 22, weight: .bold))
-            Text((balance == .zero) ? "One Face ID. Faster sends and cash-outs." : "One Face ID, and fliq moves your $\(Money.dollars(balance)) over.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.top, 8)
-        }
-        .homeCard(tint: Color(hex: 0x5A50FF), strength: 0.5)
-    }
-}
-
-/// Home's card until the naira partner has the person's identity details: the first of two levels.
-struct VerifyIdentityCard: View {
-    var body: some View {
-        HStack(alignment: .center, spacing: 16) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Level 1 of 2").font(.system(size: 13, weight: .medium)).foregroundStyle(Theme.warning)
-                Text("Verify to add naira")
-                    .font(.system(size: 22, weight: .bold))
-                Text("Name, date of birth and BVN or NIN. About a minute, once.")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(2)
-            }
-            Spacer(minLength: 0)
-            LevelRing(progress: 0.08, icon: "checkmark.shield")
-                .frame(width: 84, height: 84)
-        }
-        .homeCard(tint: Color(hex: 0xFFB020), strength: 0.3)
-    }
-}
-
 /// How far through the levels the person is, with what the next one is about in the middle.
-private struct LevelRing: View {
+struct LevelRing: View {
     let progress: Double
     let icon: String
     @State private var shown = 0.0
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.08), lineWidth: 7)
+            Circle().stroke(Theme.wash(0.08), lineWidth: 5)
             Circle()
                 .trim(from: 0, to: shown)
-                .stroke(Theme.warning, style: StrokeStyle(lineWidth: 7, lineCap: .round))
+                .stroke(Theme.warning, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            Icon(icon, size: 30).foregroundStyle(Theme.textPrimary)
+            Icon(icon, size: 24).foregroundStyle(Theme.textPrimary)
         }
         .onAppear { withAnimation(.smooth(duration: 0.9).delay(0.2)) { shown = progress } }
         .accessibilityHidden(true)
@@ -105,7 +60,7 @@ struct VerifyIdentitySheet: View {
             HStack(spacing: 6) {
                 ForEach(0..<2, id: \.self) { step in
                     Capsule()
-                        .fill(step <= stage.rawValue ? Theme.textPrimary : Color.white.opacity(0.12))
+                        .fill(step <= stage.rawValue ? Theme.textPrimary : Theme.wash(0.12))
                         .frame(height: 4)
                 }
             }
@@ -129,9 +84,9 @@ struct VerifyIdentitySheet: View {
             heading("Check your details", "Your name must match your bank account exactly, middle name included, or naira top-ups are refused.")
             VStack(spacing: 0) {
                 row("Name", identity.fullName)
-                Divider().overlay(Color.white.opacity(0.06))
+                Divider().overlay(Theme.wash(0.06))
                 row("Date of birth", identity.birthDate.formatted(date: .long, time: .omitted))
-                Divider().overlay(Color.white.opacity(0.06))
+                Divider().overlay(Theme.wash(0.06))
                 row(identity.document == .bvn ? "BVN" : "NIN", "••••••• " + identity.number.suffix(4))
             }
             .padding(.horizontal, 16)
@@ -147,7 +102,7 @@ struct VerifyIdentitySheet: View {
             }
             Button { Task { await save() } } label: {
                 HStack(spacing: 10) {
-                    if isSaving { ProgressView().tint(.black) }
+                    if isSaving { ProgressView().tint(Theme.onInverse) }
                     Text(isSaving ? "Verifying" : "Verify")
                 }
                 .frame(maxWidth: .infinity)
@@ -267,12 +222,14 @@ final class MoveDollarsModel {
 
     /// Face ID on a phone. UI tests have none, so they get a stand-in that takes a moment like the real sheet does.
     static func forThisBuild() -> MoveDollarsModel {
+        #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-testing") {
             return MoveDollarsModel { _ in
                 try await Task.sleep(for: .seconds(1))
                 return (Data("{}".utf8), nil)
             }
         }
+        #endif
         return MoveDollarsModel { options in
             let passkeys = PasskeyAuthenticator()
             let credential = try await passkeys.register(options)
@@ -375,7 +332,7 @@ struct MoveDollarsSheet: View {
     private var button: some View {
         Button { Task { await model.run(environment) } } label: {
             HStack(spacing: 10) {
-                if model.isWorking { ProgressView().tint(.black) }
+                if model.isWorking { ProgressView().tint(Theme.onInverse) }
                 if model.isDone { Image(systemName: "checkmark") }
                 Text(label).contentTransition(.opacity)
             }
@@ -395,7 +352,7 @@ struct MoveDollarsSheet: View {
         HStack(spacing: 12) {
             Group {
                 switch model.state(of: item) {
-                case .waiting: Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1.5)
+                case .waiting: Circle().strokeBorder(Theme.wash(0.2), lineWidth: 1.5)
                 case .working: ProgressView().controlSize(.small)
                 case .done: Image(systemName: "checkmark.circle.fill").resizable().foregroundStyle(Theme.confirmed)
                         .transition(.scale.combined(with: .opacity))
@@ -416,14 +373,14 @@ private struct VaultToWallet: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            end("building.columns", tint: Color.white.opacity(done ? 0.3 : 0.9))
+            end("building.columns", tint: Theme.wash(done ? 0.3 : 0.9))
             TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { context in
                 Canvas { canvas, size in
                     let mid = size.height / 2
                     var line = Path()
                     line.move(to: CGPoint(x: 0, y: mid))
                     line.addLine(to: CGPoint(x: size.width, y: mid))
-                    canvas.stroke(line, with: .color(.white.opacity(0.15)), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
+                    canvas.stroke(line, with: .color(Theme.wash(0.15)), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
                     guard moving else { return }
                     let time = context.date.timeIntervalSinceReferenceDate
                     for index in 0..<3 {

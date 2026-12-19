@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The 54pt outlined button from App v5. `filled` is the white final action (Confirm).
+/// The 54pt outlined button from App v5. `filled` is the high-contrast final action (Confirm).
 struct PrimaryButtonStyle: ButtonStyle {
     var filled = false
     var capsule = false
@@ -19,16 +19,16 @@ struct PrimaryButtonStyle: ButtonStyle {
             .contentShape(shape)
             .background {
                 if glass && isEnabled {
-                    Color.clear.fliqGlass(shape, tint: Color.white.opacity(0.12), interactive: true)
+                    Color.clear.fliqGlass(shape, tint: Theme.wash(0.12), interactive: true)
                 } else if filled && isEnabled {
-                    shape.fill(Color.white)
+                    Color.clear.fliqPrimaryFill(shape)
                 } else if isEnabled {
                     Color.clear.fliqGlass(shape, interactive: true)
                 }
             }
             .overlay {
                 if (!filled && !glass) || !isEnabled {
-                    shape.strokeBorder(isEnabled ? Color.white.opacity(0.35) : Color(hex: 0x333333))
+                    shape.strokeBorder(isEnabled ? Theme.wash(0.35) : Theme.outlineDisabled)
                 }
             }
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
@@ -38,7 +38,7 @@ struct PrimaryButtonStyle: ButtonStyle {
 
     private var foreground: Color {
         guard isEnabled else { return Theme.textDisabled }
-        return filled && !glass ? .black : Theme.textPrimary
+        return filled && !glass ? Theme.onInverse : Theme.textPrimary
     }
 }
 
@@ -90,7 +90,7 @@ struct DetailRow<Value: View>: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 15)
         .overlay(alignment: .bottom) {
-            if !isLast { Rectangle().fill(Color(hex: 0x262626)).frame(height: 1) }
+            if !isLast { Rectangle().fill(Theme.divider).frame(height: 1) }
         }
     }
 }

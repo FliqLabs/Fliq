@@ -1,11 +1,19 @@
 // A second app, "fliq main", on NEAR mainnet with real money, installed beside the testnet app.
 // Its passkeys work because fliq.cash's apple-app-site-association lists cash.fliq.app.mainnet too.
-#include "Debug.xcconfig"
+// A release build: optimised, no DEBUG flag, so no test shortcut or sample data is compiled in. Every value is set
+// here rather than inherited from Debug.xcconfig, so no developer's local override can reach a real-money build.
+FLIQ_DATA_SOURCE = api
+FLIQ_DOLLAR_APP = NO
+FLIQ_API_KEY =
+FLIQ_CLOUDINARY_CLOUD = dz9nzikbp
+FLIQ_CLOUDINARY_PRESET = fliq_avatars
+FLIQ_WEB_BASE_URL = https:/$()/fliq.cash
+FLIQ_NAME_SUFFIX = .fliqaccount.near
+FLIQ_ASSOCIATED_DOMAIN_MODE =
 
 FLIQ_BUNDLE_ID = cash.fliq.app.mainnet
 FLIQ_DISPLAY_NAME = fliq main
 FLIQ_API_BASE_URL = https:/$()/api-mainnet-64d65ef4.up.railway.app/v1
 FLIQ_NEAR_RPC_URL = https:/$()/rpc.mainnet.fastnear.com
 FLIQ_NEAR_NETWORK = mainnet
-FLIQ_NAME_SUFFIX_api = .fliqaccount.near
 FLIQ_PAJ_TEST_RECIPIENT =

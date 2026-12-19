@@ -102,7 +102,7 @@ struct PayToView: View {
         .fliqGlass(RoundedRectangle(cornerRadius: 14))
         .overlay {
             RoundedRectangle(cornerRadius: 14)
-                .strokeBorder(searching ? Color.white.opacity(0.35) : Color.white.opacity(0.06))
+                .strokeBorder(searching ? Theme.wash(0.35) : Theme.wash(0.06))
         }
         .animation(.easeOut(duration: 0.15), value: searching)
     }
@@ -140,14 +140,14 @@ struct PayToView: View {
                 if let count, count > 0 {
                     Text("\(count)")
                         .font(.system(size: 12, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(selected ? Color.black.opacity(0.55) : Theme.textTertiary)
+                        .foregroundStyle(selected ? Theme.onInverse.opacity(0.55) : Theme.textTertiary)
                 }
             }
             .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(selected ? .black : Theme.textPrimary)
+            .foregroundStyle(selected ? Theme.onInverse : Theme.textPrimary)
             .padding(.horizontal, 14)
             .frame(height: 38)
-            .background(selected ? Color.white : Theme.surfaceRaised, in: Capsule())
+            .background(selected ? Theme.inverse : Theme.surfaceRaised, in: Capsule())
         }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -217,7 +217,7 @@ struct PayToView: View {
                         FliqUserMark(size: 46)
                             .frame(width: 46, height: 46)
                             .background(Color.black, in: Circle())
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.08)))
+                            .overlay(Circle().strokeBorder(Theme.wash(0.08)))
                     } trailing: {
                         chevron
                     }
@@ -265,12 +265,12 @@ struct PayToView: View {
         switch payee {
         case .account(let account):
             CountryFlag(country: account.country ?? .ng, size: 18)
-                .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))
+                .overlay(Circle().strokeBorder(Theme.sheetDeep, lineWidth: 2))
         case .person:
             FliqUserMark(size: 18)
                 .frame(width: 18, height: 18)
                 .background(Color.black, in: Circle())
-                .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2))
+                .overlay(Circle().strokeBorder(Theme.sheetDeep, lineWidth: 2))
         }
     }
 
@@ -386,11 +386,11 @@ struct PayToView: View {
         Button { filter == .fliqUsers ? onPerson(nil) : onNew() } label: {
             IconLabel("New recipient", icon: "plus")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(Theme.onInverse)
                 .padding(.horizontal, 22)
                 .frame(height: 52)
-                .background(.white, in: Capsule())
-                .shadow(color: .black.opacity(0.5), radius: 16, y: 6)
+                .fliqPrimaryFill(Capsule())
+                .shadow(color: Theme.shade(0.5), radius: 16, y: 6)
         }
         .padding(.trailing, 16)
         .padding(.bottom, 12)
@@ -506,7 +506,7 @@ private struct RowLayout<Leading: View, Trailing: View>: View {
                             .foregroundStyle(Theme.textSecondary)
                             .padding(.horizontal, 7)
                             .frame(height: 20)
-                            .background(Color.white.opacity(0.08), in: Capsule())
+                            .background(Theme.wash(0.08), in: Capsule())
                     }
                 }
                 detail.font(.system(size: 13)).lineLimit(1)
@@ -520,7 +520,7 @@ private struct RowLayout<Leading: View, Trailing: View>: View {
         .padding(.vertical, 12)
         .contentShape(Rectangle())
         .overlay(alignment: .bottom) {
-            if !isLast { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 74) }
+            if !isLast { Rectangle().fill(Theme.wash(0.06)).frame(height: 1).padding(.leading, 74) }
         }
     }
 }

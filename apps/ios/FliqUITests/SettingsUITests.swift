@@ -12,13 +12,7 @@ final class SettingsUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["NGN"].waitForExistence(timeout: 3))
-        app.buttons["NGN"].tap()
+        app.sendToANewBank()
         XCTAssertTrue(app.buttons["Bank transfer"].waitForExistence(timeout: 3))
         app.buttons["Bank transfer"].tap()
         let number = app.textFields["Account number"]
@@ -31,14 +25,11 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "No system keyboard for amounts")
         app.buttons["5"].tap()
         app.buttons["Continue"].tap()
-        XCTAssertTrue(app.buttons["Confirm with Face ID"].waitForExistence(timeout: 3))
-        app.buttons["Confirm with Face ID"].tap()
-        let close = app.buttons["Close"]
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        close.tap()
+        app.slideToSend()
+        XCTAssertTrue(app.buttons["home.flight"].waitForExistence(timeout: 12))
 
         app.buttons["Profile"].tap()
-        XCTAssertTrue(app.staticTexts["Live rates, all providers"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Live rates"].waitForExistence(timeout: 3))
         snap("s1-settings")
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Your bank account")).firstMatch.tap()

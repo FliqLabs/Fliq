@@ -113,7 +113,7 @@ struct WalletSendView: View {
                                 }
                                 .padding(.horizontal, 12)
                                 .frame(height: 36)
-                                .foregroundStyle(model.chain == chain ? .black : Theme.textPrimary)
+                                .foregroundStyle(model.chain == chain ? Theme.onInverse : Theme.textPrimary)
                                 .background(model.chain == chain ? Theme.textPrimary : Theme.surface, in: Capsule())
                             }
                             .buttonStyle(.pressable(scale: 0.95))
@@ -373,7 +373,7 @@ struct WalletSendView: View {
         .padding(.horizontal, 16)
         .frame(height: 48)
         .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1).padding(.leading, 16) }
+            if !last { Rectangle().fill(Theme.wash(0.08)).frame(height: 1).padding(.leading, 16) }
         }
     }
 
@@ -512,7 +512,7 @@ private struct WalletSendSteps: View {
                 } else if active {
                     ProgressView().controlSize(.small)
                 } else {
-                    Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
+                    Circle().strokeBorder(Theme.wash(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
                 }
             }
             .frame(width: 22, height: 22)

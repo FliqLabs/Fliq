@@ -107,11 +107,11 @@ struct WithdrawToView: View {
             Button { flow.network = network } label: {
                 Text(network.name)
                     .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(picked ? .black : Theme.textPrimary)
+                    .foregroundStyle(picked ? Theme.onInverse : Theme.textPrimary)
                     .fixedSize()
                     .padding(.horizontal, 16)
                     .frame(maxWidth: even ? .infinity : nil, minHeight: 40)
-                    .background(picked ? Color.white : Theme.surface, in: Capsule())
+                    .background(picked ? Theme.inverse : Theme.surface, in: Capsule())
                     .contentShape(Capsule())
                     .opacity(tooSmall && !picked ? 0.4 : 1)
             }
@@ -293,7 +293,7 @@ struct WithdrawReviewView: View {
                 .presentationDetents([.height(300)])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
     }
 
@@ -335,7 +335,7 @@ struct WithdrawReviewView: View {
             }
             Button { Task { await flow.send() } } label: {
                 if flow.isSending {
-                    ProgressView().tint(.black)
+                    ProgressView().tint(Theme.onInverse)
                 } else {
                     IconLabel("Send with Face ID", icon: "faceid")
                 }

@@ -53,6 +53,10 @@ struct HTTPDollarAPI: DollarAPI {
         return try await client.send("POST", "sends/dollars", body: Draft(to: to, usd: usd.decimalString))
     }
 
+    func renewSend(id: String) async throws -> DollarSendRenewal {
+        try await client.send("POST", "sends/\(id)/renew")
+    }
+
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {
         try await client.send("POST", "sends/\(id)/approve", body: Approve(stamp: stamp))
     }
@@ -166,18 +170,35 @@ actor FixtureDollarAPI: DollarAPI {
         guard amount <= usd else { throw APIError.unexpected(status: 422) }
         let name = switch recipient {
         case .person: "Tobi A."
-        case .bank: "Ada Obi"
+        case .bank: "DARA OKONKWO"
         case .wallet(let address, _): "\(address.prefix(4))…\(address.suffix(4))"
+        }
+        var receive = DollarSendDraft.Receive(amount: amount.decimalString, currency: "USD")
+        var cashOutId: String?
+        if case .bank = recipient {
+            receive = .init(amount: String(Int(Double(amount.baseUnits) / 1_000_000 * 1376.32)), currency: "NGN")
+            cashOutId = "sco_demo_\(UUID().uuidString.prefix(6))"
         }
         return DollarSendDraft(
             sendId: "sos_01m9kd2x4c8t7q6n5r3w2y1z0a", toName: name, usd: amount.decimalString, feeUsd: "0.00",
-            receive: .init(amount: amount.decimalString, currency: "USD"),
+            receive: receive, cashOutId: cashOutId,
             approval: DollarApproval(body: "{}", rpId: "fliq.cash", credentialIds: [])
         )
     }
 
+    func renewSend(id: String) async throws -> DollarSendRenewal {
+        DollarSendRenewal(sendId: id, approval: DollarApproval(body: "{}", rpId: "fliq.cash", credentialIds: []))
+    }
+
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {
-        DollarSendResult(sendId: id, state: .sending)
+        // `--slow-approve` takes longer than the send animation and `--refused-sends` is turned down during it.
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--slow-approve") { try await Task.sleep(for: .seconds(9)) }
+        if arguments.contains("--refused-sends") {
+            try await Task.sleep(for: .seconds(1.5))
+            throw APIError.unexpected(status: 503)
+        }
+        return DollarSendResult(sendId: id, state: .sending)
     }
 
     func sendStatus(id: String) async throws -> DollarSendStatus {
@@ -195,7 +216,9 @@ actor FixtureDollarAPI: DollarAPI {
     }
 
     func cashOut(id: String) async throws -> MoneyCashOut {
-        MoneyCashOut(cashOutId: id, state: "settled", fiatReference: "demo")
+        let arguments = ProcessInfo.processInfo.arguments
+        let state = arguments.contains("--slow-sends") ? "paying_out" : arguments.contains("--failed-sends") ? "refunded" : "settled"
+        return MoneyCashOut(cashOutId: id, state: state, fiatReference: state == "settled" ? "demo" : nil)
     }
 
     func bankTopUp(naira: Int, identity: TopUpIdentity?) async throws -> BankTopUp {

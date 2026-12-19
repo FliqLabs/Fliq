@@ -27,5 +27,5 @@ struct Wordmark: View {
 #Preview {
     Wordmark(size: 48)
         .padding()
-        .background(.black)
+        .background(Theme.base)
 }

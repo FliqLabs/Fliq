@@ -1,6 +1,6 @@
 import XCTest
 
-/// Walks the demo payment on fixtures: Home, New account, Amount, Quote, Sending, Paid.
+/// Walks the demo payment on fixtures: Home, New account, Amount, Quote, then Home again with it at the top, and Paid.
 /// Set SCREENSHOT_DIR (as TEST_RUNNER_SCREENSHOT_DIR for xcodebuild) to save each screen.
 final class PayFlowUITests: XCTestCase {
     override func setUp() {
@@ -16,13 +16,7 @@ final class PayFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Balance"].waitForExistence(timeout: 5))
         snap("1-home")
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["NGN"].waitForExistence(timeout: 3))
-        app.buttons["NGN"].tap()
+        app.sendToANewBank()
         XCTAssertTrue(app.buttons["Bank transfer"].waitForExistence(timeout: 3))
         app.buttons["Bank transfer"].tap()
         let number = app.textFields["Account number"]
@@ -52,10 +46,13 @@ final class PayFlowUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Rate held for"].waitForExistence(timeout: 3))
         snap("4-quote")
 
-        app.buttons["Confirm with Face ID"].tap()
-        let sending = app.staticTexts["Left your balance"].waitForExistence(timeout: 5)
-        snap(sending ? "5-sending" : "5-sending-missing")
-        XCTAssertTrue(sending)
+        app.slideToSend()
+        let pill = app.buttons["home.flight"]
+        XCTAssertTrue(pill.waitForExistence(timeout: 12), "The send is at the top of Home")
+        snap("5-sending")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == 'home.flight' AND label BEGINSWITH 'Sent '")).firstMatch.waitForExistence(timeout: 12))
+        snap("5b-sent")
+        pill.tap()
 
         let paid = app.staticTexts["NIP session"].waitForExistence(timeout: 8)
         snap(paid ? "6-paid" : "6-paid-missing")
@@ -69,13 +66,7 @@ final class PayFlowUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded", "--funded"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 3))
-        app.buttons["Send"].tap()
-        XCTAssertTrue(app.buttons["New recipient"].waitForExistence(timeout: 3))
-        app.buttons["New recipient"].tap()
-        XCTAssertTrue(app.buttons["NGN"].waitForExistence(timeout: 3))
-        app.buttons["NGN"].tap()
+        app.sendToANewBank()
         XCTAssertTrue(app.buttons["Bank transfer"].waitForExistence(timeout: 3))
         app.buttons["Bank transfer"].tap()
         let number = app.textFields["Account number"]
@@ -88,9 +79,9 @@ final class PayFlowUITests: XCTestCase {
         app.buttons["5"].tap()
         app.buttons["0"].tap()
         app.buttons["Continue"].tap()
-        XCTAssertTrue(app.buttons["Confirm with Face ID"].waitForExistence(timeout: 3))
-        app.buttons["Confirm with Face ID"].tap()
-        XCTAssertTrue(app.staticTexts["Left your balance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Rate held for"].waitForExistence(timeout: 3))
+        app.slideToSend()
+        XCTAssertTrue(app.buttons["home.flight"].waitForExistence(timeout: 12))
 
         XCUIDevice.shared.press(.home)
         for second in 1...3 {

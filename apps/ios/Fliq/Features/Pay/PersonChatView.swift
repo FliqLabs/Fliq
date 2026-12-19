@@ -158,13 +158,13 @@ struct PersonChatView: View {
                 Button { Task { await send() } } label: {
                     Group {
                         if flow.isSending {
-                            ProgressView().tint(.black)
+                            ProgressView().tint(Theme.onInverse)
                         } else {
-                            Icon("arrow.up", size: 18).foregroundStyle(flow.canPay ? Color.black : Theme.textTertiary)
+                            Icon("arrow.up", size: 18).foregroundStyle(flow.canPay ? Theme.onInverse : Theme.textTertiary)
                         }
                     }
                     .frame(width: 46, height: 46)
-                    .background { if flow.canPay || flow.isSending { Circle().fill(Color.white) } }
+                    .background { if flow.canPay || flow.isSending { Circle().fill(Theme.inverse) } }
                     .fliqGlass(Circle(), interactive: true)
                 }
                 .buttonStyle(.plain)
@@ -176,7 +176,7 @@ struct PersonChatView: View {
         .padding(.top, 10)
         .padding(.bottom, 6)
         .background {
-            LinearGradient(colors: [Color.black.opacity(0), Color.black.opacity(0.85)], startPoint: .top, endPoint: .center)
+            LinearGradient(colors: [Theme.base.opacity(0), Theme.base.opacity(0.85)], startPoint: .top, endPoint: .center)
                 .ignoresSafeArea()
         }
     }
@@ -242,10 +242,10 @@ struct PaymentBubble: View {
             Text("$" + Money.dollars(message.amount))
                 .font(.system(size: 17, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(message.outgoing ? Color.black : Theme.textPrimary)
+                .foregroundStyle(message.outgoing ? Theme.onInverse : Theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background { if message.outgoing { shape.fill(Color.white) } }
+                .background { if message.outgoing { shape.fill(Theme.inverse) } }
                 .fliqGlass(shape)
                 .opacity(message.status == "sending" || failed ? 0.55 : 1)
             if showsCaption {

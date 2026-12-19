@@ -84,7 +84,7 @@ struct DepositAddressView: View {
         .sheet(isPresented: $showingInfo) {
             DepositInfoSheet(deposit: deposit)
                 .presentationDetents([.medium, .large])
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
         .sensoryFeedback(.success, trigger: copied)
     }
@@ -169,10 +169,10 @@ struct DepositAddressView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            QRCode(text: deposit.address, color: .white) {
-                SourceBadge(source: deposit.source, size: 34, ring: Color(hex: 0x1C1C1C))
+            QRCode(text: deposit.address, color: Theme.textPrimary) {
+                SourceBadge(source: deposit.source, size: 34, ring: Theme.field)
                     .padding(4)
-                    .background(Color(hex: 0x1C1C1C), in: Circle())
+                    .background(Theme.field, in: Circle())
             }
             .frame(width: 132, height: 132)
             .blur(radius: expired ? 8 : 0)
@@ -227,7 +227,7 @@ private struct DepositInfoSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SourceBadge(source: deposit.source, size: 64, ring: Color(hex: 0x161616))
+            SourceBadge(source: deposit.source, size: 64, ring: Theme.sheet)
                 .padding(.top, 28)
             Text("\(deposit.source.token) on \(deposit.source.chain)")
                 .font(.system(size: 24, weight: .bold))
@@ -263,7 +263,7 @@ private struct DepositInfoSheet: View {
         }
         .padding(.vertical, 14)
         .overlay(alignment: .bottom) {
-            if !isLast { Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.leading, 40) }
+            if !isLast { Rectangle().fill(Theme.wash(0.07)).frame(height: 1).padding(.leading, 40) }
         }
     }
 }

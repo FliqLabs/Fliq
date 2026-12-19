@@ -113,6 +113,7 @@ final class PayFlow {
         unit = .dollars
         amountText = Self.text(amount)
         errorMessage = nil
+        isMax = false
     }
 
     var overBalanceWithFeesMessage: String? {
@@ -126,12 +127,30 @@ final class PayFlow {
 
     /// Fills in the most that will actually go through, in dollars: the vault less every fee the API will take, so
     /// Confirm never meets a refusal. The balance less two cents shows at once and is corrected when the quote answers.
+    ///
+    /// The dollar wallet has no such figure to ask for before there is an order, and the vault's own answer there is $0.
+    /// So it keeps back a little more than the partner takes, and the amount stays as filled.
     func useMax() async {
+        if dollar != nil {
+            fill(mostFromWallet(keepingCents: 3, orPerMille: 5))
+            isMax = true
+            return
+        }
         let first = TokenAmount(baseUnits: max(0, available.baseUnits / Self.cent - Self.maxReserveCents) * Self.cent)
         fill(first)
         guard first > .zero, let quote = try? await api.quote(QuoteRequest(token: .usdc, currency: currency, amount: first)),
               let most = mostSendable(by: quote), amountText == Self.text(first) else { return }
         fill(min(most, first))
+    }
+
+    /// The amount came from Max, so it can be brought down if the partner's fee turns out higher. Typing ends it.
+    private var isMax = false
+
+    /// The partner took $0.024 on $6.50 (17 Dec 2026).
+    private func mostFromWallet(keepingCents cents: Int64, orPerMille share: Int64) -> TokenAmount {
+        let whole = available.baseUnits / Self.cent
+        let kept = max(cents, (whole * share + 999) / 1_000)
+        return TokenAmount(baseUnits: max(0, whole - kept) * Self.cent)
     }
 
     private static func text(_ amount: TokenAmount) -> String {
@@ -177,6 +196,7 @@ final class PayFlow {
     func enterAmount(_ typed: String) -> String {
         amountText = AmountTyping.clean(typed, previous: amountText)
         errorMessage = nil
+        isMax = false
         return amountText
     }
 
@@ -209,13 +229,18 @@ final class PayFlow {
     private var unsigned: (quoteId: String, account: Account, payout: Payout, at: Date)?
     static let unsignedReuse: TimeInterval = 120
 
-    func send() async -> Bool {
+    /// `onSigned` runs the moment Face ID has passed, before the send is handed over. Only the dollar wallet can tell.
+    func send(onSigned: @escaping @Sendable () async -> Void = {}) async -> Bool {
         guard let quote, let verified, !isSending else { return false }
         if let overBalanceWithFeesMessage {
             errorMessage = overBalanceWithFeesMessage
             return false
         }
-        if let dollar, let dollarDraft { return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar) }
+        if let dollar {
+            // The dollar wallet never falls through to the vault's payout below.
+            guard let dollarDraft else { return false }
+            return await sendCashOut(dollarDraft, quote: quote, to: verified, with: dollar, onSigned: onSigned)
+        }
         isSending = true
         defer { isSending = false }
         do {
@@ -310,7 +335,18 @@ final class PayFlow {
         defer { isQuoting = false }
         do {
             let recipientId = try await serverId(for: verified)
-            let draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            var amount = amount
+            let draft: DollarSendDraft
+            do {
+                draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            } catch where isMax && Self.isShort(error) {
+                amount = mostFromWallet(keepingCents: 25, orPerMille: 20)
+                guard amount > .zero else { throw error }
+                fill(amount)
+                draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            }
+            // The account was changed while this was drafting: Confirm must never show one account and pay another.
+            guard self.verified == verified else { return false }
             dollarDraft = draft
             quote = Self.quote(from: draft, amount: amount, currency: currency)
             quoteExpiresAt = .now.addingTimeInterval(TimeInterval(Self.draftLifetime))
@@ -326,6 +362,15 @@ final class PayFlow {
         return false
     }
 
+    /// The balance doesn't cover the amount and its fee.
+    private static func isShort(_ error: any Error) -> Bool {
+        switch error {
+        case APIError.server(_, let detail): detail.code == "insufficient_balance"
+        case APIError.refused(let refusal): refusal.error.code == "insufficient_balance"
+        default: false
+        }
+    }
+
     /// The dollar wallet pays saved accounts by their server id, so a new account is saved there first.
     private func serverId(for account: VerifiedAccount) async throws -> String {
         if let id = account.recipientId { return id }
@@ -333,11 +378,15 @@ final class PayFlow {
         return try await api.saveRecipient(input).recipientId
     }
 
-    private func sendCashOut(_ draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount, with dollar: DollarTransfers) async -> Bool {
+    private func sendCashOut(_ draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount, with dollar: DollarTransfers, onSigned: @escaping @Sendable () async -> Void) async -> Bool {
         isSending = true
         defer { isSending = false }
+        let signed = Signed()
         do {
-            try await dollar.approve(draft)
+            try await dollar.approve(draft) {
+                await signed.mark()
+                await onSigned()
+            }
             dollarDraft = nil
             cashOutId = draft.cashOutId
             let made = Self.payout(from: draft, quote: quote, to: account)
@@ -352,10 +401,27 @@ final class PayFlow {
             errorMessage = refusal.error.message
         } catch APIError.server(_, let detail) {
             errorMessage = "\(detail.message) Nothing moved."
+            // The network refused this one for good: only a new quote can go on.
+            if detail.code == "chain_unavailable" { quoteExpiresAt = .now }
+        } catch TransferError.refused {
+            errorMessage = "It didn't go through. Nothing moved."
+            quoteExpiresAt = .now
         } catch {
-            errorMessage = SignFailure.isCancel(error) ? nil : "The payout didn't start. Nothing moved."
+            if SignFailure.isCancel(error) {
+                errorMessage = nil
+            } else if await signed.isMarked {
+                // Approved, then the connection dropped: it may have gone, so nobody is told that it didn't.
+                errorMessage = "We lost the connection after you approved it. Check Activity before trying again."
+            } else {
+                errorMessage = "The payout didn't start. Nothing moved."
+            }
         }
         return false
+    }
+
+    private actor Signed {
+        private(set) var isMarked = false
+        func mark() { isMarked = true }
     }
 
     /// Follows an approved cash-out until the bank is paid or it closes, keeping the receipt and Activity current.
@@ -386,10 +452,10 @@ final class PayFlow {
         )
     }
 
-    /// What the receipt shows for an approved cash-out. Its progress is followed in Activity.
+    /// What the receipt shows for an approved cash-out, under the id Activity lists it by, so it never shows twice.
     static func payout(from draft: DollarSendDraft, quote: Quote, to account: VerifiedAccount) -> Payout {
         Payout(
-            payoutId: draft.sendId, state: .withProvider, accountName: draft.toName,
+            payoutId: draft.cashOutId ?? draft.sendId, state: .withProvider, accountName: draft.toName,
             account: Account(bank: account.bank, number: account.number), amount: quote.amount, receive: quote.receive,
             currency: quote.currency, rate: quote.rate, fees: quote.fees, provider: quote.provider,
             deposit: Deposit(chain: "solana", address: "", amount: quote.debit ?? quote.amount), providerOrder: nil,

@@ -38,6 +38,9 @@ struct ActivityLine: Identifiable {
     var txHash: String?
     /// The bank's NIP session ID for a cash-out, when this phone has it.
     var bankReference: String?
+    /// Money coming to the person, and how many dollars of it, for the pill at the top of Home.
+    var isIncoming = false
+    var usd: TokenAmount?
 
     var isAgent: Bool { if case .agent = badge { true } else { false } }
 }
@@ -104,6 +107,8 @@ extension ActivityLine {
         statusColor = status.1
         payoutId = item.kind == .payout ? item.refId : nil
         txHash = item.txHash
+        isIncoming = item.kind == .deposit || item.kind == .transferIn
+        usd = item.usd.flatMap(TokenAmount.init(decimalString:))
 
         switch item.kind {
         case .deposit:
@@ -138,7 +143,7 @@ extension ActivityLine {
         case .transferIn, .transferOut:
             let incoming = item.kind == .transferIn
             let network = item.party.name.split(separator: " ").first.map(String.init)?.lowercased()
-            if !incoming, item.party.nearAccount == nil, let network, ["solana", "base", "tron", "bnb"].contains(network), item.party.name.contains(" wallet ") {
+            if !incoming, item.party.nearAccount == nil, let network, Self.walletNetworks.contains(network), item.party.name.contains(" wallet ") {
                 badge = .source(DepositSource(tokenId: ["tron", "bnb"].contains(network) ? "usdt" : "usdc", chainId: network, group: .dollars))
             } else {
                 badge = .person(name: item.party.name, photo: item.party.photoUrl.flatMap(URL.init(string:)), incoming: incoming)
@@ -184,6 +189,9 @@ extension ActivityLine {
             ]
         }
     }
+
+    /// Networks a send to an outside wallet can name ("Base wallet 0x12ab...9f3c"), each with its logo in the app.
+    static let walletNetworks: Set<String> = ["solana", "base", "tron", "bnb", "arbitrum", "ethereum", "polygon", "optimism"]
 
     private static func outcome(of stage: PayoutState) -> Outcome {
         switch stage {
@@ -361,7 +369,7 @@ struct SpinningRing: View {
             let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1)
             Circle()
                 .trim(from: 0, to: 0.7)
-                .stroke(Color.white, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                .stroke(Theme.textPrimary, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                 .rotationEffect(.degrees(turn * 360))
         }
         .accessibilityLabel("On its way")

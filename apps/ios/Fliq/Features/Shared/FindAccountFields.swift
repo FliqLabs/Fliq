@@ -21,7 +21,7 @@ struct FindAccountFields: View {
             .sheet(isPresented: $choosingProvider) {
                 ProviderPicker(entry: entry, providers: providers(entry), title: method == .bank ? "Choose bank" : "Choose provider")
                     .presentationDetents([.medium, .large])
-                    .presentationBackground(Color(hex: 0x161616))
+                    .presentationBackground(Theme.sheet)
             }
             .onChange(of: choosingProvider) { _, open in
                 guard !open else { return }
@@ -49,7 +49,7 @@ struct FindAccountFields: View {
                     .labelStyle(.titleOnly)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
-                    .tint(Color.white.opacity(0.16))
+                    .tint(Theme.wash(0.16))
                     .transition(.opacity)
                 } else if entry.verified != nil {
                     Image(systemName: "checkmark.circle.fill")
@@ -153,14 +153,14 @@ struct FindAccountFields: View {
                 Spacer()
                 Button("Change") { choosingProvider = true }
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x8FB4FF))
+                    .foregroundStyle(Theme.link)
             }
             .padding(.horizontal, 16)
             .frame(height: 58)
             .fliqGlass(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .transition(.opacity)
         } else {
-            let shown = entry.isVerifying ? entry.asking : Array(guesses(entry).filter { !entry.ruledOut.contains($0) }.prefix(3))
+            let shown = entry.asking.count > 1 ? entry.asking : Array(guesses(entry).filter { !entry.ruledOut.contains($0) }.prefix(3))
             FlowChips {
                 ForEach(shown, id: \.self) { bank in
                     Button {
@@ -175,13 +175,14 @@ struct FindAccountFields: View {
                         .padding(.trailing, 14)
                         .frame(height: 40)
                         .fliqGlass(Capsule(), interactive: true)
-                        .opacity(entry.isVerifying ? 0.6 : 1)
                     }
                     .buttonStyle(.pressable(scale: 0.95))
-                    .disabled(entry.isVerifying)
                     .accessibilityIdentifier("bank-\(bank.code)")
                 }
-                Button { choosingProvider = true } label: {
+                Button {
+                    entry.stopChecking()
+                    choosingProvider = true
+                } label: {
                     HStack(spacing: 6) {
                         Icon("magnifyingglass", size: 14)
                         Text(method == .bank ? "Other bank" : "Other network").font(.system(size: 15, weight: .medium))
@@ -191,7 +192,6 @@ struct FindAccountFields: View {
                     .fliqGlass(Capsule(), interactive: true)
                 }
                 .buttonStyle(.pressable(scale: 0.95))
-                .disabled(entry.isVerifying)
             }
             .foregroundStyle(Theme.textPrimary)
             .animation(.spring(response: 0.35, dampingFraction: 0.8), value: shown)
@@ -217,7 +217,7 @@ struct FindAccountFields: View {
                     .frame(width: 48, height: 48)
                     .background(Theme.confirmed.opacity(0.22), in: Circle())
                 InstitutionLogo(logoKey: entry.institution.logoKey, name: entry.institution.name, size: 20)
-                    .overlay(Circle().strokeBorder(Color.black, lineWidth: 2))
+                    .overlay(Circle().strokeBorder(Theme.base, lineWidth: 2))
                     .offset(x: 4, y: 4)
             }
             VStack(alignment: .leading, spacing: 3) {
@@ -243,7 +243,7 @@ struct FindAccountFields: View {
     private func fieldStroke(_ entry: AccountEntry) -> Color {
         if entry.verified != nil { return Theme.confirmed.opacity(0.9) }
         if entry.errorMessage != nil { return Theme.warning.opacity(0.8) }
-        return numberFocused ? Color.white.opacity(0.45) : Color.clear
+        return numberFocused ? Theme.wash(0.45) : Color.clear
     }
 
     private func initials(_ name: String) -> String {

@@ -59,7 +59,7 @@ struct MoneyChoiceCard: View {
         }
         .padding(16)
         .padding(.bottom, 8)
-        .background(Color(hex: 0x161616), in: RoundedRectangle(cornerRadius: 36, style: .continuous))
+        .background(Theme.sheet, in: RoundedRectangle(cornerRadius: 36, style: .continuous))
         .padding(.horizontal, 8)
         .offset(y: pull)
         .gesture(

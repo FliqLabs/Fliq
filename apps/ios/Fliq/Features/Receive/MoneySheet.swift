@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Transfer as one sheet: every step slides in place, nothing closes and reopens. Short choices keep the card
+/// Moving money as one sheet: every step slides in place, nothing closes and reopens. Short choices keep the card
 /// short; full screens open full height and can be dragged down to half, where they still scroll.
 struct MoveMoneySheet: View {
     enum Step: Hashable {
@@ -26,7 +26,7 @@ struct MoveMoneySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
     @State private var path: [Step]
-    /// The steps it was opened on. Going back past them closes the sheet instead of showing the menu nobody saw.
+    /// The steps it was opened on. Going back past them closes the sheet.
     private let start: [Step]
     @State private var request: RequestFlow?
     @State private var detent: PresentationDetent
@@ -34,7 +34,7 @@ struct MoveMoneySheet: View {
     @State private var afterScan: (() -> Void)?
 
     init(
-        startingAt start: [Step] = [],
+        startingAt start: [Step],
         name: String?,
         receive: ReceiveFlow,
         inbox: WalletInbox? = nil,
@@ -63,14 +63,14 @@ struct MoveMoneySheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            MoveMoneyMenu(onSend: { go(.payTo) }, onReceive: { go(.receive) }, onRequest: { go(.request) }, onScan: startScan)
+            Color.clear
                 .navigationDestination(for: Step.self, destination: screen)
         }
         .fullScreenCover(item: $scan, onDismiss: { afterScan?(); afterScan = nil }) { scanner($0) }
         .tint(Theme.textPrimary)
         .presentationDetents(Self.detents(for: path.last).union([detent]), selection: $detent)
         .onChange(of: path) { _, path in
-            if !start.isEmpty, path.count < start.count { return dismiss() }
+            if path.count < start.count { return dismiss() }
             let allowed = Self.detents(for: path.last)
             if !allowed.contains(detent) { withAnimation(.snappy) { detent = Self.opening(path.last) } }
         }
@@ -97,7 +97,7 @@ struct MoveMoneySheet: View {
         case .recipient(let country, let method):
             RecipientFormView(country: country, method: method, onContinue: onNewAccount)
         case .fliqName:
-            FliqNameCardView(name: name ?? "", inbox: inbox).sheetToolbar { dismiss() }
+            FliqNameCardView(name: name ?? "", inbox: inbox, onRequest: { go(.request) }).sheetToolbar { dismiss() }
         case .currencies:
             CurrencyListView(flow: receive) { token in
                 let networks = receive.choices(for: token)
@@ -319,7 +319,7 @@ private struct CurrencyListView: View {
         .padding(.leading, 14)
         .padding(.trailing, 22)
         .frame(height: 56)
-        .background(Color(hex: 0x222222), in: RoundedRectangle(cornerRadius: 16))
+        .background(Theme.cardStrong, in: RoundedRectangle(cornerRadius: 16))
         .contentShape(Rectangle())
     }
 
@@ -365,7 +365,7 @@ private struct NetworkListView: View {
 
                 if !compact {
                     HStack(spacing: 18) {
-                        Icon("exclamationmark.circle", size: 26).foregroundStyle(Color(hex: 0xF5C542))
+                        Icon("exclamationmark.circle", size: 26).foregroundStyle(Theme.caution)
                         Text("Your receiving address depends on the coin and network.")
                             .font(.system(size: 17))
                             .foregroundStyle(Theme.textPrimary)
@@ -373,7 +373,7 @@ private struct NetworkListView: View {
                     }
                     .padding(.horizontal, 22)
                     .padding(.vertical, 18)
-                    .background(Color(hex: 0x0E0E0E), in: RoundedRectangle(cornerRadius: 22))
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: 22))
                     .padding(.top, 26)
                 }
 
@@ -384,12 +384,12 @@ private struct NetworkListView: View {
                             .disabled(flow.reason(unavailable: source) != nil || flow.isReserving)
                             .accessibilityIdentifier(source.chain)
                         if index < networks.count - 1 {
-                            Rectangle().fill(Color(hex: 0x1A1A1A)).frame(height: 1.5)
+                            Rectangle().fill(Theme.surface).frame(height: 1.5)
                         }
                     }
                 }
-                .background(Color(hex: 0x262626), in: RoundedRectangle(cornerRadius: 26))
-                .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.white.opacity(0.06)))
+                .background(Theme.divider, in: RoundedRectangle(cornerRadius: 26))
+                .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.wash(0.06)))
                 .padding(.top, compact ? 14 : 24)
                 if let notice = flow.notice {
                     Text(notice).font(.system(size: 13)).foregroundStyle(Theme.warning).padding(.top, 12)
@@ -443,6 +443,7 @@ private struct NetworkListView: View {
 struct FliqNameCardView: View {
     let name: String
     var inbox: WalletInbox?
+    var onRequest: (() -> Void)?
     @State private var copied = false
 
     var body: some View {
@@ -457,7 +458,7 @@ struct FliqNameCardView: View {
             .padding(.top, 8)
 
             VStack(spacing: 18) {
-                QRCode(text: name, color: .white) {
+                QRCode(text: name, color: Theme.textPrimary) {
                     FliqUserMark(size: 46)
                 }
                 .frame(width: 210, height: 210)
@@ -492,7 +493,13 @@ struct FliqNameCardView: View {
                 }
                 .accessibilityLabel("Share name")
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
+            if let onRequest {
+                Button("Request an amount", action: onRequest)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("receive.request")
+            }
         }
         .padding(.horizontal, 16)
         .sensoryFeedback(.success, trigger: copied)
@@ -569,7 +576,7 @@ extension SheetRow where Trailing == EmptyView {
 
 struct SheetDivider: View {
     var body: some View {
-        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 76)
+        Rectangle().fill(Theme.wash(0.06)).frame(height: 1).padding(.leading, 76)
     }
 }
 
@@ -617,7 +624,7 @@ struct Callout: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 20))
+        .background(Theme.shade(0.35), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -653,7 +660,7 @@ struct ChainLogo: View {
             if source.group == .bitcoin {
                 TokenLogo(token: "BTC", size: size)
             } else if let image = UIImage(named: source.chainImage) {
-                Image(uiImage: image).resizable().scaledToFit().background(Color(hex: 0x111111))
+                Image(uiImage: image).resizable().scaledToFit().background(Theme.chip)
             } else {
                 Text(source.chain.prefix(1))
                     .font(.system(size: size * 0.42, weight: .bold))
@@ -672,7 +679,7 @@ struct ChainLogo: View {
 struct SourceBadge: View {
     let source: DepositSource
     var size: CGFloat = 38
-    var ring = Color(hex: 0x1E1E1E)
+    var ring = Theme.card
 
     var body: some View {
         TokenLogo(token: source.token, size: size)

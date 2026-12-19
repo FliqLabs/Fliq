@@ -12,14 +12,7 @@ final class ReceiveUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Receive"].waitForExistence(timeout: 3))
-        snap("r0-move-money")
-        app.buttons["Receive"].tap()
-
-        XCTAssertTrue(app.buttons["External wallet"].waitForExistence(timeout: 3))
-        snap("r1-how")
-        app.buttons["External wallet"].tap()
+        app.addMoney("External wallet")
 
         XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
         snap("r2-currency")
@@ -49,11 +42,7 @@ final class ReceiveUITests: XCTestCase {
         app.launchArguments = ["--ui-testing", "--onboarded"]
         app.launch()
 
-        app.buttons["Transfer"].tap()
-        XCTAssertTrue(app.buttons["Receive"].waitForExistence(timeout: 3))
-        app.buttons["Receive"].tap()
-        XCTAssertTrue(app.buttons["External wallet"].waitForExistence(timeout: 3))
-        app.buttons["External wallet"].tap()
+        app.addMoney("External wallet")
         XCTAssertTrue(app.buttons["USDC"].waitForExistence(timeout: 3))
         app.buttons["USDC"].tap()
         let solana = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Solana")).firstMatch

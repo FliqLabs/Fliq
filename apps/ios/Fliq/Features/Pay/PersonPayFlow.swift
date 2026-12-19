@@ -109,6 +109,9 @@ final class PersonPayFlow {
         } catch TransferError.stillPending {
             paid = nil
             errorMessage = "Still confirming. Check Activity in a moment before paying again."
+        } catch TransferError.refused {
+            paid = nil
+            errorMessage = "The payment didn't go through. Nothing moved."
         } catch APIError.refused(let refusal) {
             paid = nil
             errorMessage = refusal.error.message

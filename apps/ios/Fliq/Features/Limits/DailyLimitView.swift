@@ -38,7 +38,7 @@ struct DailyLimitView: View {
         .task { await model.load() }
         .sheet(isPresented: $editing) {
             NavigationStack { DailyLimitEditor(model: model) { editing = false } }
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
         .confirmationDialog("Remove your daily limit?", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("Remove limit", role: .destructive) { Task { _ = await model.remove() } }

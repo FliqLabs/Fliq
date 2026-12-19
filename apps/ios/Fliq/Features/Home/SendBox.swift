@@ -46,7 +46,7 @@ struct SendBox: View {
                 }
                 .labelStyle(.titleOnly)
                 .buttonBorderShape(.capsule)
-                .tint(.white)
+                .tint(Theme.textPrimary)
                 .controlSize(.small)
             } else {
                 Button { text = "" } label: {

@@ -22,6 +22,8 @@ final class DollarReceiveModel {
     private(set) var deposit: DepositAddress?
     private(set) var status: DepositStatus?
     private(set) var isReserving = false
+    /// Moves with the watch loop, so an address whose window ran out leaves the screen without a status read.
+    private(set) var clock = Date()
     var problem: String?
 
     static let solana = DepositSource(tokenId: "usdc", chainId: "solana", group: .dollars, minimum: nil, etaSeconds: 30, toWallet: true)
@@ -47,8 +49,19 @@ final class DollarReceiveModel {
 
     var isSolana: Bool { source.id == Self.solana.id }
 
-    /// What to send to, once known.
-    var address: String? { isSolana ? wallet?.address : deposit?.address }
+    /// A NEAR Intents address takes one transfer: a second one is swept and lost for good (5 Dec). Once anything reached
+    /// it, or its window ran out, it is never shown, copied, shared or scanned again. Only a new address goes on.
+    var isClosed: Bool {
+        guard !isSolana, let deposit else { return false }
+        return status?.addressUsedUp == true || deposit.reservedUntil <= clock
+    }
+
+    /// What to send to, once known. Never an address reserved for another network than the one on screen.
+    var address: String? {
+        if isSolana { return wallet?.address }
+        guard let deposit, deposit.source.id == source.id, !isClosed else { return nil }
+        return deposit.address
+    }
 
     var minimum: String {
         guard let minimum = isSolana ? nil : deposit?.minimum, minimum > .zero else { return "None" }
@@ -63,6 +76,7 @@ final class DollarReceiveModel {
     /// A NEAR Intents address takes one transfer before it closes. Solana's own address takes any number, forever.
     var note: String {
         if isSolana { return "Only USDC on Solana to this address. Anything else sent here can't be recovered." }
+        if isClosed { return "This address is closed. Don't send to it again. Get a new address to send more." }
         let minutes = deposit.map { max(Int($0.reservedUntil.timeIntervalSinceNow / 60), 1) }
         let window = minutes.map { " within \($0) min" } ?? ""
         return "Send \(source.token) on \(source.chain) once\(window). It lands as dollars in your balance. Other tokens or networks can't be recovered."
@@ -74,7 +88,7 @@ final class DollarReceiveModel {
         case .waiting: return nil
         case .seen, .bridging: return "Arriving. It lands in about \(source.eta.replacingOccurrences(of: "~", with: ""))."
         case .landed: return "Received. It's in your balance."
-        case .underpaid: return "Less than the minimum arrived. Send the rest before the address closes."
+        case .underpaid: return "Less than the minimum arrived, so it's being returned."
         default: return "This one didn't go through. It's being returned."
         }
     }
@@ -96,11 +110,17 @@ final class DollarReceiveModel {
         guard !isSolana else { return }
         isReserving = true
         defer { isReserving = false }
+        clock = Date()
+        // Another network picked while this one was reserving: its answer is dropped, never shown under that title.
         do {
-            deposit = try await deposits.reserve(picked, vault: "")
+            let reserved = try await deposits.reserve(picked, vault: "")
+            guard source.id == picked.id else { return }
+            deposit = reserved
         } catch let refusal as DepositUnavailable {
+            guard source.id == picked.id else { return }
             problem = refusal.message
         } catch {
+            guard source.id == picked.id else { return }
             problem = "We couldn't get an address on \(picked.chain) just now. Try again, or pick another network."
         }
     }
@@ -112,6 +132,7 @@ final class DollarReceiveModel {
                 status = try? await deposits.status(of: deposit)
             }
             try? await Task.sleep(for: .seconds(5))
+            clock = Date()
         }
     }
 }

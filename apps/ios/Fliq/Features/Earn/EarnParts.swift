@@ -93,7 +93,7 @@ struct Shimmer: ViewModifier {
         content
             .overlay {
                 GeometryReader { geo in
-                    LinearGradient(colors: [.clear, Color.white.opacity(0.09), .clear], startPoint: .leading, endPoint: .trailing)
+                    LinearGradient(colors: [.clear, Theme.wash(0.09), .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: geo.size.width * 0.6)
                         .offset(x: phase * geo.size.width * 1.3)
                 }

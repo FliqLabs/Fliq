@@ -174,15 +174,105 @@ final class SolanaMoneyTests: XCTestCase {
     }
 }
 
+@MainActor
+final class SlowConfirmTests: XCTestCase {
+    private func draft(_ api: RecordingDollarAPI, age: TimeInterval) async throws -> DollarSendDraft {
+        var draft = try await api.draftSend(to: .bank(recipientId: "rcp_1"), usd: TokenAmount(baseUnits: 6_500_000))
+        draft.receivedAt = .now.addingTimeInterval(-age)
+        return draft
+    }
+
+    private func transfers(_ api: RecordingDollarAPI) -> DollarTransfers {
+        DollarTransfers(api: api, stamp: { "stamp-for-\($0.body)" })
+    }
+
+    func testAfterAWhileOnConfirmTheSendIsRenewedBeforeItIsSigned() async throws {
+        let api = RecordingDollarAPI()
+        try await transfers(api).approve(draft(api, age: 50))
+        let approved = await api.approved
+        XCTAssertEqual(approved, ["stamp-for-{\"send\":2}"])
+    }
+
+    func testAQuickSendSkipsTheExtraStep() async throws {
+        let api = RecordingDollarAPI()
+        try await transfers(api).approve(draft(api, age: 1))
+        let renewed = await api.renewed
+        XCTAssertEqual(renewed, 0)
+    }
+
+    func testASendThatRanOutOnTheWayIsRenewedAndSignedOnceMore() async throws {
+        let api = RecordingDollarAPI(tooOld: 1)
+        try await transfers(api).approve(draft(api, age: 1))
+        let approved = await api.approved
+        XCTAssertEqual(approved, ["stamp-for-{\"send\":1}", "stamp-for-{\"send\":2}"])
+    }
+
+    func testItStopsAfterTheSecondTry() async throws {
+        let api = RecordingDollarAPI(tooOld: 5)
+        do {
+            try await transfers(api).approve(draft(api, age: 1))
+            XCTFail("It never went")
+        } catch APIError.server(_, let detail) {
+            XCTAssertEqual(detail.code, "send_expired")
+        }
+        let approved = await api.approved
+        XCTAssertEqual(approved.count, 2)
+    }
+
+    private func cashOut(_ api: RecordingDollarAPI) -> PayFlow {
+        let flow = PayFlow(api: FixtureClient(), vault: VaultStore(balance: TokenAmount(baseUnits: 6_564_000)), transfers: transfers(api))
+        var account = VerifiedAccount(bank: "999992", number: "0123456789", accountName: "DARA OKONKWO", institution: "OPay")
+        account.recipientId = "rcp_1"
+        flow.recipient.use(account)
+        return flow
+    }
+
+    func testMaxOnTheDollarBalanceStaysAsFilledAndGoesThrough() async {
+        let api = RecordingDollarAPI()
+        let flow = cashOut(api)
+        await flow.useMax()
+        XCTAssertEqual(flow.amountText, "6.52")
+        let ready = await flow.fetchQuote()
+        XCTAssertTrue(ready)
+        XCTAssertEqual(flow.amountText, "6.52")
+    }
+
+    func testMaxComesDownWhenTheFeeIsHigher() async {
+        let api = RecordingDollarAPI(most: TokenAmount(baseUnits: 6_400_000))
+        let flow = cashOut(api)
+        await flow.useMax()
+        let ready = await flow.fetchQuote()
+        XCTAssertTrue(ready)
+        XCTAssertEqual(flow.amountText, "6.31")
+        XCTAssertEqual(flow.quote?.amount, TokenAmount(baseUnits: 6_310_000))
+    }
+
+    func testATypedAmountIsNeverChanged() async {
+        let api = RecordingDollarAPI(most: TokenAmount(baseUnits: 6_400_000))
+        let flow = cashOut(api)
+        flow.enterAmount("6.52")
+        let ready = await flow.fetchQuote()
+        XCTAssertFalse(ready)
+        XCTAssertEqual(flow.amountText, "6.52")
+    }
+}
+
 private actor RecordingDollarAPI: DollarAPI {
     private(set) var drafted: [DollarRecipient] = []
     private(set) var approved: [String] = []
+    private(set) var renewed = 0
+    private(set) var amounts: [String] = []
+    /// How many approvals Solana refuses as too old, and the most a draft can be.
+    private var tooOld: Int
+    private let most: TokenAmount?
     private let outcome: DollarSendResult.State
     private let needsIdentity: Bool
 
     private let crossing: String?
 
-    init(outcome: DollarSendResult.State = .sending, needsIdentity: Bool = false, crossing: String? = nil) {
+    init(outcome: DollarSendResult.State = .sending, needsIdentity: Bool = false, crossing: String? = nil, tooOld: Int = 0, most: TokenAmount? = nil) {
+        self.tooOld = tooOld
+        self.most = most
         self.crossing = crossing
         self.outcome = outcome
         self.needsIdentity = needsIdentity
@@ -194,6 +284,8 @@ private actor RecordingDollarAPI: DollarAPI {
 
     func draftSend(to recipient: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft {
         drafted.append(recipient)
+        amounts.append(usd.decimalString)
+        if let most, usd > most { throw APIError.server(status: 422, .init(code: "insufficient_balance", message: "You have $6.56.")) }
         var draft = DollarSendDraft(
             sendId: "sos_1", toName: "Tobi A.", usd: usd.decimalString, feeUsd: "0.00",
             receive: .init(amount: usd.decimalString, currency: "USD"),
@@ -203,8 +295,17 @@ private actor RecordingDollarAPI: DollarAPI {
         return draft
     }
 
+    func renewSend(id: String) async throws -> DollarSendRenewal {
+        renewed += 1
+        return DollarSendRenewal(sendId: id, approval: DollarApproval(body: "{\"send\":\(renewed + 1)}", rpId: "fliq.cash", credentialIds: []))
+    }
+
     func approveSend(id: String, stamp: String) async throws -> DollarSendResult {
         approved.append(stamp)
+        if tooOld > 0 {
+            tooOld -= 1
+            throw APIError.server(status: 410, .init(code: "send_expired", message: "This quote ran out. Get a new one."))
+        }
         return DollarSendResult(sendId: id, state: outcome)
     }
 

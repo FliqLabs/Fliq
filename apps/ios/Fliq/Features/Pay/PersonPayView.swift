@@ -41,7 +41,7 @@ struct PersonPayView: View {
             }
             Button { Task { await flow.pay() } } label: {
                 if flow.isSending {
-                    ProgressView().tint(.black)
+                    ProgressView().tint(Theme.onInverse)
                 } else {
                     IconLabel("Pay $\(Money.dollars(flow.amount ?? .zero)) with Face ID", icon: "faceid")
                 }
@@ -101,7 +101,7 @@ struct PersonPayView: View {
         }
         .padding(.horizontal, 18)
         .frame(height: 60)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .background(Theme.wash(0.06), in: RoundedRectangle(cornerRadius: 16))
         .overlay {
             RoundedRectangle(cornerRadius: 16).strokeBorder(flow.person == nil ? Theme.hairline : Theme.confirmed)
         }
