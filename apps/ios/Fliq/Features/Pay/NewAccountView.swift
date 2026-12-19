@@ -48,11 +48,11 @@ struct CountryChips: View {
                                 CountryFlag(country: country, size: 24)
                                 Text(country.name).fixedSize()
                             }
-                            .foregroundStyle(country == selected ? .black : Theme.textPrimary)
+                            .foregroundStyle(country == selected ? Theme.onInverse : Theme.textPrimary)
                             .padding(.leading, 8)
                             .padding(.trailing, 16)
                             .frame(height: 42)
-                            .background { if country == selected { Capsule().fill(Color.white) } }
+                            .background { if country == selected { Capsule().fill(Theme.inverse) } }
                             .fliqGlass(Capsule(), interactive: true)
                         }
                         .buttonStyle(.pressable(scale: 0.95))

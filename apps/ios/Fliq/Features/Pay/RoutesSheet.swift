@@ -60,10 +60,10 @@ private struct RouteRow: View {
         }
         .padding(.horizontal, 16)
         .frame(height: 70)
-        .background(Color(hex: 0x1E1E1E), in: RoundedRectangle(cornerRadius: 14))
+        .background(Theme.card, in: RoundedRectangle(cornerRadius: 14))
         .overlay {
             if route.routed == true {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(.white)
+                RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.textPrimary)
             }
         }
         .opacity(route.status == .paused ? 0.45 : 1)

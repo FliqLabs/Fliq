@@ -92,7 +92,7 @@ struct ProfileSetupView: View {
                             .resizable()
                             .padding(2)
                             .frame(width: 16, height: 16)
-                            .background(Color(hex: 0x111111), in: Circle())
+                            .background(Theme.chip, in: Circle())
                             .accessibilityHidden(true)
                     }
                     Text(flow.canClaim ? flow.name?.account ?? "" : "Assigned when you claim a name")
@@ -101,8 +101,8 @@ struct ProfileSetupView: View {
                 }
             }
         }
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Color.white.opacity(0.08)))
+        .background(Theme.wash(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.wash(0.08)))
     }
 
     private func field<Content: View>(_ label: String, isLast: Bool = false, @ViewBuilder content: () -> Content) -> some View {
@@ -117,7 +117,7 @@ struct ProfileSetupView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
         .overlay(alignment: .bottom) {
-            if !isLast { Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1) }
+            if !isLast { Rectangle().fill(Theme.wash(0.08)).frame(height: 1) }
         }
     }
 }
@@ -138,13 +138,13 @@ private struct Avatar: View {
         }
         .frame(width: 128, height: 128)
         .clipShape(Circle())
-        .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 2))
+        .overlay(Circle().strokeBorder(Theme.wash(0.14), lineWidth: 2))
         .overlay(alignment: .bottomTrailing) {
             Icon("camera", size: 18)
-                .foregroundStyle(.black)
+                .foregroundStyle(Theme.onInverse)
                 .frame(width: 36, height: 36)
-                .background(.white, in: Circle())
-                .overlay(Circle().strokeBorder(Color(hex: 0x0A0A0A), lineWidth: 3))
+                .background(Theme.inverse, in: Circle())
+                .overlay(Circle().strokeBorder(Color(dark: 0x0A0A0A, light: 0xFFFFFF), lineWidth: 3))
         }
         .background {
             Circle().fill(Theme.confirmed).opacity(0.18).blur(radius: 30).padding(-16)

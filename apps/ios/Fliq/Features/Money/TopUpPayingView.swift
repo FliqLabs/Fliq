@@ -111,7 +111,7 @@ struct TopUpPayingView: View {
                 Text(String(topUp.bankName.prefix(1)))
                     .font(.system(size: 17, weight: .bold))
                     .frame(width: 40, height: 40)
-                    .background(Color.white.opacity(0.1), in: Circle())
+                    .background(Theme.wash(0.1), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
                     Text(topUp.bankName).font(.system(size: 16, weight: .semibold))
                     Text(topUp.accountName).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).lineLimit(1)
@@ -119,7 +119,7 @@ struct TopUpPayingView: View {
                 Spacer(minLength: 0)
             }
             .padding(16)
-            Divider().overlay(Color.white.opacity(0.08))
+            Divider().overlay(Theme.wash(0.08))
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Account number").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
@@ -191,7 +191,7 @@ private struct Countdown: View {
                 .padding(.horizontal, 10)
                 .frame(height: 28)
                 .foregroundStyle(left < 300 ? Theme.warning : Theme.textSecondary)
-                .background(Color.white.opacity(0.08), in: Capsule())
+                .background(Theme.wash(0.08), in: Capsule())
         }
     }
 }
@@ -230,7 +230,7 @@ private struct TopUpProgress: View {
                 case .active:
                     Circle().fill(Theme.warning).frame(width: 10, height: 10)
                         .overlay(Circle().stroke(Theme.warning.opacity(0.5), lineWidth: 6).scaleEffect(pulse ? 1.8 : 1).opacity(pulse ? 0 : 1))
-                case .waiting: Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
+                case .waiting: Circle().strokeBorder(Theme.wash(0.25), lineWidth: 1.5).frame(width: 12, height: 12)
                 }
             }
             .frame(width: 22, height: 22)
@@ -244,7 +244,7 @@ private struct TopUpProgress: View {
 
     private func line(done: Bool) -> some View {
         Rectangle()
-            .fill(done ? Theme.confirmed : Color.white.opacity(0.12))
+            .fill(done ? Theme.confirmed : Theme.wash(0.12))
             .frame(width: 2, height: 18)
             .padding(.leading, 10)
     }

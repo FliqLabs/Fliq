@@ -46,7 +46,7 @@ struct NairaTopUpView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .frame(maxWidth: .infinity)
                         .frame(height: 36)
-                        .background(Int(model.text) == value ? Color.white.opacity(0.18) : Theme.surface, in: Capsule())
+                        .background(Int(model.text) == value ? Theme.wash(0.18) : Theme.surface, in: Capsule())
                         .buttonStyle(.pressable(scale: 0.96))
                         .accessibilityLabel(Money.local(value, .ngn))
                 }
@@ -65,7 +65,7 @@ struct NairaTopUpView: View {
                         Button { addingBank = true } label: {
                             Label("Add your bank", systemImage: "plus.circle.fill")
                                 .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Color(hex: 0x8FB4FF))
+                                .foregroundStyle(Theme.link)
                         }
                     }
                 }
@@ -84,7 +84,7 @@ struct NairaTopUpView: View {
             AmountKeypad(text: model.text) { model.type($0) }
             Button { next() } label: {
                 HStack(spacing: 10) {
-                    if model.isWorking { ProgressView().tint(.black) }
+                    if model.isWorking { ProgressView().tint(Theme.onInverse) }
                     Text(buttonTitle)
                 }
                 .frame(maxWidth: .infinity)
@@ -104,7 +104,7 @@ struct NairaTopUpView: View {
             }
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
         .sheet(isPresented: $verifying) {
             VerifyIdentitySheet(api: dollarAPI) { name in
@@ -113,7 +113,7 @@ struct NairaTopUpView: View {
             }
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
             .onDisappear { if !model.needsIdentity { Task { await model.start() } } }
         }
     }
@@ -221,6 +221,6 @@ private struct AddNairaHeader: View {
                         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 )
         }
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.wash(0.06)))
     }
 }

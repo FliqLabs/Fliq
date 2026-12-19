@@ -106,7 +106,7 @@ struct DollarReceiveView: View {
             Spacer(minLength: 0)
             ZStack {
                 if let address = model.address {
-                    QRCode(text: address, color: .white) { Image(model.source.chainImage).resizable().frame(width: 24, height: 24).clipShape(Circle()) }
+                    QRCode(text: address, color: Theme.textPrimary) { Image(model.source.chainImage).resizable().frame(width: 24, height: 24).clipShape(Circle()) }
                 } else {
                     ProgressView()
                 }

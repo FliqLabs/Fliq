@@ -141,7 +141,7 @@ struct SendView: View {
             .padding(.vertical, 9)
             .contentShape(Rectangle())
             .overlay(alignment: .bottom) {
-                if !isLast { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 52) }
+                if !isLast { Rectangle().fill(Theme.wash(0.06)).frame(height: 1).padding(.leading, 52) }
             }
         }
         .buttonStyle(.pressable(scale: 0.98))
@@ -253,7 +253,7 @@ struct SendView: View {
                 }
                 .labelStyle(.titleOnly)
                 .buttonBorderShape(.capsule)
-                .tint(.white)
+                .tint(Theme.textPrimary)
                 .controlSize(.small)
             } else {
                 Button { text = "" } label: {

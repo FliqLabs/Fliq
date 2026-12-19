@@ -41,7 +41,7 @@ struct AgentLimitsSheet: View {
             Spacer(minLength: 20)
 
             Button { save() } label: {
-                if saving { ProgressView().tint(.black) } else { Text("Save with Face ID") }
+                if saving { ProgressView().tint(Theme.onInverse) } else { Text("Save with Face ID") }
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(!policy.isValid || policy == agent.policy || saving)

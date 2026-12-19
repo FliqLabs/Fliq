@@ -31,7 +31,7 @@ struct SwipeToSend: View {
                 Color.clear.fliqGlass(Capsule())
                 Capsule()
                     .fill(LinearGradient(
-                        colors: [Color.white.opacity(0.06), Color.white.opacity(0.16 + 0.22 * Double(progress))],
+                        colors: [Theme.wash(0.06), Theme.wash(0.16 + 0.22 * Double(progress))],
                         startPoint: .leading, endPoint: .trailing
                     ))
                     .frame(width: shown + thumb + inset * 2)
@@ -44,12 +44,12 @@ struct SwipeToSend: View {
                     .padding(.leading, thumb)
                     .contentTransition(.opacity)
                 ZStack {
-                    Circle().fill(isEnabled ? Color.white : Color.white.opacity(0.2))
+                    Circle().fill(isEnabled ? Theme.inverse : Theme.wash(0.2))
                     if isWorking || caught {
-                        ProgressView().tint(.black)
+                        ProgressView().tint(Theme.onInverse)
                     } else {
                         Image(systemName: "arrow.right").font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(isEnabled ? Color.black : Theme.textTertiary)
+                            .foregroundStyle(isEnabled ? Theme.onInverse : Theme.textTertiary)
                     }
                 }
                 .frame(width: thumb, height: thumb)

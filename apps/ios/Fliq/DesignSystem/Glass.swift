@@ -8,8 +8,8 @@ extension View {
         if #available(iOS 26.0, *) {
             glassEffect(.regular.tint(tint).interactive(interactive), in: shape)
         } else {
-            background(tint?.opacity(0.25) ?? Color.white.opacity(0.08), in: shape)
-                .overlay(shape.stroke(Color.white.opacity(0.12)))
+            background(tint?.opacity(0.25) ?? Theme.glassFill, in: shape)
+                .overlay(shape.stroke(Theme.glassStroke))
         }
     }
 

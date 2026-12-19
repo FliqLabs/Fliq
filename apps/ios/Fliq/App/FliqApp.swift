@@ -5,6 +5,7 @@ struct FliqApp: App {
     @UIApplicationDelegateAdaptor(FliqAppDelegate.self) private var appDelegate
     @State private var environment = AppEnvironment.live()
     @Environment(\.scenePhase) private var scenePhase
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     var body: some Scene {
         WindowGroup {
@@ -17,7 +18,7 @@ struct FliqApp: App {
                         }
                         .fullScreenCover(isPresented: .constant(environment.lock.needsSetup)) {
                             SecureFliqView(lock: environment.lock)
-                                .preferredColorScheme(.dark)
+                                .preferredColorScheme(appearance.colorScheme)
                         }
                 } else {
                     OnboardingView(environment: environment)
@@ -34,7 +35,9 @@ struct FliqApp: App {
             .animation(.easeInOut(duration: 0.3), value: environment.profile.isOnboarded)
             .animation(.easeInOut(duration: 0.2), value: environment.lock.isLocked)
             .environment(environment)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(appearance.colorScheme)
+            .onAppear { appearance.applyToWindows() }
+            .onChange(of: appearance) { _, new in new.applyToWindows() }
             .task { environment.lock.launched() }
             // A payment request link ("Open fliq" on its web page). Home opens it once the user is in.
             .onOpenURL { url in

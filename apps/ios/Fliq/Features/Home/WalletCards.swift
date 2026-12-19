@@ -12,7 +12,7 @@ struct MoveDollarsCard: View {
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background(Color.black.opacity(0.25), in: Capsule())
+                .background(Theme.shade(0.25), in: Capsule())
             Spacer(minLength: 8)
             Text("Move to your dollar wallet")
                 .font(.system(size: 22, weight: .bold))
@@ -54,7 +54,7 @@ private struct LevelRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.08), lineWidth: 7)
+            Circle().stroke(Theme.wash(0.08), lineWidth: 7)
             Circle()
                 .trim(from: 0, to: shown)
                 .stroke(Theme.warning, style: StrokeStyle(lineWidth: 7, lineCap: .round))
@@ -105,7 +105,7 @@ struct VerifyIdentitySheet: View {
             HStack(spacing: 6) {
                 ForEach(0..<2, id: \.self) { step in
                     Capsule()
-                        .fill(step <= stage.rawValue ? Theme.textPrimary : Color.white.opacity(0.12))
+                        .fill(step <= stage.rawValue ? Theme.textPrimary : Theme.wash(0.12))
                         .frame(height: 4)
                 }
             }
@@ -129,9 +129,9 @@ struct VerifyIdentitySheet: View {
             heading("Check your details", "Your name must match your bank account exactly, middle name included, or naira top-ups are refused.")
             VStack(spacing: 0) {
                 row("Name", identity.fullName)
-                Divider().overlay(Color.white.opacity(0.06))
+                Divider().overlay(Theme.wash(0.06))
                 row("Date of birth", identity.birthDate.formatted(date: .long, time: .omitted))
-                Divider().overlay(Color.white.opacity(0.06))
+                Divider().overlay(Theme.wash(0.06))
                 row(identity.document == .bvn ? "BVN" : "NIN", "••••••• " + identity.number.suffix(4))
             }
             .padding(.horizontal, 16)
@@ -147,7 +147,7 @@ struct VerifyIdentitySheet: View {
             }
             Button { Task { await save() } } label: {
                 HStack(spacing: 10) {
-                    if isSaving { ProgressView().tint(.black) }
+                    if isSaving { ProgressView().tint(Theme.onInverse) }
                     Text(isSaving ? "Verifying" : "Verify")
                 }
                 .frame(maxWidth: .infinity)
@@ -375,7 +375,7 @@ struct MoveDollarsSheet: View {
     private var button: some View {
         Button { Task { await model.run(environment) } } label: {
             HStack(spacing: 10) {
-                if model.isWorking { ProgressView().tint(.black) }
+                if model.isWorking { ProgressView().tint(Theme.onInverse) }
                 if model.isDone { Image(systemName: "checkmark") }
                 Text(label).contentTransition(.opacity)
             }
@@ -395,7 +395,7 @@ struct MoveDollarsSheet: View {
         HStack(spacing: 12) {
             Group {
                 switch model.state(of: item) {
-                case .waiting: Circle().strokeBorder(Color.white.opacity(0.2), lineWidth: 1.5)
+                case .waiting: Circle().strokeBorder(Theme.wash(0.2), lineWidth: 1.5)
                 case .working: ProgressView().controlSize(.small)
                 case .done: Image(systemName: "checkmark.circle.fill").resizable().foregroundStyle(Theme.confirmed)
                         .transition(.scale.combined(with: .opacity))
@@ -416,14 +416,14 @@ private struct VaultToWallet: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            end("building.columns", tint: Color.white.opacity(done ? 0.3 : 0.9))
+            end("building.columns", tint: Theme.wash(done ? 0.3 : 0.9))
             TimelineView(.animation(minimumInterval: 1 / 60, paused: !moving)) { context in
                 Canvas { canvas, size in
                     let mid = size.height / 2
                     var line = Path()
                     line.move(to: CGPoint(x: 0, y: mid))
                     line.addLine(to: CGPoint(x: size.width, y: mid))
-                    canvas.stroke(line, with: .color(.white.opacity(0.15)), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
+                    canvas.stroke(line, with: .color(Theme.wash(0.15)), style: StrokeStyle(lineWidth: 2, dash: [4, 6]))
                     guard moving else { return }
                     let time = context.date.timeIntervalSinceReferenceDate
                     for index in 0..<3 {

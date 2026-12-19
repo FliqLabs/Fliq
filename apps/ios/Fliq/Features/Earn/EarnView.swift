@@ -66,14 +66,14 @@ struct EarnView: View {
             })
             .presentationDetents([.large])
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
         .sheet(isPresented: $explains) {
             EarnHowItWorks()
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
     }
 
@@ -115,7 +115,7 @@ struct EarnView: View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(primary ? Color.black : Theme.textPrimary)
+                .foregroundStyle(primary ? Theme.onInverse : Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .background(primary ? Theme.textPrimary : Theme.surfaceRaised, in: Capsule())
         }

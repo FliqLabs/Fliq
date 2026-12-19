@@ -120,7 +120,7 @@ struct QuoteView: View {
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textSecondary)
                 ProgressView(value: Double(left), total: Double(quote.expiresIn))
-                    .tint(.white)
+                    .tint(Theme.textPrimary)
             }
 
             if let message = flow.overBalanceWithFeesMessage ?? flow.errorMessage {

@@ -81,13 +81,13 @@ struct ArrivingView: View {
         let progress = stage.isNotComing ? 0 : progress(deposit, now: now)
         return VStack(spacing: 8) {
             ZStack {
-                Circle().stroke(Color(hex: 0x262626), lineWidth: 2)
+                Circle().stroke(Theme.divider, lineWidth: 2)
                 Circle()
                     .trim(from: 0, to: progress)
-                    .stroke(stage == .landed ? Theme.confirmed : .white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .stroke(stage == .landed ? Theme.confirmed : Theme.textPrimary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.linear(duration: 1), value: progress)
-                SourceBadge(source: deposit.source, size: 34, ring: Color(hex: 0x0E0E0E))
+                SourceBadge(source: deposit.source, size: 34, ring: Theme.inset)
             }
             .frame(width: 66, height: 66)
             .padding(3)
@@ -169,7 +169,7 @@ struct ArrivingView: View {
                 StepIcon(logo: logo, state: done ? .done : active ? .active : .pending)
                 if !isLast {
                     Rectangle()
-                        .fill(done ? Color.white : Color(hex: 0x333333))
+                        .fill(done ? Theme.inverse : Theme.outlineDisabled)
                         .frame(width: 2)
                         .frame(minHeight: 22, maxHeight: .infinity)
                 }
@@ -200,7 +200,7 @@ private struct StepIcon: View {
             .resizable()
             .scaledToFit()
             .frame(width: 28, height: 28)
-            .background(Color(hex: 0x111111))
+            .background(Theme.chip)
             .clipShape(Circle())
             .opacity(state == .pending ? 0.4 : 1)
             .overlay { ring }
@@ -226,13 +226,13 @@ private struct StepIcon: View {
             EmptyView()
         case .active:
             ZStack {
-                Circle().stroke(Color(hex: 0x2C2C2C), lineWidth: 2)
+                Circle().stroke(Theme.hairline, lineWidth: 2)
                 // Turned by the clock, like SpinningRing: an animation started on appear froze when the screen redrew.
                 TimelineView(.animation) { context in
                     let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.1) / 1.1
                     Circle()
                         .trim(from: 0, to: 0.32)
-                        .stroke(.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                        .stroke(Theme.textPrimary, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(turn * 360))
                 }
             }

@@ -126,7 +126,7 @@ struct SecurityView: View {
                     settingPasscode = false
                 }
             }
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
         .confirmationDialog(
             "Remove this device?",
@@ -265,7 +265,7 @@ struct SecurityView: View {
 struct Pill: View {
     let text: String
     var color: Color = Theme.confirmed
-    var fill: Color = Color(hex: 0x0F2E19)
+    var fill: Color = Theme.confirmedFill
 
     var body: some View {
         Text(text)

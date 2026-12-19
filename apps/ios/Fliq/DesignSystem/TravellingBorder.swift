@@ -18,7 +18,7 @@ struct TravellingBorder: View {
                                     .init(color: .clear, location: 0),
                                     .init(color: .clear, location: 0.62),
                                     .init(color: tint.opacity(0.9), location: 0.86),
-                                    .init(color: .white, location: 0.97),
+                                    .init(color: Theme.textPrimary, location: 0.97),
                                     .init(color: .clear, location: 1),
                                 ],
                                 center: .center,

@@ -63,9 +63,9 @@ private enum Layout {
     static let cardPadding: CGFloat = 20
     static let cardRadius: CGFloat = 28
     static let groupRadius: CGFloat = 20
-    static let card = Color.white.opacity(0.025)
-    static let cardEdge = Color.white.opacity(0.08)
-    static let inset = Color.white.opacity(0.05)
+    static let card = Theme.wash(0.025)
+    static let cardEdge = Theme.wash(0.08)
+    static let inset = Theme.wash(0.05)
 }
 
 private struct DepositCard<Content: View>: View {
@@ -168,7 +168,7 @@ private struct AmountStep: View {
                 }
                 Button { Task { await flow.getBankDetails() } } label: {
                     if flow.isWorking {
-                        HStack(spacing: 10) { ProgressView().tint(.black); Text("Getting bank details") }
+                        HStack(spacing: 10) { ProgressView().tint(Theme.onInverse); Text("Getting bank details") }
                     } else {
                         Text("Get bank details")
                     }
@@ -203,9 +203,9 @@ private struct PresetChip: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .foregroundStyle(picked ? .black : Theme.textPrimary)
+                .foregroundStyle(picked ? Theme.onInverse : Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(picked ? Color.white : Layout.inset, in: Capsule())
+                .background(picked ? Theme.inverse : Layout.inset, in: Capsule())
         }
         .buttonStyle(.pressable)
         .animation(.snappy(duration: 0.25), value: picked)
@@ -244,7 +244,7 @@ private struct SignInStep: View {
                 Button {
                     Task { flow.codeSent ? await flow.verify() : await flow.sendCode() }
                 } label: {
-                    if flow.isWorking { ProgressView().tint(.black) } else { Text(flow.codeSent ? "Confirm and get bank details" : "Send code") }
+                    if flow.isWorking { ProgressView().tint(Theme.onInverse) } else { Text(flow.codeSent ? "Confirm and get bank details" : "Send code") }
                 }
                 .buttonStyle(PrimaryButtonStyle(filled: true))
                 .disabled(flow.codeSent ? !flow.canVerify : !flow.canSendCode)

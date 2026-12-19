@@ -124,9 +124,9 @@ struct ReceiveTokensView: View {
             Spacer()
             Button(action: onClose) {
                 Icon("xmark", size: 18)
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Theme.onInverse)
                     .frame(width: 36, height: 36)
-                    .background(Color.white, in: Circle())
+                    .background(Theme.inverse, in: Circle())
             }
             .accessibilityLabel("Close")
         }
@@ -174,10 +174,10 @@ struct ReceiveTokensView: View {
     private func codeCard(_ source: DepositSource) -> some View {
         Group {
             if let address = model.address {
-                QRCode(text: address.address, color: .white) {
+                QRCode(text: address.address, color: Theme.textPrimary) {
                     ChainLogo(source: source, size: 44)
                         .padding(8)
-                        .background(Color.black, in: RoundedRectangle(cornerRadius: 16))
+                        .background(Theme.base, in: RoundedRectangle(cornerRadius: 16))
                 }
                 .padding(22)
             } else {
@@ -255,7 +255,7 @@ private struct PickerRow<Logo: View>: View {
         .padding(.horizontal, 16)
         .frame(height: 60)
         .fliqGlass(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(Theme.wash(0.06)))
         .contentShape(Rectangle())
     }
 }

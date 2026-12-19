@@ -137,6 +137,8 @@ struct ScanToPayView: View {
             #endif
         }
         .onDisappear { setTorch(false) }
+        // The camera is always a dark surface, so this screen stays dark in light mode too.
+        .environment(\.colorScheme, .dark)
     }
 
     // MARK: Camera
@@ -262,7 +264,7 @@ private struct ScanResultCard: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .fliqGlass(RoundedRectangle(cornerRadius: 28))
-        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Color.white.opacity(0.06)))
+        .overlay(RoundedRectangle(cornerRadius: 28).strokeBorder(Theme.wash(0.06)))
         .foregroundStyle(Theme.textPrimary)
     }
 

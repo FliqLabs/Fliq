@@ -178,7 +178,7 @@ struct EarnMoveView: View {
                     .background {
                         if picked {
                             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                                .fill(Color.white.opacity(0.1))
+                                .fill(Theme.wash(0.1))
                                 .matchedGeometryEffect(id: "picked", in: space)
                         }
                     }
@@ -191,7 +191,7 @@ struct EarnMoveView: View {
             }
         }
         .padding(4)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(Theme.wash(0.04), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .disabled(model.isWorking)
         .sensoryFeedback(.selection, trigger: model.product.id)
     }
@@ -249,9 +249,9 @@ struct EarnMoveView: View {
         Button(action: onClose) {
             Text("Done")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.black)
+                .foregroundStyle(Theme.onInverse)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Theme.textPrimary, in: Capsule())
+                .background(Theme.inverse, in: Capsule())
         }
         .buttonStyle(.pressable(scale: 0.97))
         .padding(.bottom, 8)

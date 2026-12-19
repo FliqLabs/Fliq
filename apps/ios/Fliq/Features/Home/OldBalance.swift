@@ -17,7 +17,7 @@ struct OldBalanceCard: View {
                 .font(.system(size: 12, weight: .semibold))
                 .padding(.horizontal, 10)
                 .frame(height: 24)
-                .background(Color.black.opacity(0.25), in: Capsule())
+                .background(Theme.shade(0.25), in: Capsule())
             Spacer(minLength: 8)
             Text("$\(Money.dollars(balance)) to add")
                 .font(.system(size: 22, weight: .bold))
@@ -108,7 +108,7 @@ struct MoveOldBalanceSheet: View {
                 if model.stage == .done { dismiss() } else { Task { await model.run(environment) } }
             } label: {
                 HStack(spacing: 10) {
-                    if model.stage == .moving { ProgressView().tint(.black) }
+                    if model.stage == .moving { ProgressView().tint(Theme.onInverse) }
                     Text(label).contentTransition(.opacity)
                 }
                 .frame(maxWidth: .infinity)

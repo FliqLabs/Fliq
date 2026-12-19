@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var passkeys: [Passkey] = []
     @State private var devices: [DeviceSession] = []
     @State private var limits: Limits?
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
 
     private var profile: ProfileStore { environment.profile }
 
@@ -60,6 +61,7 @@ struct SettingsView: View {
                 SectionLabel(text: "Others").padding(.top, 24)
                 group {
                     LinkRow(symbol: "arrow.left.arrow.right", title: "Live rates, all providers") { showingRates = true }
+                    appearanceRow
                     LinkRow(symbol: "rectangle.portrait.and.arrow.right", title: "Sign out", isLast: true) {
                         confirmingSignOut = true
                     }
@@ -113,9 +115,9 @@ struct SettingsView: View {
                 PersonAvatar(name: profile.displayName ?? profile.name ?? "f", photoURL: user?.photoUrl.flatMap(URL.init(string:)), size: 64)
                     .overlay(alignment: .bottomTrailing) {
                         Icon("camera", size: 12)
-                            .foregroundStyle(.black)
+                            .foregroundStyle(Theme.onInverse)
                             .frame(width: 22, height: 22)
-                            .background(.white, in: Circle())
+                            .background(Theme.inverse, in: Circle())
                             .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 2))
                     }
             }
@@ -129,7 +131,7 @@ struct SettingsView: View {
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(user?.displayName ?? profile.displayName ?? "Your profile").font(.system(size: 19, weight: .semibold))
@@ -145,6 +147,27 @@ struct SettingsView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .fliqGlass(RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// System, Light or Dark, like Cash App and Revolut. It applies the moment it is picked.
+    private var appearanceRow: some View {
+        Menu {
+            Picker("Appearance", selection: $appearance) {
+                ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+            }
+        } label: {
+            CardRow {
+                Icon("circle.lefthalf.filled", size: 22)
+                Text("Appearance")
+                Spacer()
+                Text(appearance.title).font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                Icon("chevron.up.chevron.down", size: 14)
+                    .foregroundStyle(Theme.textTertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(Theme.textPrimary)
+        .accessibilityLabel("Appearance, \(appearance.title)")
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -201,7 +224,7 @@ private struct CustodySheet: View {
         .foregroundStyle(Theme.textSecondary)
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .presentationBackground(Color(hex: 0x141414))
+        .presentationBackground(Theme.sheetDeep)
     }
 }
 

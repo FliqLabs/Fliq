@@ -23,10 +23,10 @@ struct ActivityView: View {
                 ForEach(Filter.allCases, id: \.self) { option in
                     Button(option.rawValue) { filter = option }
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(filter == option ? .black : Theme.textSecondary)
+                        .foregroundStyle(filter == option ? Theme.onInverse : Theme.textSecondary)
                         .padding(.horizontal, 16)
                         .frame(height: 34)
-                        .background(filter == option ? Color.white : Theme.field, in: Capsule())
+                        .background(filter == option ? Theme.inverse : Theme.field, in: Capsule())
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -65,7 +65,7 @@ struct ActivityView: View {
             ActivityDetailSheet(line: line, onReceipt: onOpenReceipt)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
     }
 

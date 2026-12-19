@@ -44,10 +44,10 @@ struct AgentAvatar: View {
                 if revoked {
                     Icon("xmark")
                         .font(.system(size: size * 0.16, weight: .heavy))
-                        .foregroundStyle(.black)
+                        .foregroundStyle(Theme.onInverse)
                         .frame(width: size / 3, height: size / 3)
-                        .background(.white, in: Circle())
-                        .overlay(Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 3))
+                        .background(Theme.inverse, in: Circle())
+                        .overlay(Circle().strokeBorder(Theme.sheetDeep, lineWidth: 3))
                 }
             }
             .accessibilityHidden(true)
@@ -81,7 +81,7 @@ struct CardRow<Content: View>: View {
             .padding(.vertical, 14)
             .frame(minHeight: 52)
             .overlay(alignment: .bottom) {
-                if !isLast { Rectangle().fill(Color(hex: 0x262626)).frame(height: 1) }
+                if !isLast { Rectangle().fill(Theme.divider).frame(height: 1) }
             }
     }
 }
@@ -114,7 +114,7 @@ struct LimitStepper: View {
         Button(action: { withAnimation(.snappy) { action() } }) {
             Icon(symbol, size: 16)
                 .frame(width: 32, height: 32)
-                .background(Color(hex: 0x262626), in: Circle())
+                .background(Theme.divider, in: Circle())
         }
         .foregroundStyle(Theme.textPrimary)
         .accessibilityLabel("\(label) \(self.label.lowercased())")
@@ -140,8 +140,8 @@ struct CurrencyChips: View {
                 .font(.system(size: 13, weight: .medium))
                 .padding(.horizontal, 10)
                 .frame(height: 28)
-                .foregroundStyle(on ? .black : Theme.textSecondary)
-                .background(on ? Color.white : Color(hex: 0x262626), in: Capsule())
+                .foregroundStyle(on ? Theme.onInverse : Theme.textSecondary)
+                .background(on ? Theme.inverse : Theme.divider, in: Capsule())
         }
         .accessibilityAddTraits(on ? .isSelected : [])
     }

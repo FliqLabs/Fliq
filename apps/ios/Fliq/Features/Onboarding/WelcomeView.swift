@@ -14,7 +14,7 @@ struct WelcomeView: View {
                 .resizable()
                 .frame(width: 52, height: 52)
                 .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.14)))
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(Theme.wash(0.14)))
                 .accessibilityHidden(true)
             Text("Money without\nborders")
                 .font(.system(size: 36, weight: .medium))
@@ -30,7 +30,7 @@ struct WelcomeView: View {
             Button(action: onStart) {
                 HStack(spacing: 12) {
                     if isWorking {
-                        ProgressView().tint(.black)
+                        ProgressView().tint(Theme.onInverse)
                     } else {
                         Image("IconPasskey")
                             .resizable()
@@ -56,6 +56,8 @@ struct WelcomeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { backdrop }
         .toolbar(.hidden, for: .navigationBar)
+        // White words over the film: the welcome screen stays dark in light mode too.
+        .environment(\.colorScheme, .dark)
     }
 
     /// The film fills the top of the screen and fades into black behind the words and buttons.

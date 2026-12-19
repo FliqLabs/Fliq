@@ -213,7 +213,7 @@ private struct MarkRing: View {
                 TimelineView(.animation(paused: !spinning)) { context in
                     let turn = spinning ? context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2 : 0
                     Circle()
-                        .strokeBorder(spinning ? Color.white : Theme.surfaceRaised, style: StrokeStyle(lineWidth: 2.5, dash: spinning ? [10, 8] : []))
+                        .strokeBorder(spinning ? Theme.inverse : Theme.surfaceRaised, style: StrokeStyle(lineWidth: 2.5, dash: spinning ? [10, 8] : []))
                         .rotationEffect(.degrees(turn * 360))
                 }
             }

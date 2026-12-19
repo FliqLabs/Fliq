@@ -15,9 +15,9 @@ struct ChainBadge: View {
             }
         }
         .frame(width: size, height: size)
-        .background(Color(hex: 0x111111))
+        .background(Theme.chip)
         .clipShape(Circle())
-        .overlay { if ring { Circle().strokeBorder(Color(hex: 0x141414), lineWidth: 2) } }
+        .overlay { if ring { Circle().strokeBorder(Theme.sheetDeep, lineWidth: 2) } }
         .accessibilityHidden(true)
     }
 }

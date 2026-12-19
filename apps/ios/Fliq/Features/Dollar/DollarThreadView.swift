@@ -55,7 +55,7 @@ struct DollarThreadView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
     }
 
@@ -92,7 +92,7 @@ struct DollarThreadView: View {
             .overlay(alignment: .center) {
                 if mine {
                     UnevenRoundedRectangle(topLeadingRadius: 20, bottomLeadingRadius: 20, bottomTrailingRadius: 6, topTrailingRadius: 20)
-                        .strokeBorder(Color.white.opacity(0.12))
+                        .strokeBorder(Theme.wash(0.12))
                 }
             }
             if !mine { Spacer(minLength: 64) }
@@ -129,10 +129,10 @@ struct DollarThreadView: View {
                 }
                 .padding(.horizontal, 18)
                 .frame(height: 52)
-                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                .background(Theme.wash(0.06), in: RoundedRectangle(cornerRadius: 16))
                 .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.hairline))
                 Button { Task { await prepare() } } label: {
-                    if working { ProgressView().tint(.black) } else { Text("Send") }
+                    if working { ProgressView().tint(Theme.onInverse) } else { Text("Send") }
                 }
                 .buttonStyle(PrimaryButtonStyle(filled: true))
                 .frame(width: 96)

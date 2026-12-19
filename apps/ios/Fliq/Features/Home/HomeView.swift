@@ -74,7 +74,7 @@ struct HomeView: View {
             ActivityDetailSheet(line: line, onReceipt: onOpenPayout)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
     }
 

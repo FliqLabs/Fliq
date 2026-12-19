@@ -99,7 +99,7 @@ struct RootView: View {
             content(of: sheet)
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(32)
-                .presentationBackground(Color(hex: 0x161616))
+                .presentationBackground(Theme.sheet)
         }
         .task(id: environment.pendingPayLink) { await openPayLink() }
         .alert("Payment request", isPresented: Binding(get: { payLinkProblem != nil }, set: { if !$0 { payLinkProblem = nil } })) {
@@ -184,7 +184,7 @@ struct RootView: View {
     @ViewBuilder private var choiceCard: some View {
         if let choice {
             ZStack(alignment: .bottom) {
-                Color.black.opacity(0.3)
+                Theme.shade(0.3)
                     .ignoresSafeArea()
                     .onTapGesture { closeChoice() }
                     .transition(.opacity)

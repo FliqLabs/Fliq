@@ -38,7 +38,7 @@ struct CountryFlag: View {
             .font(.system(size: size * 1.9))
             .frame(width: size, height: size)
             .clipShape(Circle())
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5))
+            .overlay(Circle().strokeBorder(Theme.glassStroke, lineWidth: 0.5))
     }
 }
 
@@ -139,7 +139,7 @@ struct ProviderMark: View {
             .frame(width: size * 0.72, height: size * 0.72)
             .background(color, in: RoundedRectangle(cornerRadius: size * 0.2, style: .continuous))
             .frame(width: size, height: size)
-            .background(Color.black, in: Circle())
+            .background(Theme.base, in: Circle())
             .accessibilityHidden(true)
     }
 

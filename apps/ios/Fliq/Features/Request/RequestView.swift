@@ -55,7 +55,7 @@ struct RequestView: View {
                 Text(message).font(.system(size: 13)).foregroundStyle(Theme.warning).padding(.bottom, 8)
             }
             Button { Task { await flow.create() } } label: {
-                if flow.isCreating { ProgressView().tint(.black) } else { Text("Make a pay link") }
+                if flow.isCreating { ProgressView().tint(Theme.onInverse) } else { Text("Make a pay link") }
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(!flow.canCreate)
@@ -88,11 +88,11 @@ struct RequestView: View {
                         .font(.system(size: 14))
                         .foregroundStyle(Theme.textSecondary)
                 } else {
-                    QRCode(text: request.link, color: .white) {
+                    QRCode(text: request.link, color: Theme.textPrimary) {
                         Icon("link", size: 22)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(Theme.textPrimary)
                             .frame(width: 44, height: 44)
-                            .background(Color(hex: 0x1C1C1C), in: Circle())
+                            .background(Theme.field, in: Circle())
                     }
                     .frame(width: 200, height: 200)
                     Text(request.link.replacingOccurrences(of: "https://", with: ""))

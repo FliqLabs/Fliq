@@ -55,7 +55,6 @@ targets:
         NSCameraUsageDescription: fliq uses the camera to scan payment codes and take your profile photo.
         NSSupportsLiveActivities: true
         UILaunchScreen: {}
-        UIUserInterfaceStyle: Dark
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

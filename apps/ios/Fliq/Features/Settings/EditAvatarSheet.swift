@@ -37,7 +37,7 @@ struct EditAvatarSheet: View {
                     .overlay {
                         if isWorking {
                             Circle().fill(.black.opacity(0.5))
-                            ProgressView().tint(.white)
+                            ProgressView().tint(Theme.textPrimary)
                         }
                     }
                     .overlay(alignment: .topTrailing) {
@@ -84,7 +84,7 @@ struct EditAvatarSheet: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Theme.textPrimary)
                 .frame(maxWidth: .infinity, minHeight: 56)
-                .background(Color.black, in: Capsule())
+                .background(Theme.well, in: Capsule())
             }
             .disabled(environment.photos == nil || isWorking)
             .padding(.bottom, 24)

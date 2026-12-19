@@ -73,9 +73,9 @@ struct RefundedView: View {
                 if let title = title(for: change.state) {
                     HStack(spacing: 14) {
                         Icon(change.state == .payingOut ? "xmark" : "checkmark", size: 13)
-                            .foregroundStyle(change.state == .payingOut ? .black : .white)
+                            .foregroundStyle(change.state == .payingOut ? Theme.onInverse : .white)
                             .frame(width: 26, height: 26)
-                            .background(change.state == .payingOut ? Color.white : Theme.confirmed, in: Circle())
+                            .background(change.state == .payingOut ? Theme.inverse : Theme.confirmed, in: Circle())
                         VStack(alignment: .leading, spacing: 3) {
                             Text(title).font(.system(size: 16, weight: .medium))
                             Text(change.at.formatted(date: .omitted, time: .standard))

@@ -32,7 +32,7 @@ struct DollarConfirmView: View {
             if let problem { Text(problem).font(.system(size: 14)).foregroundStyle(Theme.warning).multilineTextAlignment(.center) }
             Spacer(minLength: 8)
             Button { Task { await approve() } } label: {
-                if working { ProgressView().tint(.black) } else { IconLabel("Send with Face ID", icon: "faceid") }
+                if working { ProgressView().tint(Theme.onInverse) } else { IconLabel("Send with Face ID", icon: "faceid") }
             }
             .buttonStyle(PrimaryButtonStyle(filled: true))
             .disabled(working)

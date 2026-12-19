@@ -25,7 +25,7 @@ struct SendingView: View {
                     Text(elapsed(at: context.date))
                         .font(.system(size: 15, weight: .medium).monospacedDigit())
                         .frame(width: 72, height: 72)
-                        .overlay(Circle().stroke(Color(hex: 0x262626), lineWidth: 2))
+                        .overlay(Circle().stroke(Theme.divider, lineWidth: 2))
                 }
                 .padding(.bottom, 8)
                 HeroAmount(symbol: payout.currency.symbol, value: payout.receive.formatted())
@@ -111,7 +111,7 @@ private struct StepRow: View {
                 indicator
                 if step != .bank {
                     Rectangle()
-                        .fill(progress == .done ? Color.white : Color(hex: 0x333333))
+                        .fill(progress == .done ? Theme.inverse : Theme.outlineDisabled)
                         .frame(width: 2, height: 22)
                 }
             }

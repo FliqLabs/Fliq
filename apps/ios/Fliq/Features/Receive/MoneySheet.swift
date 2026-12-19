@@ -319,7 +319,7 @@ private struct CurrencyListView: View {
         .padding(.leading, 14)
         .padding(.trailing, 22)
         .frame(height: 56)
-        .background(Color(hex: 0x222222), in: RoundedRectangle(cornerRadius: 16))
+        .background(Theme.cardStrong, in: RoundedRectangle(cornerRadius: 16))
         .contentShape(Rectangle())
     }
 
@@ -365,7 +365,7 @@ private struct NetworkListView: View {
 
                 if !compact {
                     HStack(spacing: 18) {
-                        Icon("exclamationmark.circle", size: 26).foregroundStyle(Color(hex: 0xF5C542))
+                        Icon("exclamationmark.circle", size: 26).foregroundStyle(Theme.caution)
                         Text("Your receiving address depends on the coin and network.")
                             .font(.system(size: 17))
                             .foregroundStyle(Theme.textPrimary)
@@ -373,7 +373,7 @@ private struct NetworkListView: View {
                     }
                     .padding(.horizontal, 22)
                     .padding(.vertical, 18)
-                    .background(Color(hex: 0x0E0E0E), in: RoundedRectangle(cornerRadius: 22))
+                    .background(Theme.inset, in: RoundedRectangle(cornerRadius: 22))
                     .padding(.top, 26)
                 }
 
@@ -384,12 +384,12 @@ private struct NetworkListView: View {
                             .disabled(flow.reason(unavailable: source) != nil || flow.isReserving)
                             .accessibilityIdentifier(source.chain)
                         if index < networks.count - 1 {
-                            Rectangle().fill(Color(hex: 0x1A1A1A)).frame(height: 1.5)
+                            Rectangle().fill(Theme.surface).frame(height: 1.5)
                         }
                     }
                 }
-                .background(Color(hex: 0x262626), in: RoundedRectangle(cornerRadius: 26))
-                .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Color.white.opacity(0.06)))
+                .background(Theme.divider, in: RoundedRectangle(cornerRadius: 26))
+                .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.wash(0.06)))
                 .padding(.top, compact ? 14 : 24)
                 if let notice = flow.notice {
                     Text(notice).font(.system(size: 13)).foregroundStyle(Theme.warning).padding(.top, 12)
@@ -457,7 +457,7 @@ struct FliqNameCardView: View {
             .padding(.top, 8)
 
             VStack(spacing: 18) {
-                QRCode(text: name, color: .white) {
+                QRCode(text: name, color: Theme.textPrimary) {
                     FliqUserMark(size: 46)
                 }
                 .frame(width: 210, height: 210)
@@ -569,7 +569,7 @@ extension SheetRow where Trailing == EmptyView {
 
 struct SheetDivider: View {
     var body: some View {
-        Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1).padding(.leading, 76)
+        Rectangle().fill(Theme.wash(0.06)).frame(height: 1).padding(.leading, 76)
     }
 }
 
@@ -587,7 +587,7 @@ struct LogoStack: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: size, height: size)
-                        .background(name.hasPrefix("Bank-") ? Color.white : .clear)
+                        .background(name.hasPrefix("Bank-") ? Theme.inverse : .clear)
                         .clipShape(Circle())
                         .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 1.5))
                         .zIndex(Double(images.count - index))
@@ -617,7 +617,7 @@ struct Callout: View {
             Spacer(minLength: 0)
         }
         .padding(16)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 20))
+        .background(Theme.shade(0.35), in: RoundedRectangle(cornerRadius: 20))
     }
 }
 
@@ -653,7 +653,7 @@ struct ChainLogo: View {
             if source.group == .bitcoin {
                 TokenLogo(token: "BTC", size: size)
             } else if let image = UIImage(named: source.chainImage) {
-                Image(uiImage: image).resizable().scaledToFit().background(Color(hex: 0x111111))
+                Image(uiImage: image).resizable().scaledToFit().background(Theme.chip)
             } else {
                 Text(source.chain.prefix(1))
                     .font(.system(size: size * 0.42, weight: .bold))
@@ -672,7 +672,7 @@ struct ChainLogo: View {
 struct SourceBadge: View {
     let source: DepositSource
     var size: CGFloat = 38
-    var ring = Color(hex: 0x1E1E1E)
+    var ring = Theme.card
 
     var body: some View {
         TokenLogo(token: source.token, size: size)

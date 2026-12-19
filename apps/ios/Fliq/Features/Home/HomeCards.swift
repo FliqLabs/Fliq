@@ -76,7 +76,7 @@ struct HomeCards: View {
             }
             .presentationDragIndicator(.visible)
             .presentationCornerRadius(32)
-            .presentationBackground(Color(hex: 0x161616))
+            .presentationBackground(Theme.sheet)
         }
         .onAppear { showFirst(of: pages) }
         .onChange(of: pages) { _, now in showFirst(of: now) }
@@ -165,7 +165,7 @@ struct MonthCard: View {
         .foregroundStyle(Theme.textSecondary)
         .padding(.horizontal, 8)
         .frame(height: 22)
-        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 7))
+        .background(Theme.wash(0.08), in: RoundedRectangle(cornerRadius: 7))
     }
 
     private func cashedOut(_ summary: MonthSummary) -> some View {
@@ -228,7 +228,7 @@ struct CashOutCard: View {
                     .monospacedDigit()
                     .padding(.horizontal, 10)
                     .frame(height: 30)
-                    .background(Color.black.opacity(0.25), in: Capsule())
+                    .background(Theme.shade(0.25), in: Capsule())
             }
             Spacer(minLength: 8)
             Text("Send to any Nigerian bank")
@@ -275,9 +275,9 @@ private struct MonthBars: View {
     }
 
     private func color(at index: Int) -> Color {
-        if index >= days.count { return Color.white.opacity(0.07) }
-        if muted { return Color.white.opacity(0.16) }
-        return index == days.count - 1 ? Theme.textPrimary : Color.white.opacity(0.26)
+        if index >= days.count { return Theme.wash(0.07) }
+        if muted { return Theme.wash(0.16) }
+        return index == days.count - 1 ? Theme.textPrimary : Theme.wash(0.26)
     }
 
     /// Each day's running total scaled between the floor and the full height.
@@ -314,7 +314,7 @@ private struct HomeCardStyle: ViewModifier {
                 shape.fill(Theme.surface)
                     .overlay(RadialGradient(colors: [tint.opacity(strength), .clear], center: .topTrailing, startRadius: 0, endRadius: 260).clipShape(shape))
             }
-            .overlay(shape.strokeBorder(Color.white.opacity(0.06)))
+            .overlay(shape.strokeBorder(Theme.wash(0.06)))
     }
 }
 
@@ -349,7 +349,7 @@ struct EarnCard: View {
             HStack(spacing: -14) {
                 ForEach(overview.products.prefix(2)) { product in
                     EarnProductLogo(id: product.id, size: 52)
-                        .overlay(Circle().strokeBorder(Color(hex: 0x161616), lineWidth: 3).opacity(product.id == "jupiter" ? 1 : 0))
+                        .overlay(Circle().strokeBorder(Theme.sheet, lineWidth: 3).opacity(product.id == "jupiter" ? 1 : 0))
                 }
             }
         }

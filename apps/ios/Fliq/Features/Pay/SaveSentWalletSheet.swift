@@ -44,7 +44,7 @@ struct SaveSentWalletSheet: View {
                 Button("Not now") { flow.skipSaving() }
                     .buttonStyle(PrimaryButtonStyle())
                 Button { Task { await save() } } label: {
-                    if isSaving { ProgressView().tint(.black) } else { Text("Save") }
+                    if isSaving { ProgressView().tint(Theme.onInverse) } else { Text("Save") }
                 }
                 .buttonStyle(PrimaryButtonStyle(filled: true))
                 .disabled(WalletAddress.labelProblem(label) != nil || isSaving)
