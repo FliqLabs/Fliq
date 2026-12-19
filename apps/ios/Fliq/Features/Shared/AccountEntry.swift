@@ -11,7 +11,7 @@ final class AccountEntry {
         didSet { if institution != oldValue { verified = nil } }
     }
     var number = "" {
-        didSet { if number != oldValue { verified = nil; ruledOut = [] } }
+        didSet { if number != oldValue { stopChecking(); verified = nil; ruledOut = [] } }
     }
     private(set) var verified: VerifiedAccount?
     private(set) var isVerifying = false
@@ -65,27 +65,46 @@ final class AccountEntry {
     /// The banks being asked right now, while the bank finds itself.
     private(set) var asking: [Institution] = []
 
-    /// Asks the likeliest banks at once and keeps the first, by rank, that knows the account, so the person types a
-    /// number and the bank and name appear. With no match the person picks the bank, as before.
+    /// Which check the screen is showing. A newer one takes over, and the older one's answer is dropped.
+    private var check = 0
+
+    private func startChecking(_ banks: [Institution]) -> Int {
+        check += 1
+        isVerifying = true
+        errorMessage = nil
+        asking = banks
+        return check
+    }
+
+    /// Lets go of the check on screen, so a new number or a bank the person picks is never held up by a slow one.
+    func stopChecking() {
+        check += 1
+        isVerifying = false
+        asking = []
+    }
+
+    /// Asks the likeliest banks at once and shows the first that knows the account, without waiting for the others.
+    /// With no match the person picks the bank.
     func detect(among candidates: [Institution]) async {
         let number = number
         guard isComplete, verified == nil, !isVerifying, !candidates.isEmpty else { return }
-        isVerifying = true
-        errorMessage = nil
-        asking = candidates
-        defer { isVerifying = false; asking = [] }
+        let mine = startChecking(candidates)
         let api = api
-        let found = await withTaskGroup(of: (Int, VerifiedAccount?).self) { group in
-            for (rank, bank) in candidates.enumerated() {
-                group.addTask { (rank, try? await api.verify(Account(bank: bank.code, number: number))) }
+        let result = await BankSearch.run(count: candidates.count) { rank in
+            do {
+                return .knows(try await api.verify(Account(bank: candidates[rank].code, number: number)))
+            } catch APIError.server(let status, _) where status < 500 {
+                return .unknown
+            } catch {
+                return .noAnswer
             }
-            var results: [(Int, VerifiedAccount)] = []
-            for await (rank, account) in group { if let account { results.append((rank, account)) } }
-            return results.min { $0.0 < $1.0 }
         }
-        guard number == self.number, verified == nil else { return }
-        guard let (rank, account) = found else {
-            ruledOut.formUnion(candidates)
+        guard mine == check else { return }
+        stopChecking()
+        guard !Task.isCancelled else { return }
+        guard let (rank, account) = result.match else {
+            ruledOut.formUnion(result.unknown.map { candidates[$0] })
+            if result.unknown.count < candidates.count { errorMessage = "We couldn't find it on our own. Tap the bank." }
             return
         }
         let bank = candidates[rank]
@@ -96,20 +115,72 @@ final class AccountEntry {
         verified = confirmed
     }
 
+    /// Checks with the bank the person picked, taking over from a search that is still going.
     func verify() async {
-        guard isComplete, verified == nil, !isVerifying else { return }
-        isVerifying = true
-        errorMessage = nil
-        defer { isVerifying = false }
+        guard isComplete, verified == nil else { return }
+        let bank = institution
+        if isVerifying, asking == [bank] { return }
+        let mine = startChecking([bank])
         do {
-            var confirmed = try await api.verify(Account(bank: institution.code, number: number))
+            var confirmed = try await api.verify(Account(bank: bank.code, number: number))
+            guard mine == check else { return }
             confirmed.country = country
-            confirmed.logoKey = institution.logoKey
+            confirmed.logoKey = bank.logoKey
             verified = confirmed
         } catch APIError.server(_, let detail) {
+            guard mine == check else { return }
             errorMessage = detail.message
         } catch {
-            errorMessage = "We couldn't confirm this account with \(institution.name)."
+            guard mine == check else { return }
+            errorMessage = "We couldn't confirm this account with \(bank.name)."
+        }
+        stopChecking()
+    }
+}
+
+/// Asks several banks about one number and stops as soon as it can.
+enum BankSearch {
+    enum Answer: Sendable {
+        case knows(VerifiedAccount), unknown, noAnswer
+    }
+
+    struct Result: Sendable {
+        var match: (Int, VerifiedAccount)?
+        var unknown: [Int] = []
+    }
+
+    private enum Event: Sendable {
+        case answer(Int, Answer), timeUp
+    }
+
+    /// `grace` is how long a likelier bank gets to answer after another one has: a phone number can be an account at
+    /// both OPay and PalmPay. `patience` is the longest the whole search can take.
+    static func run(
+        count: Int,
+        grace: Duration = .milliseconds(500),
+        patience: Duration = .seconds(8),
+        ask: @escaping @Sendable (Int) async -> Answer
+    ) async -> Result {
+        await withTaskGroup(of: Event.self) { group in
+            for rank in 0..<count { group.addTask { .answer(rank, await ask(rank)) } }
+            group.addTask { try? await Task.sleep(for: patience); return .timeUp }
+            var result = Result()
+            var waiting = Set(0..<count)
+            for await event in group {
+                guard case .answer(let rank, let answer) = event else { break }
+                waiting.remove(rank)
+                switch answer {
+                case .knows(let account):
+                    if result.match == nil { group.addTask { try? await Task.sleep(for: grace); return .timeUp } }
+                    if rank < result.match?.0 ?? count { result.match = (rank, account) }
+                case .unknown: result.unknown.append(rank)
+                case .noAnswer: break
+                }
+                if waiting.isEmpty { break }
+                if let best = result.match?.0, !waiting.contains(where: { $0 < best }) { break }
+            }
+            group.cancelAll()
+            return result
         }
     }
 }

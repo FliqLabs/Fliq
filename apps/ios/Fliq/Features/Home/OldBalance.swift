@@ -8,28 +8,6 @@ enum OldBalance {
     static let smallest = TokenAmount(decimalString: "0.50") ?? .zero
 }
 
-struct OldBalanceCard: View {
-    let balance: TokenAmount
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("Waiting for you")
-                .font(.system(size: 12, weight: .semibold))
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(Theme.shade(0.25), in: Capsule())
-            Spacer(minLength: 8)
-            Text("$\(Money.dollars(balance)) to add")
-                .font(.system(size: 22, weight: .bold))
-            Text("Sent to your old fliq balance. Tap to add it to your balance.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.top, 8)
-        }
-        .homeCard(tint: Theme.confirmed, strength: 0.45)
-    }
-}
-
 @MainActor
 @Observable
 final class MoveOldBalanceModel {
@@ -44,6 +22,7 @@ final class MoveOldBalanceModel {
         guard stage == .ready, let dollarAPI = environment.dollarAPI else { return }
         stage = .moving
         problem = nil
+        environment.flight.expectOwnMoney()
         do {
             let address = try await dollarAPI.wallet().address
             let flow = flow ?? WithdrawFlow(

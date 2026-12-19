@@ -33,7 +33,7 @@ struct MonthSummary: Equatable {
                 moneyOut += usd
                 days[day].moneyOut += usd
                 cashOuts += 1
-                if item.local?.currency.uppercased() == "NGN", let naira = item.local.flatMap({ Int($0.amount) }) { cashedOutNaira += naira }
+                if item.local?.currency.uppercased() == "NGN", let naira = item.local.flatMap({ Double($0.amount) }).map({ Int($0) }) { cashedOutNaira += naira }
             default:
                 break
             }

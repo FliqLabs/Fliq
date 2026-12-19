@@ -125,14 +125,6 @@ enum Money {
         return parts.count == 2 ? grouped + "." + parts[1] : grouped
     }
 
-    /// How much more the routed provider pays than the next live one, in whole local units.
-    static func routeAdvantage(_ quote: Quote) -> Int? {
-        let live = quote.routes.filter { $0.status == .live }.compactMap(\.rate).sorted(by: >)
-        guard live.count >= 2 else { return nil }
-        let units = Double(quote.amount.baseUnits) / Double(TokenAmount.base)
-        return Int(((live[0] - live[1]) * units).rounded())
-    }
-
     /// Whole dollars without decimals ("128"), otherwise cents rounded half up ("128.18").
     static func dollars(_ amount: TokenAmount) -> String {
         let cents = (amount.baseUnits + TokenAmount.base / 200) / (TokenAmount.base / 100)

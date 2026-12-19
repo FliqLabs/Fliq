@@ -6,6 +6,7 @@ struct SendView: View {
     let onPick: (MoneyWay) -> Void
     let onWallet: (SavedWallet) -> Void
     let onManage: () -> Void
+    let onScan: () -> Void
     private let api: any FliqAPI
     @Environment(AppEnvironment.self) private var environment
     @State private var lookup: BankLookup
@@ -15,10 +16,11 @@ struct SendView: View {
     @State private var text = ""
     @FocusState private var focused: Bool
 
-    init(api: any FliqAPI, saved: [VerifiedAccount], onPick: @escaping (MoneyWay) -> Void, onWallet: @escaping (SavedWallet) -> Void, onManage: @escaping () -> Void) {
+    init(api: any FliqAPI, saved: [VerifiedAccount], onPick: @escaping (MoneyWay) -> Void, onWallet: @escaping (SavedWallet) -> Void, onManage: @escaping () -> Void, onScan: @escaping () -> Void) {
         self.onPick = onPick
         self.onWallet = onWallet
         self.onManage = onManage
+        self.onScan = onScan
         self.api = api
         _lookup = State(initialValue: BankLookup(api: api, saved: saved))
     }
@@ -38,6 +40,12 @@ struct SendView: View {
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { searchBar }
         .fliqScreen("Send")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(action: onScan) { Icon("qrcode.viewfinder", size: 20).foregroundStyle(Theme.textPrimary) }
+                    .accessibilityLabel("Scan to pay")
+            }
+        }
         .animation(.snappy(duration: 0.25), value: target)
         .animation(.snappy(duration: 0.25), value: lookup.state)
         .task(id: target) {

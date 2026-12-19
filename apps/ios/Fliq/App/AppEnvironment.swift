@@ -22,7 +22,9 @@ final class AppEnvironment {
     private(set) var arrival: TokenAmount?
     /// A payment request link the app was opened with, waiting for Home to open it. Kept through sign-in.
     var pendingPayLink: PayLink?
-    @ObservationIgnored private var arrivalWatch: Task<Void, Never>?
+    @ObservationIgnored private var hasReadBalance = false
+    @ObservationIgnored private var riseCheck: Task<Void, Never>?
+    @ObservationIgnored private var expectsUntil = ContinuousClock.now
     let deposits: any DepositAPI
     let recovery: any AccountRecovering
     let limits: any LimitsAPI
@@ -54,6 +56,8 @@ final class AppEnvironment {
     let inbox: WalletInbox
     /// Made with everything else, so Home has something to draw on the app's first frame.
     let home: HomeModel
+    /// The send on its way: its animation, then the pill at the top of Home.
+    let flight = MoneyInFlight()
     let preferences: Preferences
     let biometrics: any Biometrics
     let lock: AppLock
@@ -226,13 +230,36 @@ final class AppEnvironment {
         return HTTPClient(baseURL: base, apiKey: info["FliqAPIKey"] as? String ?? "")
     }
 
-    /// The API refused the session for good: back to sign-in, keeping this iPhone's saved accounts and its device key.
+    /// The API refused the session for good: back to sign-in. The next one in may be someone else, so nothing of this
+    /// account stays: not its balance, history, saved banks and wallets, name, Earn or money on its way.
     func signedOutByServer() {
+        forgetAccount()
+    }
+
+    /// Sign out from Settings. Also drops this iPhone's send key, which belongs to this account's wallet.
+    func signOut() async {
+        forgetAccount()
+        DeviceSendKey.forget()
+        await PushNotifications.shared.signOut()
+        await api.signOut()
+    }
+
+    private func forgetAccount() {
         router.reset()
+        riseCheck?.cancel()
+        hasReadBalance = false
+        flight.forget()
         profile.signOut()
         vault.forget()
+        oldVault.forget()
         activity.forget()
         dollar?.forget()
+        home.forget()
+        accounts.clear()
+        wallets.clear()
+        earn = nil
+        kyc = nil
+        Self.verifiedNames.delete(Self.verifiedNameKey)
         rail = .vault
         railChecked = false
         MoneyRail.forget()
@@ -241,25 +268,43 @@ final class AppEnvironment {
 
     /// Forgot the app passcode: sign out and clear the lock. Signing back in with the passkey loses nothing.
     func forgotPasscode() async {
-        await PushNotifications.shared.signOut()
-        await api.signOut()
         lock.reset()
-        signedOutByServer()
+        await signOut()
     }
 
     /// Reads the balance from the API. On fixtures the vault mirrors this device's own top-ups and payouts.
     func refreshVault() async {
         guard isLive else { return }
         if !railChecked { await checkRail() }
+        if rail == .dollar, let old = try? await api.vaultBalance() { oldVault.sync(old) }
+        guard let balance = try? await liveBalance() else { return }
+        take(balance)
+    }
+
+    private func liveBalance() async throws -> VaultBalance? {
         switch rail {
-        case .vault:
-            guard let balance = try? await api.vaultBalance() else { return }
-            vault.sync(balance)
+        case .vault: return try await api.vaultBalance()
         case .dollar:
-            if let old = try? await api.vaultBalance() { oldVault.sync(old) }
-            guard let balance = try? await dollarAPI?.balance(), let usd = TokenAmount(decimalString: balance.usd) else { return }
-            vault.sync(VaultBalance(account: profile.name ?? "", available: usd, reserved: .zero, total: usd, inSync: true))
+            guard let balance = try await dollarAPI?.balance(), let usd = TokenAmount(decimalString: balance.usd) else { return nil }
+            return VaultBalance(account: profile.name ?? "", available: usd, reserved: .zero, total: usd, inSync: true)
         }
+    }
+
+    private func take(_ balance: VaultBalance?) {
+        guard let balance else { return }
+        // The balance kept from last time is what this one is compared with, so money that came while fliq was closed shows.
+        if !hasReadBalance, vault.isKnown { flight.read(balance: vault.balance) }
+        hasReadBalance = true
+        vault.sync(balance)
+        noticed(balance.available)
+    }
+
+    /// Reads the balance without setting off another check. False when it couldn't be read.
+    private func readBalance() async -> Bool {
+        guard let balance = try? await liveBalance() else { return false }
+        vault.sync(balance)
+        flight.read(balance: balance.available)
+        return true
     }
 
     /// Earn's figures for the Home card. Only on the dollar wallet; a failed read keeps what was shown.
@@ -278,6 +323,14 @@ final class AppEnvironment {
     /// what was known, so a dropped connection never moves anyone.
     func checkRail() async {
         guard let dollarAPI else { return }
+        let before = rail
+        defer {
+            if rail != before {
+                // The balance kept from last time was another account's kind of money: nothing to compare with.
+                hasReadBalance = true
+                flight.startBalanceOver()
+            }
+        }
         do {
             _ = try await dollarAPI.wallet()
             rail = .dollar
@@ -321,32 +374,48 @@ final class AppEnvironment {
         await activity.load(from: api)
     }
 
-    /// Deposits land minutes after the person has left the screen they started on, and nothing pushes the news to
-    /// the phone, so once a deposit starts the app checks the balance quietly until it rises or the window closes.
-    /// Activity is read again every sixth check, so a deposit that was handed back stops showing as arriving.
-    func watchForArrival(every interval: Duration = .seconds(5), for window: Duration = .seconds(900)) {
-        guard isLive else { return }
-        arrivalWatch?.cancel()
-        arrivalWatch = Task { [weak self] in
-            guard let self else { return }
-            await refreshVault()
-            var floor = vault.balance.baseUnits
-            let end = ContinuousClock.now + window
-            var checks = 0
-            while !Task.isCancelled, ContinuousClock.now < end {
-                try? await Task.sleep(for: interval)
-                await refreshVault()
-                checks += 1
-                if checks.isMultiple(of: 6) { await refreshActivity() }
-                let now = vault.balance.baseUnits
-                if now > floor {
-                    announceArrival(TokenAmount(baseUnits: now - floor))
-                    await refreshActivity()
-                    return
-                }
-                floor = min(floor, now)
-            }
+    /// Hands the pill at the top of Home what Activity knows now.
+    func syncFlight() {
+        let lines = activity.lines
+        if activity.hasLoaded { flight.remember(lines) }
+        flight.sync(lines)
+    }
+
+    /// A balance the server just gave. When it went up, the history is read for the reason, and a second read makes sure
+    /// before money nobody listed is called received.
+    private func noticed(_ balance: TokenAmount) {
+        guard flight.read(balance: balance) else { return syncFlight() }
+        riseCheck?.cancel()
+        riseCheck = Task { [weak self] in
+            await self?.refreshActivity()
+            self?.syncFlight()
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let self, await readBalance() else { return }
+            await refreshActivity()
+            guard !Task.isCancelled else { return }
+            syncFlight()
+            flight.receiveUnlisted(activity.lines)
         }
+    }
+
+    /// Nothing pushes a new balance to an open app, so while fliq is on screen it is read quietly. Right after somebody
+    /// was shown how to pay in, it is read more often and Activity along with it.
+    func watchBalance() async {
+        guard isLive else { return }
+        var checks = 0
+        while !Task.isCancelled {
+            let isExpecting = ContinuousClock.now < expectsUntil
+            try? await Task.sleep(for: isExpecting ? .seconds(4) : .seconds(10))
+            guard !Task.isCancelled else { return }
+            checks += 1
+            if isExpecting, checks.isMultiple(of: 3) { await refreshActivity() }
+            if let balance = try? await liveBalance() { take(balance) }
+        }
+    }
+
+    /// Somebody is about to pay in: a deposit can land minutes after the person left the screen they started on.
+    func watchForArrival(for window: Duration = .seconds(900)) {
+        expectsUntil = ContinuousClock.now + window
     }
 
     func announceArrival(_ amount: TokenAmount) {
@@ -365,13 +434,13 @@ final class AppEnvironment {
         guard arguments.contains("--ui-testing"), let defaults = UserDefaults(suiteName: "ui-testing") else { return nil }
         defaults.removePersistentDomain(forName: "ui-testing")
         let profile = ProfileStore(defaults: defaults)
-        if arguments.contains("--onboarded") { profile.completeOnboarding(name: nil, displayName: nil) }
+        if arguments.contains("--onboarded") { profile.completeOnboarding(account: arguments.contains("--named") ? "dara" + FliqName.suffix : nil, displayName: nil) }
         let accounts = AccountBook(keychain: nil)
         if arguments.contains("--sample-recipients") { seedRecipients(accounts) }
         // `--wallet-cards` shows the Home cards for moving to a dollar wallet; with `--dollar-wallet`, the one for KYC.
         let onDollarWallet = arguments.contains("--dollar-wallet")
         let walletCards = onDollarWallet || arguments.contains("--wallet-cards")
-        return AppEnvironment(
+        let environment = AppEnvironment(
             api: FixtureClient(bundle: bundle), profile: profile, activity: ActivityStore(defaults: defaults), vault: VaultStore(balance: TokenAmount(baseUnits: arguments.contains("--funded") ? 100_000_000 : 0)),
             recovery: FixtureAccountRecovery(
                 arguments.contains("--new-iphone") ? .canRestore : .notBackedUp, otherDevices: arguments.contains("--lost-iphone") ? 1 : 0
@@ -382,12 +451,41 @@ final class AppEnvironment {
             preferences: Preferences(defaults: defaults), biometrics: AlwaysApprove(), lock: uiTestingLock(arguments, defaults: defaults),
             // `--no-dollars` starts the dollar wallet at $0, what a new account sees.
             dollarAPI: walletCards
-                ? FixtureDollarAPI(hasWallet: onDollarWallet, usd: TokenAmount(baseUnits: arguments.contains("--no-dollars") ? 0 : 50_000_000)) : nil,
+                ? FixtureDollarAPI(hasWallet: onDollarWallet, usd: TokenAmount(baseUnits: arguments.contains("--no-dollars") ? 0 : 100_000_000)) : nil,
             earnAPI: onDollarWallet ? FixtureEarnAPI(kamino: arguments.contains("--earning") ? 250_041_200 : 0) : nil,
             rail: onDollarWallet ? .dollar : .vault,
             // UI tests have no passkey: the sample API accepts any stamp.
             dollarStamp: { _ in "ui-testing" }
         )
+        if let step = ["--receiving", "--receiving-direct"].first(where: arguments.contains) {
+            Task { await environment.rehearseArrival(isListed: step == "--receiving") }
+        }
+        return environment
+    }
+
+    /// `--receiving` plays $25 coming from a bank: on its way, then in the balance. `--receiving-direct` plays dollars
+    /// that reach the balance with no row in Activity.
+    private func rehearseArrival(isListed: Bool) async {
+        func row(_ status: String) -> [ActivityItem] {
+            [.bankDeposit(.init(depositId: "top_demo", naira: 34_408, usd: "25.00", startedAt: .now), status: status, at: .now, activityId: "act_top_demo")]
+        }
+        func balance(_ dollars: Int64) -> VaultBalance {
+            let usd = TokenAmount(baseUnits: dollars * 1_000_000)
+            return VaultBalance(account: "", available: usd, reserved: .zero, total: usd, inSync: true)
+        }
+        take(balance(100))
+        try? await Task.sleep(for: .seconds(4))
+        if isListed {
+            activity.setHistoryForTesting(row("pending"))
+            try? await Task.sleep(for: .seconds(6))
+            activity.setHistoryForTesting(row("received"))
+            try? await Task.sleep(for: .seconds(3))
+            take(balance(125))
+        } else {
+            vault.sync(balance(125))
+            flight.read(balance: vault.balance)
+            flight.receiveUnlisted(activity.lines)
+        }
     }
 
     /// The lock stays out of UI tests unless `--lock-setup` asks for the Secure fliq screen

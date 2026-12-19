@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Transfer as one sheet: every step slides in place, nothing closes and reopens. Short choices keep the card
+/// Moving money as one sheet: every step slides in place, nothing closes and reopens. Short choices keep the card
 /// short; full screens open full height and can be dragged down to half, where they still scroll.
 struct MoveMoneySheet: View {
     enum Step: Hashable {
@@ -26,7 +26,7 @@ struct MoveMoneySheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(AppEnvironment.self) private var environment
     @State private var path: [Step]
-    /// The steps it was opened on. Going back past them closes the sheet instead of showing the menu nobody saw.
+    /// The steps it was opened on. Going back past them closes the sheet.
     private let start: [Step]
     @State private var request: RequestFlow?
     @State private var detent: PresentationDetent
@@ -34,7 +34,7 @@ struct MoveMoneySheet: View {
     @State private var afterScan: (() -> Void)?
 
     init(
-        startingAt start: [Step] = [],
+        startingAt start: [Step],
         name: String?,
         receive: ReceiveFlow,
         inbox: WalletInbox? = nil,
@@ -63,14 +63,14 @@ struct MoveMoneySheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            MoveMoneyMenu(onSend: { go(.payTo) }, onReceive: { go(.receive) }, onRequest: { go(.request) }, onScan: startScan)
+            Color.clear
                 .navigationDestination(for: Step.self, destination: screen)
         }
         .fullScreenCover(item: $scan, onDismiss: { afterScan?(); afterScan = nil }) { scanner($0) }
         .tint(Theme.textPrimary)
         .presentationDetents(Self.detents(for: path.last).union([detent]), selection: $detent)
         .onChange(of: path) { _, path in
-            if !start.isEmpty, path.count < start.count { return dismiss() }
+            if path.count < start.count { return dismiss() }
             let allowed = Self.detents(for: path.last)
             if !allowed.contains(detent) { withAnimation(.snappy) { detent = Self.opening(path.last) } }
         }
@@ -97,7 +97,7 @@ struct MoveMoneySheet: View {
         case .recipient(let country, let method):
             RecipientFormView(country: country, method: method, onContinue: onNewAccount)
         case .fliqName:
-            FliqNameCardView(name: name ?? "", inbox: inbox).sheetToolbar { dismiss() }
+            FliqNameCardView(name: name ?? "", inbox: inbox, onRequest: { go(.request) }).sheetToolbar { dismiss() }
         case .currencies:
             CurrencyListView(flow: receive) { token in
                 let networks = receive.choices(for: token)
@@ -443,6 +443,7 @@ private struct NetworkListView: View {
 struct FliqNameCardView: View {
     let name: String
     var inbox: WalletInbox?
+    var onRequest: (() -> Void)?
     @State private var copied = false
 
     var body: some View {
@@ -492,7 +493,13 @@ struct FliqNameCardView: View {
                 }
                 .accessibilityLabel("Share name")
             }
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
+            if let onRequest {
+                Button("Request an amount", action: onRequest)
+                    .buttonStyle(PrimaryButtonStyle())
+                    .padding(.bottom, 12)
+                    .accessibilityIdentifier("receive.request")
+            }
         }
         .padding(.horizontal, 16)
         .sensoryFeedback(.success, trigger: copied)
@@ -587,7 +594,7 @@ struct LogoStack: View {
                         .resizable()
                         .scaledToFill()
                         .frame(width: size, height: size)
-                        .background(name.hasPrefix("Bank-") ? Theme.inverse : .clear)
+                        .background(name.hasPrefix("Bank-") ? Color.white : .clear)
                         .clipShape(Circle())
                         .overlay(Circle().strokeBorder(Theme.surface, lineWidth: 1.5))
                         .zIndex(Double(images.count - index))

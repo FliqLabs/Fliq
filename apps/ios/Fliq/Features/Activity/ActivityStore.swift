@@ -117,7 +117,10 @@ final class ActivityStore {
     /// Signing out: the next account must not see this one's history.
     func forget() {
         cache?.removeObject(forKey: Self.historyKey)
+        defaults?.removeObject(forKey: Self.bankKey)
         history = []
+        entries = []
+        bankDeposits = []
         hasLoaded = cache == nil
     }
 

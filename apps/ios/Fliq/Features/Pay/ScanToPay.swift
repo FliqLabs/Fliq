@@ -168,7 +168,7 @@ struct ScanToPayView: View {
     private var viewfinder: some View {
         VStack(spacing: 22) {
             RoundedRectangle(cornerRadius: 32)
-                .strokeBorder(Color.white.opacity(model.isScanning ? 0.9 : 0.3), lineWidth: 3)
+                .strokeBorder(Theme.wash(model.isScanning ? 0.9 : 0.3), lineWidth: 3)
                 .frame(width: 270, height: 270)
                 .accessibilityHidden(true)
             if model.isScanning {
