@@ -17,7 +17,8 @@ import { enabledAdapters } from "../../../packages/providers/enabled.js";
 import { MockProvisioner, RelayerProvisioner } from "./accounts.js";
 import { buildApp } from "./app.js";
 import { createEmailSender } from "./auth/email-links.js";
-import { loadConfig } from "./config.js";
+import { flag, loadConfig } from "./config.js";
+import { createVaultAutopay } from "./vault-autopay.js";
 import { createDatabase, unitOf } from "./db.js";
 import { createDeposits, startDepositWatch } from "./deposits.js";
 import { createRefunds } from "./refunds.js";
@@ -373,8 +374,36 @@ if (solana && solanaTopUps) {
   };
   setInterval(() => void sweep(), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
 }
+// FLIQ_VAULT_AUTOPAY: pays each old vault holder's balance to their new wallet from the treasury. Off by default.
+const vaultAutopay =
+  walletService && walletConfig?.feePayerKey
+    ? createVaultAutopay({
+        unit,
+        wallets: walletService,
+        view: (account) => vault.getBalance(account),
+        enabled: () => flag(process.env.FLIQ_VAULT_AUTOPAY),
+        alert,
+      })
+    : undefined;
+if (vaultAutopay && flag(process.env.FLIQ_VAULT_AUTOPAY)) {
+  let running = false;
+  const payHolders = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const counts = await vaultAutopay.sweep();
+      if (Object.keys(counts).length > 0) console.warn(`[vault autopay] sweep ${JSON.stringify(counts)}`);
+    } catch (error) {
+      console.error(`[vault autopay] sweep failed: ${(error as Error).message}`);
+    } finally {
+      running = false;
+    }
+  };
+  setInterval(() => void payHolders(), Number(process.env.FLIQ_VAULT_AUTOPAY_INTERVAL_MS ?? 10 * 60_000)).unref();
+}
 const handlers = createHandlers({
   ...(solana ? { solana } : {}),
+  ...(vaultAutopay ? { vaultAutopay } : {}),
   ...(solanaTopUps ? { solanaTopUps } : {}),
   ...(agentSigners ? { agentSigners } : {}),
   ...(earn ? { earn } : {}),

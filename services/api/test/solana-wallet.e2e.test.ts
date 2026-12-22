@@ -256,6 +256,11 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     treasurySend: async () => {
       throw new Error("not used");
     },
+    signTreasurySend: async () => {
+      throw new Error("not used");
+    },
+    treasuryBalance: async () => 0n,
+    findTreasuryMemo: async () => null,
   };
 
   const onrampOrders: OnrampRequest[] = [];

@@ -417,6 +417,9 @@ const SYMBOLS: Record<string, string> = { NGN: "₦", KES: "KSh ", GHS: "GH₵",
 const money = (amount: string, currency: string) =>
   `${SYMBOLS[currency] ?? `${currency} `}${Number(amount).toLocaleString("en-US")}`;
 
+// The old vault balance fliq paid to the user's dollar wallet (vault-autopay.ts).
+export const OLD_ACCOUNT = "Moved from your old fliq account";
+
 function notificationFor(item: ActivityItem) {
   const base = {
     notification_id: item.activity_id.replace(/^act_/, "ntf_"),
@@ -469,6 +472,15 @@ function notificationFor(item: ActivityItem) {
       kind: "received",
       title: "Received",
       body: `$${item.usd} ${item.party.name.replace(/^Received /, "")} is in your vault${time}.`,
+    };
+  }
+  if (item.kind === "transfer_in" && item.party.name === OLD_ACCOUNT) {
+    if (item.status !== "received") return null;
+    return {
+      ...base,
+      kind: "received",
+      title: "Old balance moved",
+      body: `$${item.usd} from your old fliq account is in your dollar balance.`,
     };
   }
   if (item.kind === "transfer_in") {
