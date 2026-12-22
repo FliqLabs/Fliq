@@ -68,32 +68,62 @@ struct SendView: View {
                 .fliqGlass(Capsule(), interactive: true)
                 .accessibilityIdentifier("send.manage")
         }
-        if let own { bankRow(own, detail: "Your account") }
-        ForEach(saved, id: \.self) { bankRow($0, detail: nil) }
-        row(title: "Send to a new bank account", isLast: true, action: { onPick(.toBank) }) {
-            Icon("plus", size: 16)
-        } detail: {
-            HStack(spacing: 8) {
-                LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"], size: 16)
-                Text("Nigeria, Kenya, Uganda, Tanzania, Rwanda")
+        if banks.count > Self.rowLimit {
+            strip {
+                ForEach(banks, id: \.self) { account in
+                    chip(Self.firstName(account.accountName), action: { onPick(.bank(account)) }) {
+                        InstitutionLogo(logoKey: account.logoKey, name: account.institution, size: 56)
+                    }
+                    .accessibilityIdentifier(account.accountName.localizedCapitalized)
+                }
+                chip("New", action: { onPick(.toBank) }) { newMark }
+                    .accessibilityIdentifier("Send to a new bank account")
+            }
+        } else {
+            if let own { bankRow(own, detail: "Your account") }
+            ForEach(saved, id: \.self) { bankRow($0, detail: nil) }
+            row(title: "Send to a new bank account", isLast: true, action: { onPick(.toBank) }) {
+                Icon("plus", size: 16)
+            } detail: {
+                HStack(spacing: 8) {
+                    LogoStack(images: ["Bank-opay", "Bank-gtbank", "Bank-access-bank"], size: 16)
+                    Text("Nigeria, Kenya, Uganda, Tanzania, Rwanda")
+                }
             }
         }
 
         header("Wallet addresses")
-        ForEach(wallets) { wallet in
-            row(title: wallet.label, isLast: false, action: { onWallet(wallet) }) {
-                Icon("wallet.bifold", size: 17)
-                    .overlay(alignment: .bottomTrailing) { ChainBadge(chain: wallet.network, size: 15).offset(x: 11, y: 11) }
-            } detail: {
-                Text(wallet.shortAddress)
+        if wallets.count > Self.rowLimit {
+            strip {
+                ForEach(wallets) { wallet in
+                    chip(wallet.label, action: { onWallet(wallet) }) {
+                        Icon("wallet.bifold", size: 22)
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: 56, height: 56)
+                            .background(Theme.surfaceRaised, in: Circle())
+                            .overlay(alignment: .bottomTrailing) { ChainBadge(chain: wallet.network, size: 20).offset(x: 2, y: 2) }
+                    }
+                    .accessibilityIdentifier(wallet.label)
+                }
+                chip("New", action: { onPick(.toWallet(nil)) }) { newMark }
+                    .accessibilityIdentifier("New wallet")
             }
-        }
-        row(title: "New wallet", isLast: true, action: { onPick(.toWallet(nil)) }) {
-            Icon("plus", size: 16)
-        } detail: {
-            HStack(spacing: 8) {
-                LogoStack(images: WalletChain.allCases.map(\.image), size: 16)
-                Text("\(WalletChain.allCases.count) networks")
+        } else {
+            ForEach(wallets) { wallet in
+                row(title: wallet.label, isLast: false, action: { onWallet(wallet) }) {
+                    Icon("wallet.bifold", size: 17)
+                        .overlay(alignment: .bottomTrailing) { ChainBadge(chain: wallet.network, size: 15).offset(x: 11, y: 11) }
+                } detail: {
+                    Text(wallet.shortAddress)
+                }
+            }
+            row(title: "New wallet", isLast: true, action: { onPick(.toWallet(nil)) }) {
+                Icon("plus", size: 16)
+            } detail: {
+                HStack(spacing: 8) {
+                    LogoStack(images: WalletChain.allCases.map(\.image), size: 16)
+                    Text("\(WalletChain.allCases.count) networks")
+                }
             }
         }
 
@@ -103,6 +133,45 @@ struct SendView: View {
         } detail: {
             Text("Instantly on fliq, no fee")
         }
+    }
+
+    /// Up to this many saved accounts or wallets read fine as a list. Past it the list would push everything else off
+    /// the screen, so each section becomes a sideways row of round chips, like the people on Home.
+    static let rowLimit = 3
+
+    private var banks: [VerifiedAccount] { [own].compactMap { $0 } + saved }
+
+    private func strip<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 16) { content() }
+                .padding(.horizontal, 2)
+        }
+        .scrollClipDisabled()
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+
+    private func chip<Mark: View>(_ name: String, action: @escaping () -> Void, @ViewBuilder mark: () -> Mark) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                mark()
+                Text(name).font(.system(size: 12)).foregroundStyle(Theme.textPrimary).lineLimit(1)
+            }
+            .frame(width: 64)
+        }
+        .buttonStyle(.pressable)
+    }
+
+    private var newMark: some View {
+        Icon("plus", size: 22)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: 56, height: 56)
+            .overlay(Circle().strokeBorder(Theme.hairline, style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])))
+    }
+
+    /// "Oyeyipo Emmanuel Olanrewaju" is one chip wide as "Oyeyipo".
+    static func firstName(_ accountName: String) -> String {
+        accountName.split(separator: " ").first.map { String($0).localizedCapitalized } ?? accountName
     }
 
     private func bankRow(_ account: VerifiedAccount, detail: String?) -> some View {
