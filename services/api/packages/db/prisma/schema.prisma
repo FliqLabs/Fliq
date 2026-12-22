@@ -1279,3 +1279,50 @@ model VaultMigrationPayment {
   @@map("vault_migration_payments")
   @@schema("core")
 }
+
+// Who invited whom. One row per invited user, written once they say who invited them (apps/api/src/referrals.ts).
+// status: joined (nothing moved yet), qualified (the friend moved enough, rewards are being paid), paid, refused (a
+// check failed; the reason says which) or expired (the window closed with no qualifying move).
+model Referral {
+  userId      String    @id @map("user_id") @db.Text
+  inviterId   String    @map("inviter_id") @db.Text
+  code        String    @db.Text
+  status      String    @default("joined") @db.Text
+  reason      String?   @db.Text
+  qualifiedAt DateTime? @map("qualified_at") @db.Timestamptz(6)
+  qualifiedBy String?   @map("qualified_by") @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([inviterId, status])
+  @@index([status, createdAt])
+  @@map("referrals")
+  @@schema("core")
+}
+
+// A dollar reward paid from the treasury for a referral: one to the inviter, one to the friend. Paid the way
+// vault_migration_payments are: the signed transfer is stored before it is sent, and settled by its signature.
+model ReferralReward {
+  id                   String    @id @db.Text
+  referralId           String    @map("referral_id") @db.Text
+  userId               String    @map("user_id") @db.Text
+  role                 String    @db.Text
+  units                BigInt
+  memo                 String    @unique @db.Text
+  address              String?   @db.Text
+  status               String    @default("due") @db.Text
+  claim                String?   @db.Text
+  signature            String?   @db.Text
+  wire                 String?   @db.Text
+  lastValidBlockHeight BigInt?   @map("last_valid_block_height")
+  error                String?   @db.Text
+  paidAt               DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([referralId, role])
+  @@index([userId, createdAt])
+  @@index([status, updatedAt])
+  @@map("referral_rewards")
+  @@schema("core")
+}

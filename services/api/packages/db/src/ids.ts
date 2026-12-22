@@ -38,6 +38,7 @@ export type IdPrefix =
   | "whd"
   | "wha"
   | "evt"
+  | "rwd"
   | "req"
   | "ref"
   | "ntf"

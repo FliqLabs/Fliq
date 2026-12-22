@@ -85,5 +85,7 @@
   "dollar.send.sending.json": "DollarSendApproval",
   "bank-topup.created.json": "BankTopUp",
   "people.find.json": "PersonMatchList",
-  "agent.wallet-signer.json": "AgentWalletSigner"
+  "agent.wallet-signer.json": "AgentWalletSigner",
+  "referrals.overview.json": "ReferralOverview",
+  "referral.joined.json": "ReferralJoined"
 }

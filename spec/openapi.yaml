@@ -28,6 +28,8 @@ tags:
     description: The user's vault balance
   - name: money
     description: The user's dollar wallet (USDC on Solana), behind FLIQ_SOLANA_WALLETS
+  - name: referrals
+    description: Invite friends and earn, behind FLIQ_REFERRALS
   - name: deposits
     description: Topping up the vault from other chains through NEAR Intents
   - name: sends
@@ -2339,6 +2341,72 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /referrals:
+    get:
+      operationId: getReferrals
+      summary: The user's invite code and link, and what inviting friends has earned
+      description: >-
+        A user's code is their fliq name, so the link reads fliq.cash/i/frank. enabled is false until invites are
+        open (FLIQ_REFERRALS). Rewards are paid to both sides once the friend moves qualify_usd within window_days of
+        joining. can_set_inviter is true while this user may still say who invited them.
+      tags: [referrals]
+      responses:
+        "200":
+          description: Code, link, totals and the friends invited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferralOverview"
+  /referrals/inviter:
+    put:
+      operationId: setReferralInviter
+      summary: Say who invited you
+      description: >-
+        Allowed once, in the first week after the account was made. The code is the inviter's fliq name. Refused for
+        the user's own code (400), an unknown code (404), and an account that already has one or is too old (409).
+      tags: [referrals]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReferralInviterRequest"
+      responses:
+        "200":
+          description: The inviter, and what the friend earns once they qualify
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferralJoined"
+        "400":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /referrals/{code}:
+    get:
+      operationId: lookupReferralCode
+      summary: Who an invite code belongs to, for the invite page
+      description: Public. Returns only what the person already shows to anyone who pays them by name.
+      tags: [referrals]
+      security: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: A fliq name such as frank
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The inviter and the friend's reward
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferralJoined"
+        "404":
+          $ref: "#/components/responses/Error"
   /auth/passkeys/register/options:
     post:
       operationId: startPasskeyRegistration
@@ -3381,6 +3449,91 @@ components:
         body:
           type: string
           description: The exact Turnkey request to stamp. One changed byte invalidates the stamp.
+    ReferralPerson:
+      type: object
+      required: [name, display_name, photo_url]
+      properties:
+        name:
+          type: [string, "null"]
+          description: The fliq name, which is also the invite code
+        display_name:
+          type: [string, "null"]
+        photo_url:
+          type: [string, "null"]
+    ReferralFriend:
+      allOf:
+        - $ref: "#/components/schemas/ReferralPerson"
+        - type: object
+          required: [status, joined_at, earned_usd]
+          properties:
+            status:
+              type: string
+              enum: [joined, qualified, paid, refused, expired]
+            joined_at:
+              type: string
+              format: date-time
+            earned_usd:
+              type: string
+              description: What this friend has earned the inviter so far
+    ReferralOverview:
+      type: object
+      required:
+        [enabled, code, link, inviter_usd, friend_usd, qualify_usd, window_days, invited, qualified, earned_usd,
+         this_month_usd, friends, inviter, can_set_inviter]
+      properties:
+        enabled:
+          type: boolean
+        code:
+          type: [string, "null"]
+          description: Null until the user has a fliq name
+        link:
+          type: [string, "null"]
+        inviter_usd:
+          type: string
+          description: What the inviter earns per friend who qualifies
+        friend_usd:
+          type: string
+          description: What the friend earns once they qualify
+        qualify_usd:
+          type: string
+          description: The friend qualifies by sending, cashing out or putting into Earn at least this much
+        window_days:
+          type: integer
+        invited:
+          type: integer
+        qualified:
+          type: integer
+        earned_usd:
+          type: string
+        this_month_usd:
+          type: string
+        friends:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReferralFriend"
+        inviter:
+          oneOf:
+            - $ref: "#/components/schemas/ReferralPerson"
+            - type: "null"
+        can_set_inviter:
+          type: boolean
+    ReferralInviterRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          description: The inviter's fliq name, as typed or taken from their link
+    ReferralJoined:
+      type: object
+      required: [inviter, friend_usd, qualify_usd]
+      properties:
+        inviter:
+          $ref: "#/components/schemas/ReferralPerson"
+        friend_usd:
+          type: string
+        qualify_usd:
+          type: string
     EarnOverview:
       type: object
       required: [enabled, balance_usd, earned_usd, apy, per_day_usd, products]

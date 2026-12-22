@@ -4,6 +4,7 @@ import { CHAIN_NAMES, OLD_ACCOUNT, shortAddress, type ActivityItem } from "./act
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { formatUnits } from "./deposits.js";
+import { REWARD_PARTY } from "./referrals.js";
 
 const party = (name: string, institution: string | null = null): ActivityItem["party"] => ({
   name,
@@ -77,7 +78,7 @@ export async function solanaActivity(
   const wallet = await tx.solanaWallet.findUnique({ where: { userId } });
   if (!wallet) return [];
   const when = before ? { createdAt: { lte: before } } : {};
-  const [sent, received, cashOuts, topUps, moved] = await Promise.all([
+  const [sent, received, cashOuts, topUps, moved, rewards] = await Promise.all([
     tx.solanaSend.findMany({
       where: { userId, kind: "send", state: { in: Object.keys(SEND_STATUS) }, ...when },
       orderBy: { createdAt: "desc" },
@@ -100,6 +101,11 @@ export async function solanaActivity(
     }),
     tx.vaultMigrationPayment.findFirst({
       where: { userId, status: { in: ["sending", "paid"] }, units: { gt: 0n }, ...when },
+    }),
+    tx.referralReward.findMany({
+      where: { userId, status: { in: ["sending", "paid"] }, ...when },
+      orderBy: { createdAt: "desc" },
+      take,
     }),
   ]);
 
@@ -175,6 +181,17 @@ export async function solanaActivity(
           ),
         ]
       : []),
+    ...rewards.map((row) =>
+      item(
+        row.id,
+        "transfer_in",
+        row.status === "paid" ? "received" : "pending",
+        row.paidAt ?? row.createdAt,
+        party(REWARD_PARTY),
+        row.units,
+        { tx_hash: row.signature },
+      ),
+    ),
     ...topUps.map((row) =>
       item(
         row.id,

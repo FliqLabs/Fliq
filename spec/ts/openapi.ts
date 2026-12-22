@@ -1598,6 +1598,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/referrals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The user's invite code and link, and what inviting friends has earned
+         * @description A user's code is their fliq name, so the link reads fliq.cash/i/frank. enabled is false until invites are open (FLIQ_REFERRALS). Rewards are paid to both sides once the friend moves qualify_usd within window_days of joining. can_set_inviter is true while this user may still say who invited them.
+         */
+        get: operations["getReferrals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/referrals/inviter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say who invited you
+         * @description Allowed once, in the first week after the account was made. The code is the inviter's fliq name. Refused for the user's own code (400), an unknown code (404), and an account that already has one or is too old (409).
+         */
+        put: operations["setReferralInviter"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/referrals/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who an invite code belongs to, for the invite page
+         * @description Public. Returns only what the person already shows to anyone who pays them by name.
+         */
+        get: operations["lookupReferralCode"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/passkeys/register/options": {
         parameters: {
             query?: never;
@@ -2244,6 +2304,49 @@ export interface components {
         MoneySendSign: {
             /** @description The exact Turnkey request to stamp. One changed byte invalidates the stamp. */
             body: string;
+        };
+        ReferralPerson: {
+            /** @description The fliq name, which is also the invite code */
+            name: string | null;
+            display_name: string | null;
+            photo_url: string | null;
+        };
+        ReferralFriend: components["schemas"]["ReferralPerson"] & {
+            /** @enum {string} */
+            status: "joined" | "qualified" | "paid" | "refused" | "expired";
+            /** Format: date-time */
+            joined_at: string;
+            /** @description What this friend has earned the inviter so far */
+            earned_usd: string;
+        };
+        ReferralOverview: {
+            enabled: boolean;
+            /** @description Null until the user has a fliq name */
+            code: string | null;
+            link: string | null;
+            /** @description What the inviter earns per friend who qualifies */
+            inviter_usd: string;
+            /** @description What the friend earns once they qualify */
+            friend_usd: string;
+            /** @description The friend qualifies by sending, cashing out or putting into Earn at least this much */
+            qualify_usd: string;
+            window_days: number;
+            invited: number;
+            qualified: number;
+            earned_usd: string;
+            this_month_usd: string;
+            friends: components["schemas"]["ReferralFriend"][];
+            inviter: components["schemas"]["ReferralPerson"] | null;
+            can_set_inviter: boolean;
+        };
+        ReferralInviterRequest: {
+            /** @description The inviter's fliq name, as typed or taken from their link */
+            code: string;
+        };
+        ReferralJoined: {
+            inviter: components["schemas"]["ReferralPerson"];
+            friend_usd: string;
+            qualify_usd: string;
         };
         EarnOverview: {
             enabled: boolean;
@@ -6175,6 +6278,77 @@ export interface operations {
             };
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    getReferrals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Code, link, totals and the friends invited */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralOverview"];
+                };
+            };
+        };
+    };
+    setReferralInviter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReferralInviterRequest"];
+            };
+        };
+        responses: {
+            /** @description The inviter, and what the friend earns once they qualify */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralJoined"];
+                };
+            };
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+        };
+    };
+    lookupReferralCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A fliq name such as frank */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The inviter and the friend's reward */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralJoined"];
+                };
+            };
+            404: components["responses"]["Error"];
         };
     };
     startPasskeyRegistration: {
