@@ -8,6 +8,7 @@ const navigation = [
   { label: "Trust", href: "/#trust" },
   { label: "Sandbox", href: "/#sandbox" },
   { label: "Privacy", href: "/privacy" },
+  { label: "Terms", href: "/terms" },
 ];
 
 export function SiteFooter() {
