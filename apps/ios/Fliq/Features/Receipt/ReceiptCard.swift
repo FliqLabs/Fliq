@@ -43,10 +43,11 @@ struct ReceiptCard: View {
             Ellipse().fill(Color(hex: 0x7158FF).opacity(0.5)).frame(width: 320, height: 240).offset(x: 80, y: -60)
             Ellipse().fill(Color(hex: 0xC9AAFF).opacity(0.28)).frame(width: 240, height: 180).offset(x: 20, y: 60)
         }
+        .frame(width: Self.width + 240, height: 600)
         .blur(radius: 60)
-        .frame(height: 360)
-        .mask(LinearGradient(colors: [.black, .black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom))
-        .frame(maxHeight: .infinity, alignment: .top)
+        .mask(LinearGradient(colors: [.black, .black, .black.opacity(0.6), .clear], startPoint: .top, endPoint: .bottom))
+        .offset(y: -140)
+        .frame(width: Self.width, height: Self.height, alignment: .top)
     }
 
     private var headline: some View {
