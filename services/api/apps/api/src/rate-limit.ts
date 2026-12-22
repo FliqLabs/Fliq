@@ -28,12 +28,13 @@ const perMinute = (name: string, capacity: number): Policy => ({
   refillPerSecond: capacity / 60,
 });
 
-// Sign-in endpoints are the brute-force target, so they get the smallest bucket and are always keyed by IP.
-// New accounts also get a daily bucket per IP, on top of auth, so no one can make accounts in bulk. It is generous
-// because many phones on one mobile network can share an IP.
+// Sign-in endpoints are always keyed by IP. New accounts also get a daily bucket per IP, on top of auth, so no one
+// can make accounts in bulk. Both are generous because Nigerian mobile networks put thousands of phones behind one
+// address: a launch day brings many people from one network at once, and a passkey sign-in takes two calls. Passkeys
+// cannot be guessed, so the auth bucket only has to stop someone hammering the challenge tables.
 export const POLICIES = {
-  auth: perMinute("auth", 10),
-  signup: { name: "signup", capacity: 20, refillPerSecond: 20 / 86_400 } as Policy,
+  auth: perMinute("auth", 60),
+  signup: { name: "signup", capacity: 300, refillPerSecond: 300 / 86_400 } as Policy,
   anonymous: perMinute("anonymous", 60),
   signedIn: perMinute("signed_in", 300),
   apiKey: perMinute("api_key", 300),
@@ -181,6 +182,10 @@ export function rateLimitHook(limiter: Limiter, accessSecret: string, provenKeys
     const signup = await limiter.take(`ip:${request.ip}`, POLICIES.signup).catch(() => null);
     if (!signup || signup.allowed) return;
     reply.header("Retry-After", signup.resetSeconds);
-    throw new ApiError(429, "rate_limited", "Too many new accounts from this network today. Try again tomorrow.");
+    throw new ApiError(
+      429,
+      "rate_limited",
+      "Too many new accounts from this network today. Try again tomorrow.",
+    );
   };
 }
