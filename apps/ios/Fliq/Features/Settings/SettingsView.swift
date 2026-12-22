@@ -37,6 +37,13 @@ struct SettingsView: View {
                     }
                 }
 
+                SectionLabel(text: "Friends").padding(.top, 24)
+                group {
+                    LinkRow(symbol: "person.fill", title: "Invite friends", value: inviteLabel, isLast: true) {
+                        environment.router.push(.invite)
+                    }
+                }
+
                 SectionLabel(text: "Limits").padding(.top, 24)
                 group {
                     LinkRow(symbol: "asterisk", symbolColor: Color(hex: 0xE07A4F), title: "Agents", value: agentsLabel) {
@@ -180,6 +187,11 @@ struct SettingsView: View {
         guard let limits else { return nil }
         guard let limit = limits.limitAmount else { return "Not set" }
         return "$" + Money.dollars(limit)
+    }
+
+    private var inviteLabel: String? {
+        guard let referrals = environment.referrals, referrals.enabled else { return nil }
+        return referrals.earned > .zero ? "$\(Money.dollars(referrals.earned)) earned" : "Earn \(ReferralOverview.whole(referrals.inviterUsd)) a friend"
     }
 
     private var agentsLabel: String {

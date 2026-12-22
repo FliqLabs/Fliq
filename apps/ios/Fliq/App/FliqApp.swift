@@ -42,6 +42,7 @@ struct FliqApp: App {
             // A payment request link ("Open fliq" on its web page). Home opens it once the user is in.
             .onOpenURL { url in
                 if let link = PayLink(url) { environment.pendingPayLink = link }
+                if let invite = InviteLink(url) { environment.pendingInvite = invite }
             }
             .onChange(of: scenePhase) { _, phase in
                 switch phase {

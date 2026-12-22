@@ -22,6 +22,8 @@ final class OnboardingFlow {
     var photo: Data?
 
     let ownAccount: AccountEntry
+    /// Who invited this user, asked right after the name.
+    let invite: InviteCodeModel
 
     /// The name the API recorded for this user. Fixtures never record one.
     private(set) var claimed: String?
@@ -47,8 +49,11 @@ final class OnboardingFlow {
         isLive: Bool = false,
         keys: any DeviceKeys = KeychainDeviceKeys(),
         photos: (any PhotoUploads)? = nil,
-        recovery: (any AccountRecovering)? = nil
+        recovery: (any AccountRecovering)? = nil,
+        referrals: any ReferralAPI = FixtureReferralAPI(),
+        invite: InviteLink? = nil
     ) {
+        self.invite = InviteCodeModel(api: referrals, prefilled: invite)
         self.photos = photos
         self.recovery = recovery
         self.api = api

@@ -552,6 +552,7 @@ struct RootView: View {
         case .settingsNotifications: NotificationsView()
         case .settingsBackup: BackupView()
         case .settingsDailyLimit: DailyLimitView(environment: environment)
+        case .invite: InviteView(model: InviteModel(api: environment.referralAPI, profile: environment.profile, overview: environment.referrals))
         case .agentConnect: AgentConnectView(store: environment.agents)
         }
     }
@@ -577,7 +578,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup, .invite: EmptyView()
         }
     }
 
