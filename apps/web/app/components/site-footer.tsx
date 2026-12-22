@@ -17,7 +17,7 @@ export function SiteFooter() {
     >
       <p className="flex items-center gap-2">
         <Image src="/logo.png" alt="" width={40} height={20} className="h-5 w-auto shrink-0" />
-        <span>Built on NEAR · MIT licence · NEAR HACKATHON</span>
+        <span>Entrypoint Labs · MIT licence</span>
       </p>
       <nav aria-label="Footer navigation" className="flex flex-wrap gap-5">
         {navigation.map(({ label, href }) => (

@@ -288,7 +288,7 @@ function StatusFooter() {
     <footer className="mt-[64px] flex flex-wrap items-center justify-between gap-5 border-t border-[#303030] py-[25px] text-[12px] text-[#777]">
       <div className="flex items-center gap-[9px]">
         <Image src="/logo.png" width={19} height={19} alt="" />
-        <span>Built on NEAR · MIT licence · NEAR HACKATHON 2026</span>
+        <span>Entrypoint Labs · MIT licence</span>
       </div>
 
       <nav className="flex flex-wrap gap-5">

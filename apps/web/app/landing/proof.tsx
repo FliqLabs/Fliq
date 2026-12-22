@@ -340,11 +340,6 @@ const checks = [
     code: true,
   },
   {
-    what: "The vault contract on mainnet",
-    where: "fliq-vault.near on NearBlocks",
-    href: "https://nearblocks.io/address/fliq-vault.near",
-  },
-  {
     what: "The tools AI agents use",
     where: "npx -y @fliqlabs/mcp",
     href: "https://www.npmjs.com/package/@fliqlabs/mcp",
@@ -501,11 +496,11 @@ export function Compare() {
 const questions = [
   {
     q: "Does fliq hold my money?",
-    a: "No. Your USDC sits in your own balance inside a contract on NEAR, not in a company wallet. It only pays an order that you, or an agent you set limits for, sign. fliq can reserve an amount and report its status, but cannot send your USDC anywhere else.",
+    a: "No. Your dollars are USDC on Solana, in your own wallet secured by your passkey and set up through Turnkey, not in a company wallet. Money only moves when you approve it on your device, or when an agent pays within the limits you set.",
   },
   {
     q: "What happens if a payout fails?",
-    a: "The money is reserved, not spent, until the provider confirms the bank transfer. A failed payout releases the reservation, and a refund from the provider is credited back once, checked against the contract's real USDC balance.",
+    a: "Your money is reserved until the provider confirms the bank paid. If a payout fails, the reservation is released, or the provider's refund goes back to your own wallet.",
   },
   {
     q: "Which countries can I send to?",

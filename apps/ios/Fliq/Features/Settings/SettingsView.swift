@@ -204,8 +204,8 @@ private struct CustodySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("How your money is held").font(.system(size: 20, weight: .semibold))
-            Text("Your dollars sit in the fliq vault under your own account. Only a key on this iPhone can move them, and it asks for Face ID every time. If you turn on Account backup, a second key in your iCloud Keychain can add a new iPhone.")
-            Text("fliq never holds your key. If fliq went away, your balance would still be on chain under your name.")
+            Text("Your dollars are USDC on Solana, in your own wallet secured by your passkey and set up through Turnkey. Money only moves when you approve it on your device, or when an agent pays within the limits you set.")
+            Text("fliq doesn't hold your money and never sees your wallet's private key.")
             if let vault {
                 Text(vault)
                     .font(.system(size: 13, design: .monospaced))
