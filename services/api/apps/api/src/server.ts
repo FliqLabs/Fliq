@@ -18,6 +18,7 @@ import { MockProvisioner, RelayerProvisioner } from "./accounts.js";
 import { buildApp } from "./app.js";
 import { createEmailSender } from "./auth/email-links.js";
 import { flag, loadConfig } from "./config.js";
+import { createReferrals, referralConfigFrom } from "./referrals.js";
 import { createVaultAutopay } from "./vault-autopay.js";
 import { createDatabase, unitOf } from "./db.js";
 import { createDeposits, startDepositWatch } from "./deposits.js";
@@ -399,9 +400,40 @@ if (vaultAutopay && flag(process.env.FLIQ_VAULT_AUTOPAY)) {
       running = false;
     }
   };
-  setInterval(() => void payHolders(), Number(process.env.FLIQ_VAULT_AUTOPAY_INTERVAL_MS ?? 10 * 60_000)).unref();
+  setInterval(
+    () => void payHolders(),
+    Number(process.env.FLIQ_VAULT_AUTOPAY_INTERVAL_MS ?? 10 * 60_000),
+  ).unref();
+}
+// FLIQ_REFERRALS: invite friends. Rewards are paid from the treasury, so they need the fee payer; without one the
+// codes and links still work and rewards wait.
+const referrals = createReferrals({
+  unit,
+  config,
+  referrals: referralConfigFrom(process.env),
+  wallets: walletService && walletConfig?.feePayerKey ? walletService : null,
+  alert,
+});
+if (flag(process.env.FLIQ_REFERRALS)) {
+  let running = false;
+  const payRewards = async () => {
+    if (running) return;
+    running = true;
+    try {
+      const found = await referrals.qualify();
+      const paid = await referrals.pay();
+      if (found.qualified || found.expired || Object.keys(paid).length > 0)
+        console.warn(`[referrals] sweep ${JSON.stringify({ ...found, ...paid })}`);
+    } catch (error) {
+      console.error(`[referrals] sweep failed: ${(error as Error).message}`);
+    } finally {
+      running = false;
+    }
+  };
+  setInterval(() => void payRewards(), Number(process.env.FLIQ_REFERRAL_INTERVAL_MS ?? 60_000)).unref();
 }
 const handlers = createHandlers({
+  referrals,
   ...(solana ? { solana } : {}),
   ...(vaultAutopay ? { vaultAutopay } : {}),
   ...(solanaTopUps ? { solanaTopUps } : {}),

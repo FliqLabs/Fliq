@@ -87,6 +87,7 @@ import { withIdempotency } from "./idempotency.js";
 import type { DraftInput, HomeRate, SolanaWallets } from "./solana-wallet.js";
 import type { KycInput, SolanaTopUps, TopUpInput } from "./solana-topups.js";
 import type { AgentSigners } from "./solana-agents.js";
+import type { Referrals } from "./referrals.js";
 import type { VaultAutopay } from "./vault-autopay.js";
 import type { Earn } from "./earn.js";
 import { createPeopleFinder } from "./solana-people.js";
@@ -168,6 +169,8 @@ export interface HandlerDeps {
   earn?: Earn;
   // Pays an old vault holder's balance to the wallet they just got. Set with solana when fliq has a fee payer.
   vaultAutopay?: Pick<VaultAutopay, "payUser">;
+  // Invite friends: codes, links and rewards. Always set; it answers enabled: false until FLIQ_REFERRALS is on.
+  referrals?: Referrals;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -207,6 +210,7 @@ export function createHandlers({
   agentSigners,
   earn,
   vaultAutopay,
+  referrals,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
@@ -293,6 +297,26 @@ export function createHandlers({
           ...(agentSigners ? { agentSigners } : {}),
           ...(earn ? { earn } : {}),
         })
+      : {}),
+    ...(referrals
+      ? {
+          getReferrals: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await referrals.overview(unit, auth(request).userId),
+          }),
+          setReferralInviter: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await referrals.setInviter(
+              unit,
+              auth(request).userId,
+              body<{ code?: unknown }>(request).code,
+            ),
+          }),
+          lookupReferralCode: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await referrals.lookup(unit, (request.params as { code: string }).code),
+          }),
+        }
       : {}),
     getPaidNairaRate: paidNairaRate,
     getRate: async (request) => {
