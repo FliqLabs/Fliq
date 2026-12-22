@@ -1262,7 +1262,20 @@ model VaultMigrationPayment {
   planHash  String   @map("plan_hash") @db.Text
   signature String?  @db.Text
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Written by the hand run and by the autopay (apps/api/src/vault-autopay.ts lists the statuses). A hand-run row
+  // starts as check, so a crash before its signature is stored is looked at by a person and never retried.
+  status               String    @default("check") @db.Text
+  claim                String?   @db.Text
+  memo                 String?   @db.Text
+  // The signed transfer, kept so the same bytes can be sent again: Solana runs one signature once.
+  wire                 String?   @db.Text
+  lastValidBlockHeight BigInt?   @map("last_valid_block_height")
+  error                String?   @db.Text
+  heldUntil            DateTime? @map("held_until") @db.Timestamptz(6)
+  paidAt               DateTime? @map("paid_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  @@index([status])
   @@map("vault_migration_payments")
   @@schema("core")
 }

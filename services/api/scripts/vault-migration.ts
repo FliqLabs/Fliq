@@ -105,8 +105,11 @@ export async function runMigration(input: {
   // Reading every vault balance takes minutes, and Railway's proxy drops a connection left idle that long.
   await db.$disconnect();
   await db.$connect();
-  const done = await db.vaultMigrationPayment.findMany({ select: { userId: true, signature: true } });
-  const paidBefore = new Map(done.map((row) => [row.userId, row.signature]));
+  // Any row means this user is taken, by an earlier run or by the autopay (apps/api/src/vault-autopay.ts).
+  const done = await db.vaultMigrationPayment.findMany({
+    select: { userId: true, signature: true, status: true },
+  });
+  const paidBefore = new Map(done.map((row) => [row.userId, row]));
   const result: RunResult = {
     plan_sha256: planHash,
     mode: input.executeHash === null ? "dry run" : "execute",
@@ -121,12 +124,15 @@ export async function runMigration(input: {
       continue;
     }
     if (paidBefore.has(row.user_id)) {
-      const signature = paidBefore.get(row.user_id);
+      const taken = paidBefore.get(row.user_id);
       result.skipped.push({
         near_account: row.near_account,
-        reason: signature
-          ? `already paid in ${signature}`
-          : "a payment was started and not confirmed; check it by hand",
+        reason:
+          taken?.status === "paid" && taken.signature
+            ? `already paid in ${taken.signature}`
+            : taken?.status === "check" || taken?.status === "sending"
+              ? "a payment was started and not confirmed; check it by hand"
+              : `held by the autopay (${taken?.status})`,
       });
       continue;
     }
@@ -150,7 +156,10 @@ export async function runMigration(input: {
         BigInt(item.units),
         `fliq vault migration ${planHash.slice(0, 12)}`,
       );
-      await db.vaultMigrationPayment.update({ where: { userId: row.user_id }, data: { signature } });
+      await db.vaultMigrationPayment.update({
+        where: { userId: row.user_id },
+        data: { signature, status: "paid", paidAt: new Date() },
+      });
       result.paid.push({ near_account: item.near_account, signature });
     } catch (error) {
       result.failed.push({ near_account: item.near_account, error: (error as Error).message });

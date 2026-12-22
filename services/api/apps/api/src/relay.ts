@@ -17,6 +17,7 @@ import { recordObservedTransfer, recordOutsideSend } from "./people.js";
 import { markRequestPaidByTransfer } from "./requests.js";
 import { markSendStarted } from "./sends.js";
 import { numeric } from "./deposits.js";
+import { holdForOwnMove } from "./vault-autopay.js";
 
 type DelegateCall = { receiverId: string; method: string; args: Record<string, unknown> };
 // keyChange is true when the delegate adds or removes an access key instead of calling a contract.
@@ -76,6 +77,7 @@ const REFUSALS = new Set([
 export type RelayContracts = { vault: string; usdc: string };
 
 const UNITS = /^[1-9]\d*$/;
+const VAULT_OUT = ["withdraw", "transfer", "payout"];
 
 // USDC the user moves from their own NEAR account into the vault never passes through 1Click, so nothing else
 // records it. It shows in Activity as a deposit from NEAR, once per transaction however often the relay is replayed.
@@ -256,6 +258,23 @@ async function refuseUpgradedRecipient(
   if (upgraded) throw conflict("This person has moved to the new fliq. Move to your dollar wallet on the home screen to pay them.");
 }
 
+// Money leaving the vault of someone with a dollar wallet is their old balance. Once fliq has paid it to the wallet it
+// cannot be moved a second time; before that, the autopay waits while the user's own move settles.
+async function holdOldBalanceMove(
+  unit: Unit,
+  userId: string,
+  call: DelegateCall | null,
+  contracts: RelayContracts,
+  at: Date,
+): Promise<void> {
+  if (!call || call.receiverId !== contracts.vault || !VAULT_OUT.includes(call.method)) return;
+  const outcome = await holdForOwnMove(unit, userId, at);
+  if (outcome === "moved")
+    throw conflict("Your old balance has already moved to your dollar wallet. Check your activity.");
+  if (outcome === "busy")
+    throw conflict("Your old balance is moving to your dollar wallet right now. Check again in a minute.");
+}
+
 // Which key a key-change delegate adds or removes. The relayer has already verified it, so a failure to read it here
 // only costs the record, never the relay.
 function keyChangeOf(signedDelegate: string): KeyChange | null {
@@ -330,6 +349,7 @@ export async function relayDelegate(
     throw new ApiError(403, "forbidden", "Only your own account's keys can be changed.");
   if (!relayer) throw unavailable();
   await refuseUpgradedRecipient(unit, delegate.call, contracts);
+  await holdOldBalanceMove(unit, userId, delegate.call, contracts, now());
   const spend = spendOf(delegate.call, contracts);
   const ref = spendRef(signedDelegate);
   if (spend !== null) await unit((tx) => holdSpend(tx, userId, ref, spend, now()));

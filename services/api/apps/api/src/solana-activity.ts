@@ -1,6 +1,6 @@
 import { decrypt } from "../../../packages/db/src/crypto.js";
 import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
-import { CHAIN_NAMES, shortAddress, type ActivityItem } from "./activity.js";
+import { CHAIN_NAMES, OLD_ACCOUNT, shortAddress, type ActivityItem } from "./activity.js";
 import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import { formatUnits } from "./deposits.js";
@@ -77,7 +77,7 @@ export async function solanaActivity(
   const wallet = await tx.solanaWallet.findUnique({ where: { userId } });
   if (!wallet) return [];
   const when = before ? { createdAt: { lte: before } } : {};
-  const [sent, received, cashOuts, topUps] = await Promise.all([
+  const [sent, received, cashOuts, topUps, moved] = await Promise.all([
     tx.solanaSend.findMany({
       where: { userId, kind: "send", state: { in: Object.keys(SEND_STATUS) }, ...when },
       orderBy: { createdAt: "desc" },
@@ -97,6 +97,9 @@ export async function solanaActivity(
       where: { userId, state: { in: Object.keys(TOP_UP_STATUS) }, ...when },
       orderBy: { createdAt: "desc" },
       take,
+    }),
+    tx.vaultMigrationPayment.findFirst({
+      where: { userId, status: { in: ["sending", "paid"] }, units: { gt: 0n }, ...when },
     }),
   ]);
 
@@ -159,6 +162,19 @@ export async function solanaActivity(
         },
       );
     }),
+    ...(moved
+      ? [
+          item(
+            `vmp_${moved.userId}`,
+            "transfer_in",
+            moved.status === "paid" ? "received" : "pending",
+            moved.paidAt ?? moved.createdAt,
+            party(OLD_ACCOUNT),
+            moved.units,
+            { tx_hash: moved.signature },
+          ),
+        ]
+      : []),
     ...topUps.map((row) =>
       item(
         row.id,

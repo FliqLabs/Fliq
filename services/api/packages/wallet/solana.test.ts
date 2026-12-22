@@ -19,11 +19,13 @@ import {
   USDC_MINT,
   createSolanaRpc,
   feePayerFromKey,
+  findMemoSignature,
   openUsdcAccount,
   prepareUsdcAccount,
   prepareUsdcTransfer,
   renewTransaction,
   sendCoSigned,
+  signTreasuryUsdc,
   signatureState,
   usdcAccountOf,
   usdcBalance,
@@ -189,6 +191,40 @@ describe("fliq's fee payer", () => {
     const signature = transaction.signatures[payer.address as Address];
     expect(signature).toBeTruthy();
     expect(await verifySignature(payer.keyPair.publicKey, signature!, transaction.messageBytes)).toBe(true);
+  });
+});
+
+describe("the vault autopay's treasury transfer", () => {
+  it("is signed with its signature known and nothing sent", async () => {
+    const { privateKey, publicKey } = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey));
+    const raw = new Uint8Array(await crypto.subtle.exportKey("raw", publicKey));
+    const payer = await feePayerFromKey(JSON.stringify([...pkcs8.slice(-32), ...raw]));
+    const { to } = await wallets();
+    const rpc = fakeRpc(new Set());
+    const signed = await signTreasuryUsdc(rpc, payer, { to, units: 9_569n, memo: "fliq vault move usr_x" });
+    expect(rpc.calls).not.toContain("sendTransaction");
+    expect(signed.lastValidBlockHeight).toBe(300n);
+    const transaction = getTransactionDecoder().decode(Buffer.from(signed.wire, "base64"));
+    const signature = transaction.signatures[payer.address as Address];
+    expect(getBase58Decoder().decode(signature!)).toBe(signed.signature);
+  });
+
+  it("is found again only by a successful transaction with exactly its memo", async () => {
+    const { to: treasury } = await wallets();
+    const rpc: SolanaRpc = {
+      async call(method) {
+        if (method !== "getSignaturesForAddress") throw new Error(`unexpected ${method}`);
+        return [
+          { signature: "failed", err: { InstructionError: [0, "x"] }, memo: "[21] fliq vault move usr_a" },
+          { signature: "longer", err: null, memo: "[22] fliq vault move usr_ab" },
+          { signature: "other", err: null, memo: null },
+          { signature: "landed", err: null, memo: "[5] hello; [21] fliq vault move usr_a" },
+        ];
+      },
+    };
+    expect(await findMemoSignature(rpc, treasury, "fliq vault move usr_a")).toBe("landed");
+    expect(await findMemoSignature(rpc, treasury, "fliq vault move usr_b")).toBeNull();
   });
 });
 

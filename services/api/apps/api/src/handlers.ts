@@ -87,6 +87,7 @@ import { withIdempotency } from "./idempotency.js";
 import type { DraftInput, HomeRate, SolanaWallets } from "./solana-wallet.js";
 import type { KycInput, SolanaTopUps, TopUpInput } from "./solana-topups.js";
 import type { AgentSigners } from "./solana-agents.js";
+import type { VaultAutopay } from "./vault-autopay.js";
 import type { Earn } from "./earn.js";
 import { createPeopleFinder } from "./solana-people.js";
 import { createRefunds, type Refunds } from "./refunds.js";
@@ -165,6 +166,8 @@ export interface HandlerDeps {
   agentSigners?: AgentSigners;
   // Dollars lent to Kamino or Jupiter Lend from the user's wallet. Set with solana when fliq pays fees.
   earn?: Earn;
+  // Pays an old vault holder's balance to the wallet they just got. Set with solana when fliq has a fee payer.
+  vaultAutopay?: Pick<VaultAutopay, "payUser">;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -203,6 +206,7 @@ export function createHandlers({
   solanaTopUps,
   agentSigners,
   earn,
+  vaultAutopay,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
@@ -251,6 +255,11 @@ export function createHandlers({
     // that fails to be made must never leave the account without a passkey that signs in.
     await unit((tx) => finishWalletPasskey(tx, config, userId, challengeId, credential));
     await unit((tx) => wallets.provision(tx, userId, credential));
+    // Not awaited: the wallet is the answer, and the payout settles on its own (the sweep finishes what this starts).
+    if (vaultAutopay)
+      void vaultAutopay
+        .payUser(userId)
+        .catch((error: Error) => console.error(`[vault autopay] ${userId}: ${error.message}`));
     return wallets.getWallet(unit, userId);
   };
   const keyId = (request: FastifyRequest) => (request.params as { keyId: string }).keyId;

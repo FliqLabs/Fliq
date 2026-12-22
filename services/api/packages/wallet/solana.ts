@@ -207,6 +207,39 @@ export async function sendTreasuryUsdc(
   return signAndSend(rpc, payer, prepared.unsignedTransaction);
 }
 
+// Signed and not sent, so the signature can be stored before anything reaches Solana (the vault autopay).
+export async function signTreasuryUsdc(
+  rpc: SolanaRpc,
+  payer: FeePayer,
+  input: { to: string; units: bigint; memo: string },
+): Promise<{ signature: string; wire: string; lastValidBlockHeight: bigint }> {
+  const prepared = await prepareUsdcTransfer(rpc, {
+    from: payer.address,
+    feePayer: payer.address,
+    openAccount: true,
+    ...input,
+  });
+  const transaction = getTransactionDecoder().decode(Buffer.from(prepared.unsignedTransaction, "hex"));
+  const signed = await signTransaction([payer.keyPair], transaction);
+  return {
+    signature: getSignatureFromTransaction(signed),
+    wire: getBase64EncodedWireTransaction(signed),
+    lastValidBlockHeight: prepared.lastValidBlockHeight,
+  };
+}
+
+// The newest successful transaction of the treasury carrying exactly this memo. Solana lists memos as "[len] text",
+// several joined by "; ".
+export async function findMemoSignature(rpc: SolanaRpc, account: string, memo: string): Promise<string | null> {
+  const rows = (await rpc.call("getSignaturesForAddress", [
+    toAddress(account),
+    { limit: 1000, commitment: "confirmed" },
+  ])) as { signature: string; err: unknown; memo: string | null }[];
+  const carries = (text: string | null) =>
+    (text ?? "").split("; ").some((part) => part.replace(/^\[\d+\] /, "") === memo);
+  return rows.find((row) => row.err === null && carries(row.memo))?.signature ?? null;
+}
+
 async function signAndSend(rpc: SolanaRpc, payer: FeePayer, unsignedHex: string): Promise<string> {
   const transaction = getTransactionDecoder().decode(Buffer.from(unsignedHex, "hex"));
   const signed = await signTransaction([payer.keyPair], transaction);

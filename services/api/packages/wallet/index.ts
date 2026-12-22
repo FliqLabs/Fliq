@@ -11,6 +11,8 @@ import {
   broadcast,
   coSign,
   sendTreasuryUsdc,
+  signTreasuryUsdc,
+  findMemoSignature,
   signatureState,
   usdcAccountReady,
   usdcBalance,
@@ -102,6 +104,14 @@ export interface WalletService {
   ): Promise<{ sendTransactionStatusId: string }>;
   // Used only by the one-time vault migration: USDC from fliq's own fee-payer wallet.
   treasurySend(to: string, units: bigint, memo?: string): Promise<string>;
+  // The vault autopay: the transfer signed and not sent, the treasury's USDC, and a past transfer found by its memo.
+  signTreasurySend(
+    to: string,
+    units: bigint,
+    memo: string,
+  ): Promise<{ signature: string; wire: string; lastValidBlockHeight: bigint }>;
+  treasuryBalance(): Promise<bigint>;
+  findTreasuryMemo(memo: string): Promise<string | null>;
 }
 
 export type WalletConfig = {
@@ -228,5 +238,8 @@ export function createWalletService(
       ),
     treasurySend: async (to, units, memo) =>
       sendTreasuryUsdc(rpc, await payer(), { to, units, ...(memo ? { memo } : {}) }),
+    signTreasurySend: async (to, units, memo) => signTreasuryUsdc(rpc, await payer(), { to, units, memo }),
+    treasuryBalance: async () => usdcBalance(rpc, (await payer()).address),
+    findTreasuryMemo: async (memo) => findMemoSignature(rpc, (await payer()).address, memo),
   };
 }
