@@ -32,6 +32,8 @@ struct ReceiptDocument: Equatable {
     let details: [Item]
     let reference: String
     var proof: Proof?
+    /// The bank's logo, when the app ships one, for the card's headline.
+    var bankLogoKey: String?
 
     var fileName: String {
         let safe = reference.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
@@ -75,7 +77,8 @@ extension ReceiptDocument {
             details: details,
             reference: reference,
             proof: line.txHash.flatMap { NearNetwork.current.explorer(transaction: $0) }.map { .explorer($0, network: "NEAR") }
-                ?? line.bankReference.map(Proof.bank)
+                ?? line.bankReference.map(Proof.bank),
+            bankLogoKey: { if case .bank(_, let key) = line.badge { key } else { nil } }()
         )
     }
 
@@ -108,7 +111,8 @@ extension ReceiptDocument {
             ],
             details: details,
             reference: payout.payoutId,
-            proof: payout.bankReference.map(Proof.bank)
+            proof: payout.bankReference.map(Proof.bank),
+            bankLogoKey: (Institution.supported.first { $0.code == payout.account.bank } ?? BankDirectory.known(payout.account.bank))?.logoKey
         )
     }
 
@@ -414,10 +418,10 @@ enum ReceiptFiles {
         return url
     }
 
-    /// A PNG as tall as the receipt, for chats that show images inline.
+    /// The card, as a sharp PNG for chats and stories.
     static func image(_ document: ReceiptDocument) throws -> URL {
         let url = folder().appendingPathComponent(document.fileName + ".png")
-        let renderer = ImageRenderer(content: ReceiptPage(document: document, fullPage: false))
+        let renderer = ImageRenderer(content: ReceiptCard(document: document))
         renderer.scale = 3
         guard let data = renderer.uiImage?.pngData() else { throw CocoaError(.fileWriteUnknown) }
         try data.write(to: url, options: .atomic)
