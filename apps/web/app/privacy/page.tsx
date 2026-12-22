@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   description: "What fliq collects, why, who it is shared with, and how to have it deleted.",
 };
 
-const UPDATED = "14 November 2026";
+const UPDATED = "22 December 2026";
 const CONTACT_URL = "https://github.com/FliqLabs/Fliq/issues";
 
 type Section = { title: string; paragraphs?: string[]; items?: string[] };
@@ -21,7 +21,7 @@ const sections: Section[] = [
   {
     title: "What fliq is",
     paragraphs: [
-      "fliq is an iPhone app and a website (fliq.cash) that lets you hold US dollar stablecoins in a vault on the NEAR blockchain, pay other fliq users, and cash out to a bank or mobile money account. This policy covers both the app and the website.",
+      "fliq is run by Entrypoint Labs. It is an iPhone app and a website (fliq.cash) that lets you hold US dollars as USDC on the Solana blockchain, in a wallet secured by your passkey, pay other fliq users, and cash out to a bank or mobile money account. This policy covers both the app and the website.",
     ],
   },
   {
@@ -30,7 +30,9 @@ const sections: Section[] = [
       "Account details: your fliq name, your display name, and your email address if you sign in with email. If you sign in with a passkey we store the passkey's public part only. We never receive your Face ID or fingerprint data; that stays on your device.",
       "Your profile photo, if you add one.",
       "Payment details: the bank or mobile money accounts you save or pay (bank, account number and the account holder's name), and a record of your deposits, payments, cash-outs and requests.",
-      "Your NEAR account name and the public key your device creates. The private key is made on your device and never leaves it.",
+      "If you add money by bank transfer in naira: your full name, date of birth and your BVN or NIN. These are stored encrypted.",
+      "Your Solana wallet address, and the public keys of your passkey and of the key your iPhone keeps for approving payments. The private parts of those keys stay on your device. Your wallet is set up through Turnkey, and we never see its private key.",
+      "If you have an older fliq balance on NEAR: your NEAR account name and the public key your device created for it.",
       "Device details: a push notification token if you turn notifications on, and basic technical logs such as IP address, app version and the time of each request.",
     ],
   },
@@ -39,7 +41,7 @@ const sections: Section[] = [
     items: [
       "We do not use advertising trackers and we do not sell your data.",
       "We do not read your contacts, your location or your photo library. The camera is used only when you scan a payment code or take a profile photo.",
-      "We do not hold your money. Your balance sits in a contract on NEAR that only your account can spend from.",
+      "We do not hold your money. Your balance sits in your own wallet on Solana, secured by your passkey.",
     ],
   },
   {
@@ -56,9 +58,10 @@ const sections: Section[] = [
     title: "Who we share it with",
     paragraphs: ["Only the companies needed to run the service, and only what each one needs:"],
     items: [
-      "Payout providers, such as Paycrest, receive the recipient's bank details and the amount so the bank can be paid.",
-      "The bank transfer deposit provider, Paj, handles Naira deposits. Paj may ask you to verify yourself with it directly, under its own privacy policy.",
-      "NEAR Intents routes deposits from other networks and receives the deposit addresses and amounts.",
+      "Payout providers receive the recipient's bank details and the amount so the bank can be paid.",
+      "A bank transfer provider handles naira deposits. It receives the details needed to verify you and complete the deposit, and may ask you to verify yourself with it directly, under its own privacy policy.",
+      "Turnkey, our wallet infrastructure provider, sets up your wallet and receives your wallet address and the public part of your passkey.",
+      "A cross-chain swap service routes deposits from other networks and sends to wallets on other networks, and receives the deposit addresses and amounts.",
       "Our hosting and delivery services: Railway and Vercel for hosting, Cloudinary for profile photos, Apple for push notifications, and an email service for sign-in links.",
       "Authorities, when the law requires it.",
     ],
@@ -66,7 +69,7 @@ const sections: Section[] = [
   {
     title: "What is public on the blockchain",
     paragraphs: [
-      "Transactions on NEAR are public and permanent. Your NEAR account name, which includes your fliq name, and the amounts and times of on-chain transfers can be seen by anyone and cannot be deleted by us or by anyone else. Bank account numbers and recipient names are never written to the blockchain.",
+      "Transactions on Solana are public and permanent. Your wallet address and the amounts and times of on-chain transfers can be seen by anyone and cannot be deleted by us or by anyone else. The same is true of older balances on NEAR, where the account name includes your fliq name. Bank account numbers and recipient names are never written to the blockchain.",
     ],
   },
   {
@@ -81,13 +84,13 @@ const sections: Section[] = [
       "You can change your display name and photo, and remove saved accounts, in the app.",
       "You can turn notifications off in the app or in iOS Settings.",
       "You can ask for a copy of your data, a correction, or the deletion of your account. We will delete what we are not required to keep. On-chain records cannot be deleted.",
-      "You can withdraw your dollars from the vault at any time without our help.",
+      "You can move your dollars out of your wallet at any time.",
     ],
   },
   {
     title: "Security",
     paragraphs: [
-      "Data is encrypted in transit, and sensitive fields are encrypted where they are stored. Money can only leave your vault after you approve it on your device. No system is perfectly secure, so please use small amounts while fliq is in beta.",
+      "Data is encrypted in transit, and sensitive fields are encrypted where they are stored. Money can only leave your wallet after you approve it on your device, or through an agent within the limits you set. No system is perfectly secure, so please use small amounts while fliq is in beta.",
     ],
   },
   {
