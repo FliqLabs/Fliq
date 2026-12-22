@@ -13,6 +13,7 @@ import { formatUnits } from "./deposits.js";
 //   sending   a signed transfer is stored (signature, wire, last valid block height) and may be on chain
 //   paid      Solana confirmed the transfer; nothing ever pays this user again
 //   check     the hand run started a payment and never stored a signature: a person checks it, nothing retries it
+//   large     above the autopay limit, nothing was sent: a person pays by hand. The user can still move it themselves
 //   waiting   nothing was sent: the treasury was short, funds were reserved, or a send never landed. Tried again later
 //   empty     nothing to move when last read
 //   self      the user started moving the old balance themselves; autopay stays away until held_until
@@ -54,6 +55,7 @@ export type PayOutcome =
   | "waiting"
   | "empty"
   | "check"
+  | "large"
   | "self";
 
 export const AUTOPAY_PLAN = "autopay";
@@ -125,7 +127,8 @@ export function createVaultAutopay(deps: AutopayDeps) {
       (row.status === "self" && (row.heldUntil?.getTime() ?? 0) <= at.getTime()) ||
       (row.status === "claiming" && at.getTime() - row.updatedAt.getTime() > CLAIM_STALE_MS);
     if (!free) {
-      if (row.status === "paid" || row.status === "check" || row.status === "self") return row.status;
+      if (row.status === "paid" || row.status === "check" || row.status === "large" || row.status === "self")
+        return row.status;
       return "busy";
     }
     const taken = await unit((tx) =>
@@ -169,9 +172,9 @@ export function createVaultAutopay(deps: AutopayDeps) {
       }
       const units = balance.available;
       if (units > maxUnits) {
-        await release(userId, token, { status: "check", units, error: "above the autopay limit" });
+        await release(userId, token, { status: "large", units: 0n, error: "above the autopay limit" });
         deps.alert(`[vault autopay] ${who.nearAccount} holds ${formatUnits(units, USDC_DECIMALS)} USDC, above the limit. Pay by hand.`);
-        return "check";
+        return "large";
       }
       const treasury = await wallets.treasuryBalance();
       if (treasury < units) {
@@ -284,6 +287,7 @@ export function createVaultAutopay(deps: AutopayDeps) {
 
 export type VaultAutopay = ReturnType<typeof createVaultAutopay>;
 
+
 // Holders with a wallet and no row, or a row that may be tried again. Empty rows are not read again on every sweep:
 // money cannot reach an upgraded holder's vault (#403), and the user can still move anything left themselves.
 async function candidatesOf(tx: Db, before: Date, at: Date, limit: number): Promise<string[]> {
@@ -299,11 +303,13 @@ async function candidatesOf(tx: Db, before: Date, at: Date, limit: number): Prom
     ORDER BY u.created_at ASC
     LIMIT ${limit}`;
   return rows.map((row) => row.id);
+
 }
 
 // The user is moving their old balance themselves through the relay (the old-balance card, or an older app). Refused
 // once autopay has paid or may have paid; otherwise autopay is kept away while the move settles on NEAR.
 export async function holdForOwnMove(
+
   unit: Unit,
   userId: string,
   at: Date,
@@ -336,6 +342,7 @@ export async function holdForOwnMove(
         throw error;
       }
     }
+
     const taken = await unit((tx) =>
       tx.vaultMigrationPayment.updateMany({
         where: { userId, status: row.status, updatedAt: row.updatedAt },

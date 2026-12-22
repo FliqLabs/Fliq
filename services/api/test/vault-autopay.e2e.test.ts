@@ -253,8 +253,14 @@ describe.skipIf(!enabled)("paying old vault balances to new wallets", () => {
     expect(await autopay().payUser(reserved.id)).toBe("waiting");
     expect(await autopay().payUser(noWallet.id)).toBe("not a holder");
     expect(await autopay().payUser(newer.id)).toBe("not a holder");
-    expect(await autopay().payUser(big.id)).toBe("check");
+    expect(await autopay().payUser(big.id)).toBe("large");
     expect(alerts.join()).toMatch(/above the limit/);
+    // Nothing moved, so the old balance still shows and the user may still move it themselves.
+    const bigClient = {
+      getBalance: async () => ({ available: 200n * DOLLAR, reserved: 0n, total: 200n * DOLLAR }),
+    } as unknown as VaultClient;
+    expect(await vaultBalance(unit, bigClient, big.id)).toMatchObject({ available: "200.00" });
+    expect(await holdForOwnMove(unit, big.id, clock)).toBe("held");
     on = false;
     expect(await autopay().payUser(off.id)).toBe("off");
     expect(await autopay().sweep()).toEqual({});
