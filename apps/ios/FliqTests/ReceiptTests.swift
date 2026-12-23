@@ -59,16 +59,33 @@ final class ReceiptTests: XCTestCase {
         preview(url)
     }
 
-    func testTheImageIsSharpAndAsTallAsTheReceipt() throws {
+    func testTheImageIsTheSharpCard() throws {
         let payout: Payout = try FixtureClient().load("payout.settled")
         let url = try ReceiptFiles.image(ReceiptDocument(payout: payout))
         let image = try XCTUnwrap(UIImage(contentsOfFile: url.path))
 
         XCTAssertEqual(url.pathExtension, "png")
-        XCTAssertEqual(image.size.width * image.scale, 595 * 3, accuracy: 1)
-        XCTAssertLessThanOrEqual(image.size.height * image.scale, 842 * 3, "The tallest receipt still fits one A4 page, so the PDF is never cut off")
+        XCTAssertEqual(image.size.width * image.scale, ReceiptCard.width * 3, accuracy: 1)
+        XCTAssertEqual(image.size.height * image.scale, ReceiptCard.height * 3, accuracy: 1)
         preview(url)
         preview(try ReceiptFiles.image(ReceiptDocument(line: try transfer())))
+    }
+
+    func testTheCardSaysWhatHappenedInOneLine() throws {
+        let sent = ReceiptDocument(line: try transfer())
+        XCTAssertEqual(sent.headline, "Sent to Frank")
+        XCTAssertEqual(sent.cardRows.map(\.label), ["Date", "From", "To", "Fee"])
+        XCTAssertEqual(sent.cardRows[1].value, "fliq account")
+        XCTAssertTrue(sent.cardRows[2].value.hasPrefix("Frank"))
+        XCTAssertEqual(sent.cardRows[3].value, "Free")
+        XCTAssertEqual(sent.shortReference, "tr_01jbd9a2c4e6")
+
+        let payout: Payout = try FixtureClient().load("payout.settled")
+        let cashOut = ReceiptDocument(payout: payout)
+        XCTAssertTrue(cashOut.headline.hasPrefix("Cashed out to "), cashOut.headline)
+        XCTAssertEqual(cashOut.kindTitle, "Cash out")
+        XCTAssertEqual(cashOut.cardRows.last?.label, "Rate", "A cash-out shows the rate, not a fee it does not have")
+        XCTAssertEqual(cashOut.cardRows[2].value, "\(payout.accountName.localizedCapitalized) · •••• \(payout.account.number.suffix(4))")
     }
 
     /// Set TEST_RUNNER_RECEIPT_PREVIEW to a folder to look at the files the tests made.

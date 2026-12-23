@@ -364,7 +364,7 @@ enum BankDirectory {
     }
 
     /// The bank by fliq's code, for when the API's list hasn't loaded.
-    private static func known(_ code: String) -> Institution? {
+    static func known(_ code: String) -> Institution? {
         guard let name = displayNames[code] else { return nil }
         return Institution(code: code, name: name.0, logoKey: name.1)
     }
