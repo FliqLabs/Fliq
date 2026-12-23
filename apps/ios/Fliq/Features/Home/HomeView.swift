@@ -287,12 +287,12 @@ struct HomeView: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.textSecondary)
-            .id(pillCurrency)
-            .transition(.push(from: .bottom).combined(with: .opacity))
+            // Only the words change; the capsule stays put and eases to the new width.
+            .contentTransition(.numericText())
             .padding(.horizontal, 16)
             .frame(height: 36)
             .fliqGlass(Capsule())
-            .animation(.snappy(duration: 0.35), value: pillCurrency)
+            .animation(.smooth(duration: 0.45), value: pillCurrency)
             .padding(.top, 14)
             // Every three seconds the next corridor, so Home shows Kenya and Ghana as well as Nigeria.
             .task(id: shown) {
