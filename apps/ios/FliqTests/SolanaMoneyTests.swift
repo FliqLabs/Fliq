@@ -282,6 +282,10 @@ private actor RecordingDollarAPI: DollarAPI {
 
     func wallet() async throws -> MoneyWallet { MoneyWallet(address: "demo", balance: "10.00", canReceive: true) }
 
+    func plan() async throws -> PlanOverview { try FixtureClient().load("plan.free") }
+
+    func buyPlus() async throws -> PlusPurchase { throw APIError.unexpected(status: 503) }
+
     func draftSend(to recipient: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft {
         drafted.append(recipient)
         amounts.append(usd.decimalString)

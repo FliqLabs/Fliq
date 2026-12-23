@@ -7,12 +7,19 @@ struct ReferralOverview: Codable, Sendable, Equatable {
     let link: String?
     let inviterUsd: String
     let friendUsd: String
+    /// Points per friend who makes their first move, and what the friend gets. Doubled on fliq Plus.
+    let inviterPoints: Int
+    let friendPoints: Int
     let qualifyUsd: String
     let windowDays: Int
     let invited: Int
     let qualified: Int
     let earnedUsd: String
     let thisMonthUsd: String
+    /// Points inviting has earned, all time and this month, and the whole balance from everything.
+    let points: Int
+    let thisMonthPoints: Int
+    let totalPoints: Int
     let friends: [ReferralFriend]
     let inviter: ReferralPerson?
     let canSetInviter: Bool
@@ -46,6 +53,7 @@ struct ReferralFriend: Codable, Sendable, Equatable, Hashable, Identifiable {
     let status: Status
     let joinedAt: Date
     let earnedUsd: String
+    let points: Int
 
     var id: String { (name ?? displayName ?? "") + joinedAt.description }
     var person: ReferralPerson { ReferralPerson(name: name, displayName: displayName, photoUrl: photoUrl) }
@@ -55,6 +63,7 @@ struct ReferralFriend: Codable, Sendable, Equatable, Hashable, Identifiable {
 struct ReferralJoined: Codable, Sendable, Equatable {
     let inviter: ReferralPerson
     let friendUsd: String
+    let friendPoints: Int
     let qualifyUsd: String
 }
 

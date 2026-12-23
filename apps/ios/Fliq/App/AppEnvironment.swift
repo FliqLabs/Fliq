@@ -48,6 +48,8 @@ final class AppEnvironment {
     private(set) var referrals: ReferralOverview?
     /// The last Earn figures read, for the Home card. Nil until read, or when Earn is not there.
     private(set) var earn: EarnOverview?
+    /// Covered sends, points and fliq Plus. Nil until read; only on the dollar wallet.
+    private(set) var plan: PlanOverview?
     /// Where this account's money lives. Read from the server after sign-in and kept, so launch starts on the right one.
     private(set) var rail: MoneyRail
     @ObservationIgnored private var railChecked = false
@@ -273,6 +275,7 @@ final class AppEnvironment {
         accounts.clear()
         wallets.clear()
         earn = nil
+        plan = nil
         kyc = nil
         Self.verifiedNames.delete(Self.verifiedNameKey)
         rail = .vault
@@ -331,6 +334,11 @@ final class AppEnvironment {
     func refreshEarn() async {
         guard rail == .dollar, let earnAPI else { return }
         if let fresh = try? await earnAPI.overview() { earn = fresh }
+    }
+
+    func refreshPlan() async {
+        guard rail == .dollar, let dollarAPI else { return }
+        if let fresh = try? await dollarAPI.plan() { plan = fresh }
     }
 
     /// Sends go from whichever place this account's money lives.

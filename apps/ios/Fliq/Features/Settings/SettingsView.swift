@@ -5,6 +5,7 @@ struct SettingsView: View {
     @Environment(AppEnvironment.self) private var environment
     @State private var showingRates = false
     @State private var showingCustody = false
+    @State private var showingPlus = false
     @State private var confirmingSignOut = false
     @State private var user: User?
     @State private var editingAvatar = false
@@ -37,8 +38,13 @@ struct SettingsView: View {
                     }
                 }
 
-                SectionLabel(text: "Friends").padding(.top, 24)
+                SectionLabel(text: "Plan and friends").padding(.top, 24)
                 group {
+                    if let plan = environment.plan, plan.enabled {
+                        LinkRow(symbol: "sparkles", symbolColor: Theme.caution, title: "fliq Plus", value: plan.settingsLabel) {
+                            showingPlus = true
+                        }
+                    }
                     LinkRow(symbol: "person.fill", title: "Invite friends", value: inviteLabel, isLast: true) {
                         environment.router.push(.invite)
                     }
@@ -82,6 +88,13 @@ struct SettingsView: View {
         .sheet(isPresented: $showingRates) {
             LiveRatesSheet()
                 .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showingPlus) {
+            PlusView()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(32)
+                .presentationBackground(Theme.sheet)
         }
         .sheet(isPresented: $showingCustody) {
             CustodySheet(vault: user?.vault)
@@ -191,7 +204,7 @@ struct SettingsView: View {
 
     private var inviteLabel: String? {
         guard let referrals = environment.referrals, referrals.enabled else { return nil }
-        return referrals.earned > .zero ? "$\(Money.dollars(referrals.earned)) earned" : "Earn \(ReferralOverview.whole(referrals.inviterUsd)) a friend"
+        return referrals.totalPoints > 0 ? PlanOverview.points(referrals.totalPoints) : "Earn \(PlanOverview.points(referrals.inviterPoints)) a friend"
     }
 
     private var agentsLabel: String {

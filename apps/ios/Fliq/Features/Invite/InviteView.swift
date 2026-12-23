@@ -64,11 +64,11 @@ struct InviteView: View {
             }
             .earnRise(shown, order: 0)
             VStack(spacing: 8) {
-                Text("Earn \(ReferralOverview.whole(overview.inviterUsd)) for every friend")
+                Text("Earn \(PlanOverview.points(overview.inviterPoints)) for every friend")
                     .font(.system(size: 30, weight: .bold))
                     .tracking(-0.8)
                     .foregroundStyle(Theme.textPrimary)
-                Text("They get \(ReferralOverview.whole(overview.friendUsd)) too, once they send or cash out \(ReferralOverview.whole(overview.qualifyUsd)).")
+                Text("They get \(PlanOverview.points(overview.friendPoints)) too, once they send or cash out \(ReferralOverview.whole(overview.qualifyUsd)).")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
             }
@@ -83,7 +83,7 @@ struct InviteView: View {
         VStack(spacing: 0) {
             step(1, "Share your link", "By chat, text or anywhere else.")
             step(2, "Your friend joins with it", "Their code is filled in when they sign up.")
-            step(3, "You both get paid", "When they move \(ReferralOverview.whole(overview.qualifyUsd)) in their first \(overview.windowDays) days. It lands in your balance.", isLast: true)
+            step(3, "You both get points", "When they move \(ReferralOverview.whole(overview.qualifyUsd)) in their first \(overview.windowDays) days. Points double on fliq Plus.", isLast: true)
         }
         .padding(.horizontal, 16)
         .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -108,9 +108,9 @@ struct InviteView: View {
 
     private func totals(_ overview: ReferralOverview) -> some View {
         HStack(spacing: 0) {
-            figure("This month", "$" + Money.dollars(overview.thisMonth))
+            figure("This month", "\(overview.thisMonthPoints.formatted()) pts")
             Rectangle().fill(Theme.hairline).frame(width: 0.5, height: 36)
-            figure("Total earned", "$" + Money.dollars(overview.earned))
+            figure("Your points", overview.totalPoints.formatted())
             Rectangle().fill(Theme.hairline).frame(width: 0.5, height: 36)
             figure("Friends", "\(overview.qualified) of \(overview.invited)")
         }
@@ -134,7 +134,7 @@ struct InviteView: View {
                 Icon("person.fill", size: 20).foregroundStyle(Theme.textPrimary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Did a friend invite you?").font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.textPrimary)
-                    Text("Add their code in your first week and you both get paid.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
+                    Text("Add their code in your first week and you both get points.").font(.system(size: 13)).foregroundStyle(Theme.textSecondary)
                 }
                 Spacer()
                 Icon("chevron.right", size: 16).foregroundStyle(Theme.textTertiary)
@@ -178,7 +178,7 @@ struct InviteView: View {
                         }
                         Spacer()
                         if friend.status == .paid {
-                            Text("+$" + friend.earnedUsd)
+                            Text("+\(friend.points) pts")
                                 .font(.system(size: 15, weight: .semibold))
                                 .monospacedDigit()
                                 .foregroundStyle(Theme.confirmed)
@@ -192,9 +192,9 @@ struct InviteView: View {
 
     static func statusLine(_ friend: ReferralFriend, qualify: String) -> String {
         switch friend.status {
-        case .joined: "Joined \(friend.joinedAt.formatted(.relative(presentation: .named))). Paid when they move \(ReferralOverview.whole(qualify))."
-        case .qualified: "Paying out"
-        case .paid: "Paid"
+        case .joined: "Joined \(friend.joinedAt.formatted(.relative(presentation: .named))). Points when they move \(ReferralOverview.whole(qualify))."
+        case .qualified: "Adding points"
+        case .paid: "Points added"
         case .refused: "Not counted"
         case .expired: "Didn't get going in time"
         }
