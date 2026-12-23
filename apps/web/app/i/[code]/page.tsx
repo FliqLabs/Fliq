@@ -14,10 +14,15 @@ type Invite = {
   display_name: string | null;
   photo_url: string | null;
   friend_usd: string;
+  friend_points: number;
   qualify_usd: string;
 };
 
 type PageProps = { params: Promise<{ code: string }> };
+
+function points(count: number) {
+  return count === 1 ? "1 point" : `${count.toLocaleString("en-US")} points`;
+}
 
 function whole(usd: string) {
   const n = Number(usd);
@@ -43,7 +48,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!invite) return { title: "Join fliq" };
   const who = invite.display_name ?? `@${invite.name}`;
   const title = `${who} invited you to fliq`;
-  const description = `Join with their link and you both get ${whole(invite.friend_usd)} after your first ${whole(invite.qualify_usd)}.`;
+  const description = `Join with their link and start with ${points(invite.friend_points)} after your first ${whole(invite.qualify_usd)}.`;
   return { title, description, openGraph: { title, description } };
 }
 
@@ -85,7 +90,7 @@ async function Invite({ params }: PageProps) {
       code={code.toLowerCase()}
       who={invite.display_name ?? `@${invite.name}`}
       photoURL={invite.photo_url}
-      friendUSD={whole(invite.friend_usd)}
+      friendPoints={points(invite.friend_points)}
       qualifyUSD={whole(invite.qualify_usd)}
       appURL={APP_URL}
     />

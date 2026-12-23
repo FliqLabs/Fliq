@@ -6,12 +6,12 @@ type Props = {
   code: string;
   who: string;
   photoURL: string | null;
-  friendUSD: string;
+  friendPoints: string;
   qualifyUSD: string;
   appURL: string;
 };
 
-export function InviteClient({ code, who, photoURL, friendUSD, qualifyUSD, appURL }: Props) {
+export function InviteClient({ code, who, photoURL, friendPoints, qualifyUSD, appURL }: Props) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -41,8 +41,8 @@ export function InviteClient({ code, who, photoURL, friendUSD, qualifyUSD, appUR
       )}
       <h1 className="mt-6 text-3xl font-medium tracking-tight sm:text-4xl">{who} invited you to fliq</h1>
       <p className="mt-4 max-w-md text-[#a3a3a3]">
-        One dollar account for everything. Join with their code and you both get {friendUSD} after your first{" "}
-        {qualifyUSD} moves.
+        One dollar account for everything. Join with their code and you start with {friendPoints} after your first{" "}
+        {qualifyUSD} moves. They get points too.
       </p>
 
       <div className="mt-10 w-full max-w-sm rounded-[20px] border border-[#2c2c2c] bg-[#1a1a1a] p-5 text-left">
