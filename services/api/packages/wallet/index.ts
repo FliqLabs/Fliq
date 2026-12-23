@@ -129,8 +129,12 @@ export type WalletConfig = {
   apiPublicKey: string;
   apiPrivateKey: string;
   solanaRpcUrl: string;
+  // A second RPC for sends only, used when the first one answers busy. Defaults to Solana's public endpoint.
+  solanaFallbackRpcUrl?: string | null;
   feePayerKey: string | null;
 };
+
+const PUBLIC_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
 
 const GOOGLE_PROVIDER = "Google";
 const GOOGLE_KEY_NAME = "fliq phone";
@@ -152,6 +156,7 @@ export function walletConfigFrom(env: NodeJS.ProcessEnv, solanaWallets: boolean)
     apiPublicKey: env[REQUIRED.apiPublicKey]!.trim(),
     apiPrivateKey: env[REQUIRED.apiPrivateKey]!.trim(),
     solanaRpcUrl: env[REQUIRED.solanaRpcUrl]!.trim(),
+    solanaFallbackRpcUrl: env.SOLANA_FALLBACK_RPC_URL?.trim() || PUBLIC_SOLANA_RPC,
     feePayerKey: env.FLIQ_SOLANA_FEE_PAYER_KEY?.trim() || null,
   };
 }
@@ -169,6 +174,12 @@ export function createWalletService(
       now: deps.now,
     });
   const rpc = deps.rpc ?? createSolanaRpc(config.solanaRpcUrl, deps.fetch);
+  // Only when the main RPC is the real network: tests that hand in their own rpc keep sends on it alone.
+  const fallbackUrl = config.solanaFallbackRpcUrl;
+  const fallbackRpc =
+    !deps.rpc && fallbackUrl && fallbackUrl !== config.solanaRpcUrl
+      ? createSolanaRpc(fallbackUrl, deps.fetch)
+      : undefined;
   const now = deps.now ?? Date.now;
   let feePayer: Promise<FeePayer> | null = null;
   const payer = (): Promise<FeePayer> => {
@@ -215,7 +226,7 @@ export function createWalletService(
       const signedTransaction = await turnkey.relaySolSign(stamped, wallet);
       return coSign(await payer(), { unsignedTransaction, signedTransaction });
     },
-    broadcast: (wire) => broadcast(rpc, wire),
+    broadcast: (wire) => broadcast(rpc, wire, fallbackRpc ? { fallback: fallbackRpc } : {}),
     signatureState: (signature, lastValidBlockHeight) => signatureState(rpc, signature, lastValidBlockHeight),
     isTokenAccount: (address) => isTokenAccount(rpc, address),
     sendSponsored: (wallet, stamped) => turnkey.relaySolSend(stamped, wallet.subOrganizationId),

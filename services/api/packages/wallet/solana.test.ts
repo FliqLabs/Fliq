@@ -17,6 +17,7 @@ import { describe, expect, it } from "vitest";
 import {
   SolanaError,
   USDC_MINT,
+  broadcast,
   createSolanaRpc,
   feePayerFromKey,
   findMemoSignature,
@@ -419,5 +420,60 @@ describe("fliq's fee payer pays the fee", () => {
     );
     expect((await signatureState(rpc(null, 10), "s", 20n)).state).toBe("pending");
     expect((await signatureState(rpc(null, 30), "s", 20n)).state).toBe("failed");
+  });
+});
+
+describe("broadcast", () => {
+  const noWait = async () => {};
+  const scripted = (answers: Array<Error | "ok">) => {
+    const calls: string[] = [];
+    const rpc = {
+      async call(method: string) {
+        calls.push(method);
+        const next = answers.shift() ?? "ok";
+        if (next !== "ok") throw next;
+        return "sig";
+      },
+    };
+    return { rpc, calls };
+  };
+
+  it("sends the same bytes again when the RPC answers busy, and stops once it is taken", async () => {
+    const { rpc, calls } = scripted([new SolanaError("Solana RPC answered 500", "rpc"), "ok"]);
+    await broadcast(rpc, "wire", { sleep: noWait });
+    expect(calls).toEqual(["sendTransaction", "sendTransaction"]);
+  });
+
+  it("tries a dropped connection again too", async () => {
+    const { rpc, calls } = scripted([new TypeError("fetch failed"), "ok"]);
+    await broadcast(rpc, "wire", { sleep: noWait });
+    expect(calls).toHaveLength(2);
+  });
+
+  it("uses the fallback RPC for the last try", async () => {
+    const busy = () => new SolanaError("Solana RPC answered 500", "rpc");
+    const main = scripted([busy(), busy(), busy()]);
+    const fallback = scripted(["ok"]);
+    await broadcast(main.rpc, "wire", { fallback: fallback.rpc, sleep: noWait });
+    expect(main.calls).toHaveLength(2);
+    expect(fallback.calls).toHaveLength(1);
+  });
+
+  it("gives up after the last try and says why", async () => {
+    const busy = () => new SolanaError("Solana RPC answered 503", "rpc");
+    const { rpc, calls } = scripted([busy(), busy(), busy()]);
+    await expect(broadcast(rpc, "wire", { sleep: noWait })).rejects.toThrow("Solana RPC answered 503");
+    expect(calls).toHaveLength(3);
+  });
+
+  it("never retries a refusal", async () => {
+    const { rpc, calls } = scripted([new SolanaError("Blockhash not found", "expired")]);
+    await expect(broadcast(rpc, "wire", { sleep: noWait })).rejects.toMatchObject({ code: "expired" });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("treats already processed as sent", async () => {
+    const { rpc } = scripted([new SolanaError("Transaction already been processed", "rejected")]);
+    await expect(broadcast(rpc, "wire", { sleep: noWait })).resolves.toBeUndefined();
   });
 });
