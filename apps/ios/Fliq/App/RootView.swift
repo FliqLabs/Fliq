@@ -61,14 +61,16 @@ struct RootView: View {
                             onPay: pay
                         )
                     }
+                    .tabBarRoom(showsTabBar)
                     .navigationDestination(for: AppRoute.self) { pushed($0) }
                 }
             }
-            pane(.earn) { NavigationStack { earn } }
+            pane(.earn) { NavigationStack { earn.tabBarRoom(showsTabBar) } }
             if environment.referrals?.enabled == true {
                 pane(.invite) {
                     NavigationStack {
                         InviteView(model: inviteModel())
+                            .tabBarRoom(showsTabBar)
                             .navigationDestination(for: AppRoute.self) { pushed($0) }
                     }
                 }
@@ -78,11 +80,11 @@ struct RootView: View {
                     ActivityView(store: environment.activity, onReceive: { if environment.rail == .dollar { open(.add) } else { sheet = .receive } }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
                         .padding(.horizontal, 16)
                         .background(Theme.ground.ignoresSafeArea())
+                        .tabBarRoom(showsTabBar)
                         .navigationDestination(for: AppRoute.self) { pushed($0) }
                 }
             }
         }
-        .safeAreaPadding(.bottom, showsTabBar ? 64 : 0)
         .overlay(alignment: .bottom) {
             if showsTabBar {
                 FliqTabBar(selection: $tab, items: tabItems, compact: environment.isScrolling)

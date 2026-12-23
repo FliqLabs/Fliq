@@ -259,8 +259,17 @@ struct HomeView: View {
         return Money.grouped(value)
     }
 
-    /// The pill quotes the currency on screen, or naira while dollars are shown.
-    private var pillCurrency: Currency { shown.local ?? .ngn }
+    /// The corridors fliq pays out to, in the order the pill walks through them while dollars are shown.
+    static let pillCurrencies: [Currency] = [.ngn, .kes, .ghs]
+    @State private var pillIndex = 0
+
+    /// The pill quotes the currency on screen, or walks through every payout currency while dollars are shown.
+    private var pillCurrency: Currency {
+        if let local = shown.local { return local }
+        let known = Self.pillCurrencies.filter { model.rate(for: $0) != nil }
+        guard !known.isEmpty else { return .ngn }
+        return known[pillIndex % known.count]
+    }
 
     @ViewBuilder
     private var ratePill: some View {
@@ -278,10 +287,21 @@ struct HomeView: View {
             }
             .font(.system(size: 13))
             .foregroundStyle(Theme.textSecondary)
+            // Only the words change; the capsule stays put and eases to the new width.
+            .contentTransition(.numericText())
             .padding(.horizontal, 16)
             .frame(height: 36)
             .fliqGlass(Capsule())
+            .animation(.smooth(duration: 0.45), value: pillCurrency)
             .padding(.top, 14)
+            // Every three seconds the next corridor, so Home shows Kenya and Ghana as well as Nigeria.
+            .task(id: shown) {
+                guard shown.local == nil else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(3))
+                    pillIndex += 1
+                }
+            }
         } else if model.rateFailed(for: pillCurrency) {
             Text("Rate unavailable")
                 .font(.system(size: 13))

@@ -59,3 +59,11 @@ extension View {
         }
     }
 }
+
+extension View {
+    /// Keeps a tab root's own bottom content above the bar. Applied inside each navigation stack: an inset on the
+    /// stack's parent does not reach the screen's own bottom bar.
+    func tabBarRoom(_ shown: Bool) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) { Color.clear.frame(height: shown ? 64 : 0) }
+    }
+}

@@ -59,8 +59,10 @@ final class HomeModel {
     func load() async {
         async let profile: Void = loadProfile()
         async let kes: Void = loadRate(.kes)
+        async let ghs: Void = loadRate(.ghs)
         await loadRate(.ngn)
         await kes
+        await ghs
         await profile
     }
 
