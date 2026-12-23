@@ -1,3 +1,4 @@
 {
-  "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImRlbW8ifQ.eyJpc3MiOiJodHRwczovL2FjY291bnRzLmdvb2dsZS5jb20ifQ.demo"
+  "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImRlbW8ifQ.eyJpc3MiOiJodHRwczovL2FjY291bnRzLmdvb2dsZS5jb20ifQ.demo",
+  "public_key": "0394e549c71fa99dd5cf752fba623090be314949b74e4cdf7ca72031dd638e281a"
 }

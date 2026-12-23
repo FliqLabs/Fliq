@@ -2351,7 +2351,7 @@ export interface components {
         MoneySendStamp: {
             /** @description The X-Stamp-WebAuthn value the passkey produced over sign.body */
             stamp?: string;
-            /** @description An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key this user added with /money/device-keys. */
+            /** @description An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key this user added with /money/device-keys or sent with Google sign-in. */
             device_stamp?: string;
         };
         DeviceKeyRequest: {
@@ -2864,6 +2864,8 @@ export interface components {
         GoogleSignInRequest: {
             /** @description The Google ID token (a JWT) the phone received from Google Sign-In. */
             id_token: string;
+            /** @description This phone's own P-256 key, compressed, lowercase hex (66 chars). With it, a new account gets a dollar account this key signs for, and an account that has one gets the key added to it, so a send approved with device_stamp from this key is accepted. The ID token must have been requested with nonce = SHA-256 of this hex string (as UTF-8), else 400 invalid_request. Without it the sign-in only opens a session. */
+            public_key?: string;
         };
         RefreshRequest: {
             refresh_token: string;
