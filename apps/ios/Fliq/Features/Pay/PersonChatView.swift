@@ -84,7 +84,7 @@ struct PersonChatView: View {
             }
             let next = index + 1 < messages.count ? messages[index + 1] : nil
             let endsRun = next.map { $0.outgoing != message.outgoing || !Calendar.current.isDate($0.at, inSameDayAs: message.at) } ?? true
-            let failed = !PaymentBubble.fine.contains(message.status)
+            let failed = PaymentBubble.isFailed(message.status)
             rows.append(ThreadRow(id: message.id, kind: .payment(message, showsCaption: endsRun || failed)))
         }
         return rows
@@ -240,12 +240,16 @@ struct DayLabel: View {
 
 /// One payment in the conversation: yours on the right in white, theirs on the left in glass.
 struct PaymentBubble: View {
-    static let fine: Set<String> = ["paid", "sent", "received", "sending"]
+    /// Only an answer that the money did not move counts as failed. "pending" is a send Solana is still
+    /// confirming, so it reads as sending, never as failed.
+    static let stopped: Set<String> = ["failed", "refunded", "expired"]
+    static func isFailed(_ status: String) -> Bool { stopped.contains(status) }
+    static func isInFlight(_ status: String) -> Bool { status == "sending" || status == "pending" }
 
     let message: PaymentThread.Message
     var showsCaption = true
 
-    private var failed: Bool { !Self.fine.contains(message.status) }
+    private var failed: Bool { Self.isFailed(message.status) }
 
     var body: some View {
         let shape = UnevenRoundedRectangle(
@@ -261,7 +265,7 @@ struct PaymentBubble: View {
                 .padding(.vertical, 9)
                 .background { if message.outgoing { shape.fill(Theme.inverse) } }
                 .fliqGlass(shape)
-                .opacity(message.status == "sending" || failed ? 0.55 : 1)
+                .opacity(Self.isInFlight(message.status) || failed ? 0.55 : 1)
             if showsCaption {
                 Text(caption)
                     .font(.system(size: 11))
@@ -276,7 +280,7 @@ struct PaymentBubble: View {
     }
 
     private var caption: String {
-        if message.status == "sending" { return "Sending…" }
+        if Self.isInFlight(message.status) { return "Sending…" }
         if failed { return "Didn't go through · nothing moved" }
         return "\(message.outgoing ? "Sent" : "Received") · \(message.at.formatted(date: .omitted, time: .shortened))"
     }
