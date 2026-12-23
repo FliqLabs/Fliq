@@ -8,23 +8,34 @@ struct BankDepositView: View {
     let onDone: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Add money · Nigeria")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-                Text("Add money by bank transfer")
-                    .font(.system(size: 32, weight: .regular))
-                    .tracking(-0.8)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Add money · Nigeria")
+                            .font(.system(size: 15))
+                            .foregroundStyle(Theme.textSecondary)
+                        Text("Add money by bank transfer")
+                            .font(.system(size: 32, weight: .regular))
+                            .tracking(-0.8)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                    }
+                    .padding(.top, 8)
+                    StepBar(reached: reached)
+                        .padding(.top, 24)
+                    content
+                        .padding(.top, 24)
+                        .animation(.smooth(duration: 0.35), value: flow.step)
+                }
+                .padding(.bottom, 16)
             }
-            .padding(.top, 8)
-            StepBar(reached: reached)
-                .padding(.top, 24)
-            content
-                .padding(.top, 24)
-                .animation(.smooth(duration: 0.35), value: flow.step)
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize)
+            if flow.step == .amount {
+                AmountKeypad(text: flow.nairaText, onType: flow.enterAmount)
+                    .padding(.bottom, 8)
+            }
         }
         .fliqScreen()
         .task { await flow.load() }
@@ -130,58 +141,53 @@ private struct AmountStep: View {
     let flow: BankDepositFlow
 
     var body: some View {
-        VStack(spacing: 0) {
-            DepositCard {
-                Text("Amount in naira")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-                HeroAmount(symbol: "₦", value: flow.nairaText.isEmpty ? "0" : NairaFormat.grouped(flow.naira), size: 52)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .padding(.top, 12)
-                Text(estimate)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textPrimary)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(.snappy, value: flow.usdcEstimate)
-                    .padding(.top, 14)
-                if let note = flow.minimumNote {
-                    Text(note).font(.system(size: 14)).foregroundStyle(Theme.warning).padding(.top, 8)
-                }
-                if let rate = flow.rate {
-                    RateLine(rate: rate).padding(.top, 18)
-                    Text("Rates move through the day. Yours is fixed when you get your bank details.")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Theme.textTertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.top, 6)
-                }
-                HStack(spacing: 8) {
-                    ForEach(BankDepositFlow.presets, id: \.self) { preset in
-                        PresetChip(title: NairaFormat.short(preset), picked: flow.naira == preset) { flow.pick(preset) }
-                    }
-                }
-                .padding(.top, 22)
-                if let message = flow.errorMessage ?? flow.notice {
-                    Note(text: message).padding(.top, 14)
-                }
-                Button { Task { await flow.getBankDetails() } } label: {
-                    if flow.isWorking {
-                        HStack(spacing: 10) { ProgressView().tint(Theme.onInverse); Text("Getting bank details") }
-                    } else {
-                        Text("Get bank details")
-                    }
-                }
-                .buttonStyle(PrimaryButtonStyle(filled: true))
-                .disabled(!flow.canContinue)
-                .padding(.top, 22)
-                Note(text: "Next you get a bank account for this deposit. Pay into it from any Nigerian bank app.")
-                    .padding(.top, 14)
+        DepositCard {
+            Text("Amount in naira")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+            HeroAmount(symbol: "₦", value: flow.nairaText.isEmpty ? "0" : NairaFormat.grouped(flow.naira), size: 52)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .padding(.top, 12)
+            Text(estimate)
+                .font(.system(size: 16))
+                .foregroundStyle(Theme.textPrimary)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.snappy, value: flow.usdcEstimate)
+                .padding(.top, 14)
+            if let note = flow.minimumNote {
+                Text(note).font(.system(size: 14)).foregroundStyle(Theme.warning).padding(.top, 8)
             }
-            Spacer(minLength: 12)
-            AmountKeypad(text: flow.nairaText, onType: flow.enterAmount)
-                .padding(.bottom, 8)
+            if let rate = flow.rate {
+                RateLine(rate: rate).padding(.top, 18)
+                Text("Rates move through the day. Yours is fixed when you get your bank details.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+            }
+            HStack(spacing: 8) {
+                ForEach(BankDepositFlow.presets, id: \.self) { preset in
+                    PresetChip(title: NairaFormat.short(preset), picked: flow.naira == preset) { flow.pick(preset) }
+                }
+            }
+            .padding(.top, 22)
+            if let message = flow.errorMessage ?? flow.notice {
+                Note(text: message).padding(.top, 14)
+            }
+            Button { Task { await flow.getBankDetails() } } label: {
+                if flow.isWorking {
+                    HStack(spacing: 10) { ProgressView().tint(Theme.onInverse); Text("Getting bank details") }
+                } else {
+                    Text("Get bank details")
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle(filled: true))
+            .disabled(!flow.canContinue)
+            .padding(.top, 22)
+            Note(text: "Next you get a bank account for this deposit. Pay into it from any Nigerian bank app.")
+                .padding(.top, 14)
         }
     }
 
@@ -298,7 +304,7 @@ private struct PayStep: View {
     private var checking: Bool { flow.step == .receiving }
 
     var body: some View {
-        ScrollView {
+        VStack(spacing: 0) {
             if let order = flow.order {
                 DepositCard {
                     HStack(spacing: 10) {
@@ -383,7 +389,6 @@ private struct PayStep: View {
                 .padding(.bottom, 24)
             }
         }
-        .scrollIndicators(.hidden)
     }
 }
 

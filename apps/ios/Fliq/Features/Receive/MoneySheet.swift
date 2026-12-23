@@ -76,8 +76,23 @@ struct MoveMoneySheet: View {
         }
     }
 
-    @ViewBuilder
+    /// Height of the sheet's toolbar row. Every step has a Back button there, so a step whose own title sits top
+    /// left starts under it. The first two centre their header or use the navigation title.
+    static let backRoom: CGFloat = 44
+
     private func screen(_ step: Step) -> some View {
+        stepView(step).modifier(BackRoom(active: Self.needsBackRoom(step)))
+    }
+
+    private static func needsBackRoom(_ step: Step) -> Bool {
+        switch step {
+        case .receive, .payTo: false
+        default: true
+        }
+    }
+
+    @ViewBuilder
+    private func stepView(_ step: Step) -> some View {
         switch step {
         case .receive:
             ReceiveStartView(name: name, flow: receive, onFliqName: { go(.fliqName) }, onWallet: openWallet, onBankDeposit: onBankDeposit)
@@ -186,6 +201,19 @@ struct MoveMoneySheet: View {
         case .currencies: .medium
         default: .large
         }
+    }
+}
+
+/// Keeps a step's top-left title out from under the sheet's Back button. Some iOS 26 builds already inset the
+/// content below the toolbar row and some put the buttons straight over it, so only the missing part is added.
+private struct BackRoom: ViewModifier {
+    let active: Bool
+    @State private var inset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .safeAreaPadding(.top, active ? max(0, MoveMoneySheet.backRoom - inset) : 0)
+            .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }, action: { inset = $0 })
     }
 }
 
