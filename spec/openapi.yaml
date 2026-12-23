@@ -29,7 +29,9 @@ tags:
   - name: money
     description: The user's dollar wallet (USDC on Solana), behind FLIQ_SOLANA_WALLETS
   - name: referrals
-    description: Invite friends and earn, behind FLIQ_REFERRALS
+    description: Invite friends and earn points, behind FLIQ_REFERRALS
+  - name: plans
+    description: Covered sends, points and fliq Plus
   - name: deposits
     description: Topping up the vault from other chains through NEAR Intents
   - name: sends
@@ -2347,8 +2349,10 @@ paths:
       summary: The user's invite code and link, and what inviting friends has earned
       description: >-
         A user's code is their fliq name, so the link reads fliq.cash/i/frank. enabled is false until invites are
-        open (FLIQ_REFERRALS). Rewards are paid to both sides once the friend moves qualify_usd within window_days of
-        joining. can_set_inviter is true while this user may still say who invited them.
+        open (FLIQ_REFERRALS). Both sides get points once the friend moves qualify_usd within window_days of joining:
+        inviter_points to the inviter, friend_points to the friend, doubled for anyone on fliq Plus. The *_usd fields
+        are from the dollar rewards paid before 23 December 2026 and are 0.00 for everyone since. can_set_inviter is
+        true while this user may still say who invited them.
       tags: [referrals]
       responses:
         "200":
@@ -2406,6 +2410,44 @@ paths:
               schema:
                 $ref: "#/components/schemas/ReferralJoined"
         "404":
+          $ref: "#/components/responses/Error"
+  /plan:
+    get:
+      operationId: getPlan
+      summary: "Where the user stands: covered sends left, points, and what fliq Plus offers"
+      description: >-
+        Every account gets free.covered_sends sends to people and wallets in each days-long window; after that each
+        send carries fee_usd, moved to the treasury in the same transaction and shown as fee_usd on the draft. fliq
+        Plus (plus) is one payment for days of plus.covered_sends sends and points_multiplier times the points. It
+        never renews by itself. enabled is false until FLIQ_PLUS is on; then every send is covered and Plus cannot be
+        bought. pending is true while a Plus payment is approved and not yet confirmed.
+      tags: [plans]
+      responses:
+        "200":
+          description: The plan, the allowance and the points
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlanOverview"
+  /plan/plus:
+    post:
+      operationId: buyPlus
+      summary: Draft the payment that buys fliq Plus
+      description: >-
+        A dollar send from the user's wallet to fliq for plus.price_usd, approved with the passkey like any send
+        (POST /sends/{sendId}/approve). The plan starts when the send is confirmed, or when the current Plus period
+        ends if there is one. Refused with 503 until FLIQ_PLUS is on, and with 422 when the balance is short.
+      tags: [plans]
+      responses:
+        "201":
+          description: The payment to approve, and the plan it buys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlusPurchase"
+        "422":
+          $ref: "#/components/responses/Error"
+        "503":
           $ref: "#/components/responses/Error"
   /auth/passkeys/register/options:
     post:
@@ -3464,22 +3506,27 @@ components:
       allOf:
         - $ref: "#/components/schemas/ReferralPerson"
         - type: object
-          required: [status, joined_at, earned_usd]
+          required: [status, joined_at, earned_usd, points]
           properties:
             status:
               type: string
               enum: [joined, qualified, paid, refused, expired]
+              description: paid means the points were given; refused means the inviter was over the lifetime cap
             joined_at:
               type: string
               format: date-time
             earned_usd:
               type: string
-              description: What this friend has earned the inviter so far
+              description: Dollars this friend earned the inviter before 23 December 2026, 0.00 since
+            points:
+              type: integer
+              description: Points this friend earned the inviter
     ReferralOverview:
       type: object
       required:
         [enabled, code, link, inviter_usd, friend_usd, qualify_usd, window_days, invited, qualified, earned_usd,
-         this_month_usd, friends, inviter, can_set_inviter]
+         this_month_usd, friends, inviter, can_set_inviter, inviter_points, friend_points, points,
+         this_month_points, total_points]
       properties:
         enabled:
           type: boolean
@@ -3490,10 +3537,24 @@ components:
           type: [string, "null"]
         inviter_usd:
           type: string
-          description: What the inviter earns per friend who qualifies
+          description: Dollars per friend before 23 December 2026. 0.00 since; see inviter_points
         friend_usd:
           type: string
-          description: What the friend earns once they qualify
+          description: Dollars for the friend before 23 December 2026. 0.00 since; see friend_points
+        inviter_points:
+          type: integer
+          description: Points the inviter gets per friend who qualifies, before the Plus multiplier
+        friend_points:
+          type: integer
+          description: Points the friend gets once they qualify
+        points:
+          type: integer
+          description: Points inviting friends has earned this user, all time
+        this_month_points:
+          type: integer
+        total_points:
+          type: integer
+          description: The user's whole points balance, from inviting and anything else
         qualify_usd:
           type: string
           description: The friend qualifies by sending, cashing out or putting into Earn at least this much
@@ -3526,14 +3587,101 @@ components:
           description: The inviter's fliq name, as typed or taken from their link
     ReferralJoined:
       type: object
-      required: [inviter, friend_usd, qualify_usd]
+      required: [inviter, friend_usd, qualify_usd, friend_points]
       properties:
         inviter:
           $ref: "#/components/schemas/ReferralPerson"
         friend_usd:
           type: string
+          description: 0.00 since 23 December 2026; the friend gets friend_points instead
+        friend_points:
+          type: integer
         qualify_usd:
           type: string
+    PlanOverview:
+      type: object
+      required:
+        [enabled, plan, covered_sends, covered_sends_left, resets_at, ends_at, pending, fee_usd, points, plus, free,
+         history]
+      properties:
+        enabled:
+          type: boolean
+        plan:
+          type: string
+          enum: [free, plus]
+        covered_sends:
+          type: integer
+          description: Sends to people and wallets covered in the current window
+        covered_sends_left:
+          type: integer
+        resets_at:
+          type: [string, "null"]
+          format: date-time
+          description: On the free plan, when the oldest counted send drops out of the window. Null on Plus
+        ends_at:
+          type: [string, "null"]
+          format: date-time
+          description: On Plus, when the period ends. Null on the free plan
+        pending:
+          type: boolean
+        fee_usd:
+          type: string
+          description: What each send costs once the covered ones are used up
+        points:
+          type: object
+          required: [balance, this_month, multiplier]
+          properties:
+            balance:
+              type: integer
+            this_month:
+              type: integer
+            multiplier:
+              type: integer
+              description: What points earned now are multiplied by, 2 on Plus
+        plus:
+          type: object
+          required: [price_usd, covered_sends, days, points_multiplier]
+          properties:
+            price_usd:
+              type: string
+            covered_sends:
+              type: integer
+            days:
+              type: integer
+            points_multiplier:
+              type: integer
+        free:
+          type: object
+          required: [covered_sends, days]
+          properties:
+            covered_sends:
+              type: integer
+            days:
+              type: integer
+        history:
+          type: array
+          description: The latest points awards, newest first
+          items:
+            type: object
+            required: [points, kind, note, at]
+            properties:
+              points:
+                type: integer
+              kind:
+                type: string
+              note:
+                type: [string, "null"]
+              at:
+                type: string
+                format: date-time
+    PlusPurchase:
+      allOf:
+        - $ref: "#/components/schemas/DollarSendDraft"
+        - type: object
+          required: [plan_id]
+          properties:
+            plan_id:
+              type: string
     EarnOverview:
       type: object
       required: [enabled, balance_usd, earned_usd, apy, per_day_usd, products]

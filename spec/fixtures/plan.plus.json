@@ -1,0 +1,45 @@
+{
+  "enabled": true,
+  "plan": "plus",
+  "covered_sends": 50,
+  "covered_sends_left": 47,
+  "resets_at": null,
+  "ends_at": "2027-01-22T10:00:00Z",
+  "pending": false,
+  "fee_usd": "0.20",
+  "points": {
+    "balance": 350,
+    "this_month": 350,
+    "multiplier": 2
+  },
+  "plus": {
+    "price_usd": "9.99",
+    "covered_sends": 50,
+    "days": 30,
+    "points_multiplier": 2
+  },
+  "free": {
+    "covered_sends": 5,
+    "days": 30
+  },
+  "history": [
+    {
+      "points": 200,
+      "kind": "referral_inviter",
+      "note": "A friend you invited made their first move",
+      "at": "2026-12-22T09:40:00Z"
+    },
+    {
+      "points": 100,
+      "kind": "referral_inviter",
+      "note": "A friend you invited made their first move",
+      "at": "2026-12-21T09:40:00Z"
+    },
+    {
+      "points": 50,
+      "kind": "referral_friend",
+      "note": "Your first move on fliq",
+      "at": "2026-12-19T14:05:00Z"
+    }
+  ]
+}

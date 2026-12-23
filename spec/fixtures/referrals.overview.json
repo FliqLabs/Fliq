@@ -2,14 +2,14 @@
   "enabled": true,
   "code": "tobi",
   "link": "https://fliq.cash/i/tobi",
-  "inviter_usd": "1.00",
-  "friend_usd": "1.00",
+  "inviter_usd": "0.00",
+  "friend_usd": "0.00",
   "qualify_usd": "5.00",
   "window_days": 14,
   "invited": 2,
   "qualified": 1,
-  "earned_usd": "1.00",
-  "this_month_usd": "1.00",
+  "earned_usd": "0.00",
+  "this_month_usd": "0.00",
   "friends": [
     {
       "name": "ada",
@@ -17,7 +17,8 @@
       "photo_url": null,
       "status": "paid",
       "joined_at": "2026-12-20T09:12:00Z",
-      "earned_usd": "1.00"
+      "earned_usd": "0.00",
+      "points": 100
     },
     {
       "name": "femi",
@@ -25,9 +26,15 @@
       "photo_url": null,
       "status": "joined",
       "joined_at": "2026-12-22T18:40:00Z",
-      "earned_usd": "0.00"
+      "earned_usd": "0.00",
+      "points": 0
     }
   ],
   "inviter": null,
-  "can_set_inviter": false
+  "can_set_inviter": false,
+  "inviter_points": 100,
+  "friend_points": 50,
+  "points": 100,
+  "this_month_points": 100,
+  "total_points": 150
 }

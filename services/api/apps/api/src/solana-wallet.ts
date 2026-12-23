@@ -28,6 +28,7 @@ import { formatUnits, parseUnits } from "./deposits.js";
 import { ApiError, conflict, invalidRequest, notFound } from "./errors.js";
 import { holdSpend, releaseSpend } from "./limits.js";
 import { fullName } from "./people.js";
+import { PLAN_SEND_KIND, type Plans, planMemo } from "./plans.js";
 import type { Sends } from "./sends.js";
 
 export interface SolanaWalletDeps {
@@ -39,6 +40,8 @@ export interface SolanaWalletDeps {
   cashOut?: ProviderAdapter;
   // NEAR Intents swaps, for a send to a wallet on another network: the USDC goes to the swap's Solana deposit address.
   crossings?: Pick<Sends, "quote" | "save">;
+  // Covered sends, the fee past them, and fliq Plus. Absent means every send is free and Plus cannot be bought.
+  plans?: Pick<Plans, "sendFee" | "record" | "config">;
   now?: () => Date;
 }
 
@@ -106,6 +109,7 @@ export function createSolanaWallets({
   unit: record,
   cashOut,
   crossings,
+  plans,
   now = () => new Date(),
 }: SolanaWalletDeps) {
   async function claimNew(userId: string, credential: unknown) {
@@ -169,9 +173,10 @@ export function createSolanaWallets({
     units: bigint,
     memo: string | undefined,
     openAccount = false,
+    feeUnits = 0n,
   ) {
     const prepared = await call(() =>
-      wallets.prepareUsdcTransfer({ from: toWallet(wallet), to, units, memo, openAccount }),
+      wallets.prepareUsdcTransfer({ from: toWallet(wallet), to, units, memo, openAccount, feeUnits }),
     );
     // With fliq's fee payer the passkey only signs; fliq co-signs and sends, so no Turnkey gas sponsorship is used.
     const body = wallets.paysFees()
@@ -198,6 +203,26 @@ export function createSolanaWallets({
           },
         });
     return { body, lastValidBlockHeight: prepared.lastValidBlockHeight };
+  }
+
+  async function draftView(unit: Unit, userId: string, draft: Draft, units: bigint) {
+    const credentials = await unit((tx) =>
+      tx.passkeyCredential.findMany({ where: { userId }, select: { credentialId: true } }),
+    );
+    return {
+      send_id: draft.send.id,
+      to_name: draft.toName,
+      usd: dollars(units),
+      fee_usd: dollars(draft.feeUnits),
+      receive: draft.receive,
+      cash_out_id: draft.send.cashOutId ?? null,
+      crossing_id: draft.crossingId ?? null,
+      approval: {
+        body: draft.send.activityBody,
+        rp_id: config.rpId,
+        credential_ids: credentials.map((credential) => credential.credentialId),
+      },
+    };
   }
 
   async function refresh(unit: Unit, send: SolanaSend): Promise<SolanaSend> {
@@ -235,6 +260,48 @@ export function createSolanaWallets({
     });
   }
 
+  // fliq's charge for a send to a person or a wallet: nothing while the user has covered sends left (plans.ts).
+  async function sendFee(unit: Unit, userId: string): Promise<bigint> {
+    if (!plans || !wallets.paysFees()) return 0n;
+    return unit((tx) => plans.sendFee(tx, userId, now()));
+  }
+
+  // fliq Plus: one payment to the treasury, signed like any send. The plan row is written with the draft and only
+  // counts once the send is confirmed, so a draft that is never approved buys nothing.
+  async function draftPlus(unit: Unit, userId: string): Promise<Draft & { planId: string }> {
+    if (!plans?.config.enabled) throw new ApiError(503, "route_unavailable", "fliq Plus is not open yet.");
+    const treasury = await wallets.feePayerAddress();
+    if (!treasury) throw new ApiError(503, "route_unavailable", "fliq Plus is not available right now.");
+    const wallet = await unit((tx) => walletOf(tx, userId));
+    const units = plans.config.priceUnits;
+    await spendable(toWallet(wallet), units);
+    const planId = newId("pln");
+    const { body, lastValidBlockHeight } = await prepare(wallet, treasury, units, planMemo(planId));
+    const { send, plan } = await unit(async (tx) => {
+      const send = await tx.solanaSend.create({
+        data: {
+          id: newId("sos"),
+          userId,
+          kind: PLAN_SEND_KIND,
+          toAddress: treasury,
+          units,
+          memo: planMemo(planId),
+          activityBody: body,
+          lastValidBlockHeight,
+        },
+      });
+      const plan = await plans.record(tx, userId, send.id, now());
+      return { send, plan };
+    });
+    return {
+      send,
+      planId: plan.id,
+      toName: "fliq Plus",
+      feeUnits: 0n,
+      receive: { amount: dollars(units), currency: "USD" },
+    };
+  }
+
   // Any Solana wallet. fliq's fee payer pays the fee and, for a wallet that never held USDC, opens its account.
   async function sendToAddress(unit: Unit, userId: string, to: string, units: bigint): Promise<Draft> {
     const address = to.trim();
@@ -248,7 +315,9 @@ export function createSolanaWallets({
     if (!ready && !wallets.paysFees()) throw invalidRequest("That wallet cannot receive dollars yet.");
     if (!ready && units < MIN_NEW_ACCOUNT_UNITS)
       throw invalidRequest("This wallet has never held dollars, so the first send must be at least $1.");
-    const { body, lastValidBlockHeight } = await prepare(wallet, address, units, undefined, !ready);
+    const feeUnits = await sendFee(unit, userId);
+    await spendable(toWallet(wallet), units + feeUnits);
+    const { body, lastValidBlockHeight } = await prepare(wallet, address, units, undefined, !ready, feeUnits);
     const send = await unit((tx) =>
       tx.solanaSend.create({
         data: {
@@ -257,6 +326,7 @@ export function createSolanaWallets({
           kind: "send",
           toAddress: address,
           units,
+          feeUnits,
           activityBody: body,
           lastValidBlockHeight,
         },
@@ -265,7 +335,7 @@ export function createSolanaWallets({
     return {
       send,
       toName: `${address.slice(0, 4)}…${address.slice(-4)}`,
-      feeUnits: 0n,
+      feeUnits,
       receive: { amount: dollars(units), currency: "USD" },
     };
   }
@@ -318,11 +388,21 @@ export function createSolanaWallets({
     // fliq opens accounts only when money is about to arrive, so a person who never received has none yet. The fee
     // payer opens it inside this send, which the sender signs, and only for at least $1.
     const ready =
-      person.wallet.usdcAccountReady || (await call(() => wallets.usdcAccountReady(toWallet(person.wallet!))));
+      person.wallet.usdcAccountReady ||
+      (await call(() => wallets.usdcAccountReady(toWallet(person.wallet!))));
     if (!ready && !wallets.paysFees()) throw invalidRequest("They cannot receive dollars yet.");
     if (!ready && units < MIN_NEW_ACCOUNT_UNITS)
       throw invalidRequest("They have never held dollars, so the first send must be at least $1.");
-    const { body, lastValidBlockHeight } = await prepare(wallet, person.wallet.address, units, undefined, !ready);
+    const feeUnits = await sendFee(unit, userId);
+    await spendable(toWallet(wallet), units + feeUnits);
+    const { body, lastValidBlockHeight } = await prepare(
+      wallet,
+      person.wallet.address,
+      units,
+      undefined,
+      !ready,
+      feeUnits,
+    );
     const send = await unit((tx) =>
       tx.solanaSend.create({
         data: {
@@ -331,6 +411,7 @@ export function createSolanaWallets({
           kind: "send",
           toAddress: person.wallet!.address,
           units,
+          feeUnits,
           activityBody: body,
           lastValidBlockHeight,
         },
@@ -339,7 +420,7 @@ export function createSolanaWallets({
     return {
       send,
       toName: person.user.displayName ?? name,
-      feeUnits: 0n,
+      feeUnits,
       receive: { amount: dollars(units), currency: "USD" },
     };
   }
@@ -625,23 +706,13 @@ export function createSolanaWallets({
                 : await sendToAddress(unit, userId, to.address, units)
               : null;
       if (!draft) throw invalidRequest("to must name a person, a recipient_id or an address.");
-      const credentials = await unit((tx) =>
-        tx.passkeyCredential.findMany({ where: { userId }, select: { credentialId: true } }),
-      );
-      return {
-        send_id: draft.send.id,
-        to_name: draft.toName,
-        usd: dollars(units),
-        fee_usd: dollars(draft.feeUnits),
-        receive: draft.receive,
-        cash_out_id: draft.send.cashOutId ?? null,
-        crossing_id: draft.crossingId ?? null,
-        approval: {
-          body: draft.send.activityBody,
-          rp_id: config.rpId,
-          credential_ids: credentials.map((credential) => credential.credentialId),
-        },
-      };
+      return draftView(unit, userId, draft, units);
+    },
+
+    // POST /plan/plus: the payment that buys fliq Plus, to approve like any send.
+    async buyPlus(unit: Unit, userId: string) {
+      const draft = await draftPlus(unit, userId);
+      return { ...(await draftView(unit, userId, draft, draft.send.units)), plan_id: draft.planId };
     },
 
     // Step one of adding this iPhone: the request the passkey approves, once. Asking again for the same key returns
@@ -778,7 +849,8 @@ export function createSolanaWallets({
         });
         if (count === 0) return null;
         // Moving dollars into or out of Earn keeps them the user's, so it does not count against the daily limit.
-        if (!send.kind.startsWith("earn_")) await holdSpend(tx, userId, holdRef(send.id), send.units, now());
+        if (!send.kind.startsWith("earn_"))
+          await holdSpend(tx, userId, holdRef(send.id), send.units + send.feeUnits, now());
         if (send.cashOutId) await moveCashOut(tx, send.cashOutId, "authorized");
         return walletOf(tx, userId);
       });
@@ -814,7 +886,10 @@ export function createSolanaWallets({
         body: send.activityBody,
         stamp: { header: header as "X-Stamp" | "X-Stamp-WebAuthn", value: stamp },
       };
-      const signedBody = JSON.parse(send.activityBody) as { type?: string; parameters?: { unsignedTransaction?: string } };
+      const signedBody = JSON.parse(send.activityBody) as {
+        type?: string;
+        parameters?: { unsignedTransaction?: string };
+      };
 
       if (signedBody.type !== SIGN_TX_TYPE) {
         // Turnkey signs and sends in one call, so an error may still mean it went out: it stays approving for a person.
@@ -830,7 +905,12 @@ export function createSolanaWallets({
           return approvalView(submitted);
         } catch (error) {
           console.warn(`send ${send.id} not taken: ${error instanceof Error ? error.message : "unknown"}`);
-          if (error instanceof TurnkeyError && error.status !== null && error.status >= 400 && error.status < 500) {
+          if (
+            error instanceof TurnkeyError &&
+            error.status !== null &&
+            error.status >= 400 &&
+            error.status < 500
+          ) {
             await waitAgain();
             throw asApiError(error);
           }
@@ -841,7 +921,11 @@ export function createSolanaWallets({
 
       let signed: { signature: string; wire: string };
       try {
-        signed = await wallets.coSign(toWallet(wallet), stamped, signedBody.parameters?.unsignedTransaction ?? "");
+        signed = await wallets.coSign(
+          toWallet(wallet),
+          stamped,
+          signedBody.parameters?.unsignedTransaction ?? "",
+        );
       } catch (error) {
         // Not signed by both, so nothing can be sent: a wrong passkey or a busy Turnkey leaves the send to try again.
         console.warn(`send ${send.id} not signed: ${error instanceof Error ? error.message : "unknown"}`);
@@ -872,7 +956,11 @@ export function createSolanaWallets({
         }
         if (error instanceof SolanaError && error.code === "rejected") {
           await fail(error);
-          throw new ApiError(503, "chain_unavailable", "The network didn't take this send. Try again shortly.");
+          throw new ApiError(
+            503,
+            "chain_unavailable",
+            "The network didn't take this send. Try again shortly.",
+          );
         }
         // No answer: it may have gone out. It stays submitted and its signature settles it, landed or expired.
       }

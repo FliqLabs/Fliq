@@ -35,6 +35,7 @@ import {
   type StampedRequest,
   type TurnkeyClient,
 } from "./turnkey";
+import { SolanaError } from "./solana";
 
 export {
   SolanaError,
@@ -62,6 +63,8 @@ export interface WalletService {
     units: bigint;
     memo?: string;
     openAccount?: boolean;
+    // fliq's charge for the send, paid to the treasury in the same transaction.
+    feeUnits?: bigint;
   }): Promise<PreparedTransfer>;
   // The same transaction on a new blockhash, for one prepared a while ago and not signed yet.
   renew(
@@ -169,15 +172,19 @@ export function createWalletService(
       return turnkey.createSubOrganization({ name: userId, userName: userId, passkey: attestation });
     },
     getBalance: (wallet) => usdcBalance(rpc, wallet.address),
-    prepareUsdcTransfer: async ({ from, to, units, memo, openAccount }) =>
-      prepareUsdcTransfer(rpc, {
+    prepareUsdcTransfer: async ({ from, to, units, memo, openAccount, feeUnits }) => {
+      if (feeUnits && !config.feePayerKey)
+        throw new SolanaError("A send fee needs the treasury to send it to", "invalid_amount");
+      return prepareUsdcTransfer(rpc, {
         from: from.address,
         to,
         units,
         memo,
         openAccount,
         ...(config.feePayerKey ? { feePayer: (await payer()).address } : {}),
-      }),
+        ...(feeUnits ? { fee: { to: (await payer()).address, units: feeUnits } } : {}),
+      });
+    },
     renew: (unsignedTransaction) => renewTransaction(rpc, unsignedTransaction),
     paysFees: () => config.feePayerKey !== null,
     coSign: async (wallet, stamped, unsignedTransaction) => {

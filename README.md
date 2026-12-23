@@ -149,10 +149,14 @@ Click any of them for the video file.
   type, and the button stays off if you ask for more than your vault holds.
 - **Receive from anywhere.** A deposit address for each supported chain (NEAR Intents), a request
   link anyone can pay, or Naira by bank transfer that arrives as USDC.
-- **Invite friends, both get paid.** Every account has an invite link, `fliq.cash/i/your-name`.
-  A friend who joins through it and moves their first $5 earns $1, and so do you. Rewards are paid
-  from the treasury, show up in Activity, and are capped per inviter per day and for life so the
-  programme cannot be farmed. Off until `FLIQ_REFERRALS=on` is set on the API.
+- **Invite friends, both get points.** Every account has an invite link, `fliq.cash/i/your-name`.
+  A friend who joins through it and moves their first $5 gets 50 points, and you get 100. Points
+  are not money yet; they count up on the Invite screen and double on fliq Plus. An inviter is
+  capped for life so the programme cannot be farmed. Off until `FLIQ_REFERRALS=on` is set on the API.
+- **Covered sends and fliq Plus.** fliq pays the network fee on five sends a month. After those a
+  $0.20 fee rides along in the send, to the treasury. fliq Plus is one $9.99 payment from the
+  balance for 30 days of 50 covered sends and double points, with no automatic renewal. Off until
+  `FLIQ_PLUS=on` is set on the API; while off, every send is covered.
 - **See what your money could earn.** The Earn screen has a simulator: pick an amount and a period
   and it shows the projected balance at the current rate, month by month, before you commit a
   cent.
@@ -290,7 +294,8 @@ Architecture: [docs/architecture.md](docs/architecture.md).
 - [ ] More providers live in the comparison (adapters for Bitnob, Busha, Fonbnk and TransFi are built and switch on with their keys)
 - [ ] Ghana, Uganda, Tanzania and South Africa payouts
 - [x] The app on TestFlight, for invited testers
-- [x] Invite friends: links, a code step at sign-up, $1 each side after the friend's first $5, paid from the treasury with daily and lifetime caps
+- [x] Invite friends: links, a code step at sign-up, points for both sides after the friend's first $5 (dollar rewards until 23 Dec)
+- [x] Covered sends, a fee past them, and fliq Plus: one payment for 30 days of covered sends and double points
 - [x] Earn simulator on the Earn screen
 
 ## Team

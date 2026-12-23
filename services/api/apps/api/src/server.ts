@@ -18,6 +18,7 @@ import { MockProvisioner, RelayerProvisioner } from "./accounts.js";
 import { buildApp } from "./app.js";
 import { createEmailSender } from "./auth/email-links.js";
 import { flag, loadConfig } from "./config.js";
+import { createPlans, planConfigFrom } from "./plans.js";
 import { createReferrals, referralConfigFrom } from "./referrals.js";
 import { createVaultAutopay } from "./vault-autopay.js";
 import { createDatabase, unitOf } from "./db.js";
@@ -291,11 +292,14 @@ const walletConfig = walletConfigFrom(process.env, config.features.solanaWallets
 const cashOutAdapter = adapters.find((adapter) => adapter.id === "paycrest");
 const walletService = walletConfig ? createWalletService(walletConfig) : null;
 const paycrestKey = process.env.PAYCREST_API_KEY?.trim();
+// FLIQ_PLUS: covered sends, the fee past them and fliq Plus. Points are always on.
+const plans = createPlans({ unit, plans: planConfigFrom(process.env) });
 const solana = walletService
   ? createSolanaWallets({
       config,
       wallets: walletService,
       unit,
+      plans,
       ...(cashOutAdapter ? { cashOut: cashOutAdapter } : {}),
       crossings: sends,
     })
@@ -405,35 +409,27 @@ if (vaultAutopay && flag(process.env.FLIQ_VAULT_AUTOPAY)) {
     Number(process.env.FLIQ_VAULT_AUTOPAY_INTERVAL_MS ?? 10 * 60_000),
   ).unref();
 }
-// FLIQ_REFERRALS: invite friends. Rewards are paid from the treasury, so they need the fee payer; without one the
-// codes and links still work and rewards wait.
-const referrals = createReferrals({
-  unit,
-  config,
-  referrals: referralConfigFrom(process.env),
-  wallets: walletService && walletConfig?.feePayerKey ? walletService : null,
-  alert,
-});
+// FLIQ_REFERRALS: invite friends. Both sides get points once the friend moves their first dollars.
+const referrals = createReferrals({ unit, config, referrals: referralConfigFrom(process.env), plans });
 if (flag(process.env.FLIQ_REFERRALS)) {
   let running = false;
-  const payRewards = async () => {
+  const sweep = async () => {
     if (running) return;
     running = true;
     try {
       const found = await referrals.qualify();
-      const paid = await referrals.pay();
-      if (found.qualified || found.expired || Object.keys(paid).length > 0)
-        console.warn(`[referrals] sweep ${JSON.stringify({ ...found, ...paid })}`);
+      if (found.qualified || found.expired) console.warn(`[referrals] sweep ${JSON.stringify(found)}`);
     } catch (error) {
       console.error(`[referrals] sweep failed: ${(error as Error).message}`);
     } finally {
       running = false;
     }
   };
-  setInterval(() => void payRewards(), Number(process.env.FLIQ_REFERRAL_INTERVAL_MS ?? 60_000)).unref();
+  setInterval(() => void sweep(), Number(process.env.FLIQ_REFERRAL_INTERVAL_MS ?? 60_000)).unref();
 }
 const handlers = createHandlers({
   referrals,
+  plans,
   ...(solana ? { solana } : {}),
   ...(vaultAutopay ? { vaultAutopay } : {}),
   ...(solanaTopUps ? { solanaTopUps } : {}),

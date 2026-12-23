@@ -1,5 +1,10 @@
 {
-  "inviter": { "name": "tobi", "display_name": "Tobi Adeyemi", "photo_url": null },
-  "friend_usd": "1.00",
-  "qualify_usd": "5.00"
+  "inviter": {
+    "name": "tobi",
+    "display_name": "Tobi Adeyemi",
+    "photo_url": null
+  },
+  "friend_usd": "0.00",
+  "qualify_usd": "5.00",
+  "friend_points": 50
 }

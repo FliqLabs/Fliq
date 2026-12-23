@@ -1607,7 +1607,7 @@ export interface paths {
         };
         /**
          * The user's invite code and link, and what inviting friends has earned
-         * @description A user's code is their fliq name, so the link reads fliq.cash/i/frank. enabled is false until invites are open (FLIQ_REFERRALS). Rewards are paid to both sides once the friend moves qualify_usd within window_days of joining. can_set_inviter is true while this user may still say who invited them.
+         * @description A user's code is their fliq name, so the link reads fliq.cash/i/frank. enabled is false until invites are open (FLIQ_REFERRALS). Both sides get points once the friend moves qualify_usd within window_days of joining: inviter_points to the inviter, friend_points to the friend, doubled for anyone on fliq Plus. The *_usd fields are from the dollar rewards paid before 23 December 2026 and are 0.00 for everyone since. can_set_inviter is true while this user may still say who invited them.
          */
         get: operations["getReferrals"];
         put?: never;
@@ -1652,6 +1652,46 @@ export interface paths {
         get: operations["lookupReferralCode"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Where the user stands: covered sends left, points, and what fliq Plus offers
+         * @description Every account gets free.covered_sends sends to people and wallets in each days-long window; after that each send carries fee_usd, moved to the treasury in the same transaction and shown as fee_usd on the draft. fliq Plus (plus) is one payment for days of plus.covered_sends sends and points_multiplier times the points. It never renews by itself. enabled is false until FLIQ_PLUS is on; then every send is covered and Plus cannot be bought. pending is true while a Plus payment is approved and not yet confirmed.
+         */
+        get: operations["getPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plan/plus": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Draft the payment that buys fliq Plus
+         * @description A dollar send from the user's wallet to fliq for plus.price_usd, approved with the passkey like any send (POST /sends/{sendId}/approve). The plan starts when the send is confirmed, or when the current Plus period ends if there is one. Refused with 503 until FLIQ_PLUS is on, and with 422 when the balance is short.
+         */
+        post: operations["buyPlus"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2312,22 +2352,36 @@ export interface components {
             photo_url: string | null;
         };
         ReferralFriend: components["schemas"]["ReferralPerson"] & {
-            /** @enum {string} */
+            /**
+             * @description paid means the points were given; refused means the inviter was over the lifetime cap
+             * @enum {string}
+             */
             status: "joined" | "qualified" | "paid" | "refused" | "expired";
             /** Format: date-time */
             joined_at: string;
-            /** @description What this friend has earned the inviter so far */
+            /** @description Dollars this friend earned the inviter before 23 December 2026, 0.00 since */
             earned_usd: string;
+            /** @description Points this friend earned the inviter */
+            points: number;
         };
         ReferralOverview: {
             enabled: boolean;
             /** @description Null until the user has a fliq name */
             code: string | null;
             link: string | null;
-            /** @description What the inviter earns per friend who qualifies */
+            /** @description Dollars per friend before 23 December 2026. 0.00 since; see inviter_points */
             inviter_usd: string;
-            /** @description What the friend earns once they qualify */
+            /** @description Dollars for the friend before 23 December 2026. 0.00 since; see friend_points */
             friend_usd: string;
+            /** @description Points the inviter gets per friend who qualifies, before the Plus multiplier */
+            inviter_points: number;
+            /** @description Points the friend gets once they qualify */
+            friend_points: number;
+            /** @description Points inviting friends has earned this user, all time */
+            points: number;
+            this_month_points: number;
+            /** @description The user's whole points balance, from inviting and anything else */
+            total_points: number;
             /** @description The friend qualifies by sending, cashing out or putting into Earn at least this much */
             qualify_usd: string;
             window_days: number;
@@ -2345,8 +2399,58 @@ export interface components {
         };
         ReferralJoined: {
             inviter: components["schemas"]["ReferralPerson"];
+            /** @description 0.00 since 23 December 2026; the friend gets friend_points instead */
             friend_usd: string;
+            friend_points: number;
             qualify_usd: string;
+        };
+        PlanOverview: {
+            enabled: boolean;
+            /** @enum {string} */
+            plan: "free" | "plus";
+            /** @description Sends to people and wallets covered in the current window */
+            covered_sends: number;
+            covered_sends_left: number;
+            /**
+             * Format: date-time
+             * @description On the free plan, when the oldest counted send drops out of the window. Null on Plus
+             */
+            resets_at: string | null;
+            /**
+             * Format: date-time
+             * @description On Plus, when the period ends. Null on the free plan
+             */
+            ends_at: string | null;
+            pending: boolean;
+            /** @description What each send costs once the covered ones are used up */
+            fee_usd: string;
+            points: {
+                balance: number;
+                this_month: number;
+                /** @description What points earned now are multiplied by, 2 on Plus */
+                multiplier: number;
+            };
+            plus: {
+                price_usd: string;
+                covered_sends: number;
+                days: number;
+                points_multiplier: number;
+            };
+            free: {
+                covered_sends: number;
+                days: number;
+            };
+            /** @description The latest points awards, newest first */
+            history: {
+                points: number;
+                kind: string;
+                note: string | null;
+                /** Format: date-time */
+                at: string;
+            }[];
+        };
+        PlusPurchase: components["schemas"]["DollarSendDraft"] & {
+            plan_id: string;
         };
         EarnOverview: {
             enabled: boolean;
@@ -6349,6 +6453,48 @@ export interface operations {
                 };
             };
             404: components["responses"]["Error"];
+        };
+    };
+    getPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan, the allowance and the points */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanOverview"];
+                };
+            };
+        };
+    };
+    buyPlus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payment to approve, and the plan it buys */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlusPurchase"];
+                };
+            };
+            422: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     startPasskeyRegistration: {
