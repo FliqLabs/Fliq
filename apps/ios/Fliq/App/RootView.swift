@@ -74,15 +74,19 @@ struct RootView: View {
                 }
             }
         }
-        .safeAreaPadding(.bottom, 64)
+        .safeAreaPadding(.bottom, showsTabBar ? 64 : 0)
         .overlay(alignment: .bottom) {
-            FliqTabBar(selection: $tab, items: [
-                .init(tab: .home, icon: "house.fill", label: "Home"),
-                .init(tab: .earn, icon: "chart.line.uptrend.xyaxis", label: "Earn"),
-                .init(tab: .activity, icon: "clock.arrow.circlepath", label: "Activity"),
-            ])
-            .padding(.bottom, 6)
+            if showsTabBar {
+                FliqTabBar(selection: $tab, items: [
+                    .init(tab: .home, icon: "house.fill", label: "Home"),
+                    .init(tab: .earn, icon: "chart.line.uptrend.xyaxis", label: "Earn"),
+                    .init(tab: .activity, icon: "clock.arrow.circlepath", label: "Activity"),
+                ], compact: environment.isScrolling)
+                .padding(.bottom, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.snappy(duration: 0.3), value: showsTabBar)
         .tint(Theme.textPrimary)
         .overlay(alignment: .top) {
             if let arrival = environment.arrival {
@@ -158,6 +162,15 @@ struct RootView: View {
     }
 
     /// Earn has its own tab. An account without a dollar wallet has nothing to lend, so it sees that Earn is not open.
+    /// The bar belongs to the tab roots. A pushed screen (Send, Settings, a receipt) is its own place and has no bar.
+    private var showsTabBar: Bool {
+        switch tab {
+        case .home: environment.router.path.isEmpty && !showsRecipients
+        case .activity: activityPath.isEmpty
+        case .earn: true
+        }
+    }
+
     /// Every tab stays alive, so its scroll position and navigation survive a switch; only the chosen one is shown.
     private func pane<Content: View>(_ which: RootTab, @ViewBuilder content: () -> Content) -> some View {
         content()

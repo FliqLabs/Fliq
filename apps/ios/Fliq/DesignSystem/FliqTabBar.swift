@@ -12,6 +12,8 @@ struct FliqTabBar<Tab: Hashable>: View {
 
     @Binding var selection: Tab
     let items: [Item]
+    /// While a list scrolls the whole bar shrinks a little, then grows back when the scroll settles.
+    var compact = false
 
     var body: some View {
         HStack(spacing: 2) {
@@ -37,6 +39,23 @@ struct FliqTabBar<Tab: Hashable>: View {
         .padding(.horizontal, 5)
         .frame(height: 56)
         .fliqGlass(Capsule(), interactive: true)
+        .scaleEffect(compact ? 0.86 : 1)
         .animation(.snappy(duration: 0.22), value: selection)
+        .animation(.spring(response: 0.38, dampingFraction: 0.8), value: compact)
+    }
+}
+
+extension View {
+    /// Reports scrolling to the app, so the tab bar shrinks while the finger moves the list and grows back when it
+    /// settles. Before iOS 18 the bar simply stays full size.
+    @ViewBuilder
+    func minimizesTabBar(_ environment: AppEnvironment) -> some View {
+        if #available(iOS 18.0, *) {
+            onScrollPhaseChange { _, phase in
+                environment.isScrolling = phase == .interacting || phase == .decelerating
+            }
+        } else {
+            self
+        }
     }
 }

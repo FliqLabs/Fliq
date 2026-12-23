@@ -15,6 +15,8 @@ struct EarnView: View {
     @State private var shown = false
     @AppStorage("home.hidesBalance") private var hidesBalance = false
 
+    @Environment(AppEnvironment.self) private var environment
+
     var body: some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -37,6 +39,7 @@ struct EarnView: View {
             .frame(maxWidth: .infinity)
         }
         .scrollIndicators(.hidden)
+        .minimizesTabBar(environment)
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
             if isOpen {

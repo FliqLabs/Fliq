@@ -57,6 +57,7 @@ struct HomeView: View {
             }
             .scrollIndicators(.hidden)
             .ignoresSafeArea(.container, edges: .top)
+            .minimizesTabBar(environment)
             .refreshable {
                 await onRefresh()
                 await model.load()
@@ -149,17 +150,35 @@ struct HomeView: View {
     /// buttons: the header, the balance, the rate, Add money and Send. It stays dark glass in light mode too.
     private func walletPanel(safeTop: CGFloat) -> some View {
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 64, bottomTrailingRadius: 64, style: .continuous)
+        // The same dark tint in both modes, so the panel is the one deep glass whatever the page behind it.
+        let tint = Color.black.opacity(0.6)
         return VStack(spacing: 0) {
             header
-            balance.padding(.top, 52)
+            balance.padding(.top, 64)
             actions
                 .padding(.horizontal, 20)
-                .padding(.top, 44)
+                .padding(.top, 52)
         }
         .padding(.top, safeTop)
-        .padding(.bottom, 36)
+        .padding(.bottom, 52)
         .frame(maxWidth: .infinity)
-        .background { Color.clear.fliqGlass(shape) }
+        .background {
+            Color.clear.fliqGlass(shape, tint: tint)
+                .overlay {
+                    // The light the inspo has: a soft highlight in the top left corner and a sheen that fades out
+                    // by the buttons, so the panel is not one flat shade.
+                    ZStack(alignment: .topLeading) {
+                        LinearGradient(colors: [Color.white.opacity(0.07), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7))
+                        Circle()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(width: 320, height: 320)
+                            .blur(radius: 90)
+                            .offset(x: -120, y: -140)
+                    }
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                }
+        }
         .environment(\.colorScheme, .dark)
     }
 
