@@ -44,51 +44,54 @@ struct RootView: View {
     @ViewBuilder private var tabs: some View {
         @Bindable var router = environment.router
 
-        TabView(selection: $tab) {
-            NavigationStack(path: $router.path) {
-                SwipeToRecipients(isOpen: $showsRecipients) {
-                    HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = environment.rail == .dollar ? .dollarWallet : .qr }, onRefresh: {
-                        await environment.refreshVault()
-                        await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onInvite: { tab = .invite }, onOpenFlight: openFlight)
-                } recipients: { isShown in
-                    RecipientsView(
-                        isShown: isShown,
-                        onBack: { withAnimation(SwipeReveal.settle) { showsRecipients = false } },
-                        onAdd: { sheet = .addRecipient },
-                        onSend: { router.push(.send) },
-                        onPay: pay
-                    )
+        ZStack {
+            pane(.home) {
+                NavigationStack(path: $router.path) {
+                    SwipeToRecipients(isOpen: $showsRecipients) {
+                        HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = environment.rail == .dollar ? .dollarWallet : .qr }, onRefresh: {
+                            await environment.refreshVault()
+                            await environment.refreshActivity()
+                        }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onInvite: { tab = .invite }, onOpenFlight: openFlight)
+                    } recipients: { isShown in
+                        RecipientsView(
+                            isShown: isShown,
+                            onBack: { withAnimation(SwipeReveal.settle) { showsRecipients = false } },
+                            onAdd: { sheet = .addRecipient },
+                            onSend: { router.push(.send) },
+                            onPay: pay
+                        )
+                    }
+                    .navigationDestination(for: AppRoute.self) { pushed($0) }
                 }
-                .navigationDestination(for: AppRoute.self) { pushed($0) }
             }
-            .tabItem { IconLabel("Home", icon: "house.fill") }
-            .tag(RootTab.home)
-
-            NavigationStack { earn }
-                .tabItem { IconLabel("Earn", icon: "chart.line.uptrend.xyaxis") }
-                .tag(RootTab.earn)
-
+            pane(.earn) { NavigationStack { earn } }
             if environment.referrals?.enabled == true {
-                NavigationStack {
-                    InviteView(model: inviteModel())
+                pane(.invite) {
+                    NavigationStack {
+                        InviteView(model: inviteModel())
+                            .navigationDestination(for: AppRoute.self) { pushed($0) }
+                    }
+                }
+            }
+            pane(.activity) {
+                NavigationStack(path: $activityPath) {
+                    ActivityView(store: environment.activity, onReceive: { if environment.rail == .dollar { open(.add) } else { sheet = .receive } }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
+                        .padding(.horizontal, 16)
+                        .background(Theme.ground.ignoresSafeArea())
                         .navigationDestination(for: AppRoute.self) { pushed($0) }
                 }
-                .tabItem { IconLabel("Invite", icon: "person.fill") }
-                .tag(RootTab.invite)
             }
-
-            NavigationStack(path: $activityPath) {
-                ActivityView(store: environment.activity, onReceive: { if environment.rail == .dollar { open(.add) } else { sheet = .receive } }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
-                    .padding(.horizontal, 16)
-                    .background(Theme.ground.ignoresSafeArea())
-                    .navigationDestination(for: AppRoute.self) { pushed($0) }
-            }
-            .tabItem { IconLabel("Activity", icon: "clock.arrow.circlepath") }
-            .tag(RootTab.activity)
         }
+        .safeAreaPadding(.bottom, showsTabBar ? 64 : 0)
+        .overlay(alignment: .bottom) {
+            if showsTabBar {
+                FliqTabBar(selection: $tab, items: tabItems, compact: environment.isScrolling)
+                .padding(.bottom, 6)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: showsTabBar)
         .tint(Theme.textPrimary)
-        .minimizesTabBarOnScroll()
         .overlay(alignment: .top) {
             if let arrival = environment.arrival {
                 ArrivalBanner(amount: arrival)
@@ -163,6 +166,33 @@ struct RootView: View {
     }
 
     /// Earn has its own tab. An account without a dollar wallet has nothing to lend, so it sees that Earn is not open.
+    private var tabItems: [FliqTabBar<RootTab>.Item] {
+        var items: [FliqTabBar<RootTab>.Item] = [
+            .init(tab: .home, icon: "house.fill", label: "Home"),
+            .init(tab: .earn, icon: "chart.line.uptrend.xyaxis", label: "Earn"),
+        ]
+        if environment.referrals?.enabled == true { items.append(.init(tab: .invite, icon: "person.fill", label: "Invite")) }
+        items.append(.init(tab: .activity, icon: "clock.arrow.circlepath", label: "Activity"))
+        return items
+    }
+
+    /// The bar belongs to the tab roots. A pushed screen (Send, Settings, a receipt) is its own place and has no bar.
+    private var showsTabBar: Bool {
+        switch tab {
+        case .home: environment.router.path.isEmpty && !showsRecipients
+        case .activity: activityPath.isEmpty
+        case .earn, .invite: true
+        }
+    }
+
+    /// Every tab stays alive, so its scroll position and navigation survive a switch; only the chosen one is shown.
+    private func pane<Content: View>(_ which: RootTab, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .opacity(tab == which ? 1 : 0)
+            .allowsHitTesting(tab == which)
+            .accessibilityHidden(tab != which)
+    }
+
     private func inviteModel() -> InviteModel {
         InviteModel(api: environment.referralAPI, profile: environment.profile, photoURL: environment.home.photoURL, overview: environment.referrals)
     }
@@ -650,14 +680,3 @@ private struct SendingReceipt: View {
     }
 }
 
-private extension View {
-    /// The iOS 26 tab bar shrinks while a list scrolls down, as Apple's own apps do.
-    @ViewBuilder
-    func minimizesTabBarOnScroll() -> some View {
-        if #available(iOS 26.0, *) {
-            tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
-    }
-}

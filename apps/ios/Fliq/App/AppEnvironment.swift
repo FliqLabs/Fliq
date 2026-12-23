@@ -22,6 +22,8 @@ final class AppEnvironment {
     private(set) var arrival: TokenAmount?
     /// A payment request link the app was opened with, waiting for Home to open it. Kept through sign-in.
     var pendingPayLink: PayLink?
+    /// True while a tab's list is being scrolled, so the tab bar can shrink out of the way and grow back after.
+    var isScrolling = false
     /// An invite link the app was opened with. Onboarding fills the code in; a signed-in user sees it on Invite friends.
     var pendingInvite: InviteLink?
     @ObservationIgnored private var hasReadBalance = false

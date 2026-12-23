@@ -29,13 +29,9 @@ struct HomeView: View {
             ScrollView {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
-                        header
-                        balance.padding(.top, 56)
-                        actions
-                            .padding(.horizontal, 16)
-                            .padding(.top, 36)
+                        walletPanel(safeTop: proxy.safeAreaInsets.top)
                         HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid, onEarn: onEarn, onInvite: onInvite)
-                            .padding(.top, 36)
+                            .padding(.top, 20)
                         Spacer(minLength: hasFinished ? 24 : 14)
                     }
                     .frame(minHeight: max(0, proxy.size.height - (hasFinished ? Self.recentPeek : Self.emptyPeek)))
@@ -61,6 +57,8 @@ struct HomeView: View {
                 }
             }
             .scrollIndicators(.hidden)
+            .ignoresSafeArea(.container, edges: .top)
+            .minimizesTabBar(environment)
             .refreshable {
                 await onRefresh()
                 await model.load()
@@ -148,6 +146,42 @@ struct HomeView: View {
     static let emptyPeek: CGFloat = 264
 
     private var hasFinished: Bool { activity?.lines.contains { $0.outcome != .moving } ?? false }
+
+    /// The top of Home is one glass panel (23 Dec 2026), edge to edge from the top of the screen down past the two
+    /// buttons: the header, the balance, the rate, Add money and Send. It stays dark glass in light mode too.
+    private func walletPanel(safeTop: CGFloat) -> some View {
+        let shape = UnevenRoundedRectangle(bottomLeadingRadius: 64, bottomTrailingRadius: 64, style: .continuous)
+        // The same dark tint in both modes, so the panel is the one deep glass whatever the page behind it.
+        let tint = Color.black.opacity(0.6)
+        return VStack(spacing: 0) {
+            header
+            balance.padding(.top, 64)
+            actions
+                .padding(.horizontal, 20)
+                .padding(.top, 52)
+        }
+        .padding(.top, safeTop)
+        .padding(.bottom, 52)
+        .frame(maxWidth: .infinity)
+        .background {
+            Color.clear.fliqGlass(shape, tint: tint)
+                .overlay {
+                    // The light the inspo has: a soft highlight in the top left corner and a sheen that fades out
+                    // by the buttons, so the panel is not one flat shade.
+                    ZStack(alignment: .topLeading) {
+                        LinearGradient(colors: [Color.white.opacity(0.07), .clear], startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.7))
+                        Circle()
+                            .fill(Color.white.opacity(0.12))
+                            .frame(width: 320, height: 320)
+                            .blur(radius: 90)
+                            .offset(x: -120, y: -140)
+                    }
+                    .clipShape(shape)
+                    .allowsHitTesting(false)
+                }
+        }
+        .environment(\.colorScheme, .dark)
+    }
 
     private var actions: some View {
         HStack(spacing: 10) {

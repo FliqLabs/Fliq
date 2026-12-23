@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct ActivityView: View {
+    @Environment(AppEnvironment.self) private var environment
     let store: ActivityStore
     let onReceive: () -> Void
     var onRefresh: () async -> Void = {}
@@ -58,6 +59,7 @@ struct ActivityView: View {
                 }
                 .scrollIndicators(.hidden)
                 .refreshable { await onRefresh() }
+                .minimizesTabBar(environment)
             }
         }
         .task { await onRefresh() }
