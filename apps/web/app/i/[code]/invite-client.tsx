@@ -1,0 +1,76 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+type Props = {
+  code: string;
+  who: string;
+  photoURL: string | null;
+  friendUSD: string;
+  qualifyUSD: string;
+  appURL: string;
+};
+
+export function InviteClient({ code, who, photoURL, friendUSD, qualifyUSD, appURL }: Props) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1_600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  return (
+    <>
+      {photoURL ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={photoURL} alt="" className="h-20 w-20 rounded-full object-cover" />
+      ) : (
+        <div className="flex h-20 w-20 items-center justify-center rounded-full bg-[#242424] text-2xl font-medium">
+          {who.replace("@", "").slice(0, 1).toUpperCase()}
+        </div>
+      )}
+      <h1 className="mt-6 text-3xl font-medium tracking-tight sm:text-4xl">{who} invited you to fliq</h1>
+      <p className="mt-4 max-w-md text-[#a3a3a3]">
+        One dollar account for everything. Join with their code and you both get {friendUSD} after your first{" "}
+        {qualifyUSD} moves.
+      </p>
+
+      <div className="mt-10 w-full max-w-sm rounded-[20px] border border-[#2c2c2c] bg-[#1a1a1a] p-5 text-left">
+        <p className="text-xs uppercase tracking-wide text-[#6e6e6e]">Invite code</p>
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <span className="font-mono text-xl">{code}</span>
+          <button
+            type="button"
+            onClick={copy}
+            className="h-9 rounded-full bg-white/10 px-4 text-sm font-medium hover:bg-white/15"
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
+        </div>
+        <p className="mt-3 text-sm text-[#a3a3a3]">
+          Paste it when fliq asks “Did a friend invite you?” after you pick your name.
+        </p>
+      </div>
+
+      <a
+        href={`fliq://invite/${encodeURIComponent(code)}`}
+        className="mt-8 inline-flex h-12 w-full max-w-sm items-center justify-center rounded-full bg-white text-sm font-medium text-black"
+      >
+        Open fliq
+      </a>
+      <a href={appURL} className="mt-3 text-sm text-[#a3a3a3] underline-offset-4 hover:underline">
+        Don’t have fliq yet? Get it for iPhone
+      </a>
+    </>
+  );
+}
