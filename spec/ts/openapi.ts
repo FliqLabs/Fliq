@@ -1800,6 +1800,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a Google account and open a session
+         * @description The app signs the user in with Google on the phone and sends the ID token Google minted. The API checks its
+         *     signature against Google's published keys, the issuer, the audience (one of the configured client ids), the
+         *     expiry and that Google has verified the email, then signs in the user with that email, creating them on
+         *     first sign-in exactly as an email link does. Answers 503 route_unavailable until the server has client ids.
+         *
+         */
+        post: operations["signInWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -2836,6 +2860,10 @@ export interface components {
         };
         EmailLinkToken: {
             token: string;
+        };
+        GoogleSignInRequest: {
+            /** @description The Google ID token (a JWT) the phone received from Google Sign-In. */
+            id_token: string;
         };
         RefreshRequest: {
             refresh_token: string;
@@ -6635,6 +6663,32 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+        };
+    };
+    signInWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     refreshSession: {

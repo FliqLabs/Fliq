@@ -13,6 +13,7 @@
   "workspace.created.json": "WorkspaceCreated",
   "passkey.options.json": "PasskeyOptions",
   "email-link.sent.json": "EmailLinkSent",
+  "google-sign-in.request.json": "GoogleSignInRequest",
   "workspace.current.json": "Workspace",
   "keys.first-login.json": "KeyList",
   "onboarding.first-login.json": "Onboarding",

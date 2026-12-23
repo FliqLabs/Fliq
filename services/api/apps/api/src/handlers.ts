@@ -51,6 +51,7 @@ import { registerLiveActivity, type LiveActivityInput } from "./live-activities.
 import { verifyAccessToken } from "./auth/tokens.js";
 import type { Handler } from "./app.js";
 import { createEmailLink, verifyEmailLink, type EmailSender } from "./auth/email-links.js";
+import { GoogleTokenVerifier, signInWithGoogle } from "./auth/google.js";
 import {
   finishLogin,
   finishRegistration,
@@ -217,6 +218,7 @@ export function createHandlers({
   plans,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
+  const google = new GoogleTokenVerifier(config.googleClientIds);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
   const agentDeps = { config, vault, provisioner, rate: rates, now };
   const agentPayoutDeps = { config, vault, quotes, payouts: { ...payouts, quotes } };
@@ -396,6 +398,15 @@ export function createHandlers({
       body: await signedIn(
         request,
         await unit((tx) => verifyEmailLink(tx, config, body<{ token: string }>(request).token)),
+      ),
+    }),
+    signInWithGoogle: async (request) => ({
+      status: 200,
+      body: await signedIn(
+        request,
+        await unit((tx) =>
+          signInWithGoogle(tx, config, google, body<{ id_token: string }>(request).id_token),
+        ),
       ),
     }),
     refreshSession: async (request) => ({
