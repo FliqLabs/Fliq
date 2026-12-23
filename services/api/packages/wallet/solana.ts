@@ -113,9 +113,20 @@ export async function usdcBalance(rpc: SolanaRpc, owner: string): Promise<bigint
 // sender paying its own fee may open it only when named as feePayer too: fliq's treasury is, a user's wallet never.
 export async function prepareUsdcTransfer(
   rpc: SolanaRpc,
-  input: { from: string; to: string; units: bigint; memo?: string; feePayer?: string; openAccount?: boolean },
+  input: {
+    from: string;
+    to: string;
+    units: bigint;
+    memo?: string;
+    feePayer?: string;
+    openAccount?: boolean;
+    // fliq's charge for the send, moved to this wallet in the same transaction. Its USDC account must exist.
+    fee?: { to: string; units: bigint };
+  },
 ): Promise<UnsignedSolanaTransaction> {
   if (input.units <= 0n) throw new SolanaError("The amount must be above zero", "invalid_amount");
+  if (input.fee && input.fee.units < 0n)
+    throw new SolanaError("The fee must not be negative", "invalid_amount");
   const from = toAddress(input.from);
   const to = toAddress(input.to);
   const payer = input.feePayer ? toAddress(input.feePayer) : from;
@@ -144,6 +155,17 @@ export async function prepareUsdcTransfer(
       decimals: USDC_DECIMALS,
     }),
   );
+  if (input.fee && input.fee.units > 0n)
+    instructions.push(
+      getTransferCheckedInstruction({
+        source: await usdcAccountOf(from),
+        mint: USDC_MINT,
+        destination: await usdcAccountOf(toAddress(input.fee.to)),
+        authority: createNoopSigner(from),
+        amount: input.fee.units,
+        decimals: USDC_DECIMALS,
+      }),
+    );
   if (input.memo) instructions.push(memoInstruction(input.memo));
   return compile(rpc, payer, instructions, from);
 }
@@ -230,7 +252,11 @@ export async function signTreasuryUsdc(
 
 // The newest successful transaction of the treasury carrying exactly this memo. Solana lists memos as "[len] text",
 // several joined by "; ".
-export async function findMemoSignature(rpc: SolanaRpc, account: string, memo: string): Promise<string | null> {
+export async function findMemoSignature(
+  rpc: SolanaRpc,
+  account: string,
+  memo: string,
+): Promise<string | null> {
   const rows = (await rpc.call("getSignaturesForAddress", [
     toAddress(account),
     { limit: 1000, commitment: "confirmed" },

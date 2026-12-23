@@ -87,5 +87,8 @@
   "people.find.json": "PersonMatchList",
   "agent.wallet-signer.json": "AgentWalletSigner",
   "referrals.overview.json": "ReferralOverview",
-  "referral.joined.json": "ReferralJoined"
+  "referral.joined.json": "ReferralJoined",
+  "plan.free.json": "PlanOverview",
+  "plan.plus.json": "PlanOverview",
+  "plus.purchase.json": "PlusPurchase"
 }

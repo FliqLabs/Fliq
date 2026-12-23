@@ -1107,6 +1107,8 @@ model SolanaSend {
   signature            String?   @db.Text
   error                String?   @db.Text
   cashOutId            String?   @unique @map("cash_out_id") @db.Text
+  // fliq's charge for this send, moved to the treasury in the same transaction. Zero for a covered send.
+  feeUnits             BigInt    @default(0) @map("fee_units")
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   submittedAt          DateTime? @map("submitted_at") @db.Timestamptz(6)
@@ -1324,5 +1326,41 @@ model ReferralReward {
   @@index([userId, createdAt])
   @@index([status, updatedAt])
   @@map("referral_rewards")
+  @@schema("core")
+}
+
+// Points a user has earned: inviting friends today, more later. A row is one award; the balance is the sum. ref keeps
+// an award from being written twice (a referral id and a role, say).
+model PointsEntry {
+  id        String   @id @db.Text
+  userId    String   @map("user_id") @db.Text
+  points    Int
+  kind      String   @db.Text
+  ref       String   @db.Text
+  note      String?  @db.Text
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([kind, ref])
+  @@index([userId, createdAt])
+  @@map("points")
+  @@schema("core")
+}
+
+// fliq Plus: one payment from the user's wallet to the treasury buys 30 days of covered sends and double points. The
+// plan is live once its payment send is confirmed, until ends_at. Nothing renews by itself.
+model Plan {
+  id           String   @id @db.Text
+  userId       String   @map("user_id") @db.Text
+  kind         String   @default("plus") @db.Text
+  sendId       String   @unique @map("send_id") @db.Text
+  priceUnits   BigInt   @map("price_units")
+  coveredSends Int      @map("covered_sends")
+  days         Int
+  startsAt     DateTime @map("starts_at") @db.Timestamptz(6)
+  endsAt       DateTime @map("ends_at") @db.Timestamptz(6)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([userId, endsAt])
+  @@map("plans")
   @@schema("core")
 }

@@ -109,6 +109,40 @@ describe("USDC on Solana", () => {
     expect(new TextDecoder().decode(memo.data as Uint8Array)).toBe("order-42");
   });
 
+  it("moves fliq's send fee to the treasury in the same transaction, after the transfer", async () => {
+    const { from, to } = await wallets();
+    const treasury = (await generateKeyPairSigner()).address;
+    const rpc = fakeRpc(new Set([await usdcAccountOf(to), await usdcAccountOf(treasury)]));
+    const prepared = await prepareUsdcTransfer(rpc, {
+      from,
+      to,
+      units: 5_000_000n,
+      feePayer: treasury,
+      fee: { to: treasury, units: 200_000n },
+    });
+    const { message } = decode(prepared.unsignedTransaction);
+    expect(message.feePayer.address).toBe(treasury);
+    expect(message.instructions).toHaveLength(2);
+    const fee = parseTransferCheckedInstruction(
+      message.instructions[1] as Parameters<typeof parseTransferCheckedInstruction>[0],
+    );
+    expect(fee.data).toMatchObject({ amount: 200_000n, decimals: 6 });
+    expect(fee.accounts.source.address).toBe(await usdcAccountOf(from));
+    expect(fee.accounts.destination.address).toBe(await usdcAccountOf(treasury));
+    expect(fee.accounts.authority.address).toBe(from);
+  });
+
+  it("adds no fee leg for a fee of zero", async () => {
+    const { from, to } = await wallets();
+    const prepared = await prepareUsdcTransfer(fakeRpc(new Set([await usdcAccountOf(to)])), {
+      from,
+      to,
+      units: 1n,
+      fee: { to, units: 0n },
+    });
+    expect(decode(prepared.unsignedTransaction).message.instructions).toHaveLength(1);
+  });
+
   it("refuses a recipient with no USDC account instead of making the user pay rent", async () => {
     const { from, to } = await wallets();
     const rpc = fakeRpc(new Set());

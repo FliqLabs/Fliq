@@ -87,6 +87,7 @@ import { withIdempotency } from "./idempotency.js";
 import type { DraftInput, HomeRate, SolanaWallets } from "./solana-wallet.js";
 import type { KycInput, SolanaTopUps, TopUpInput } from "./solana-topups.js";
 import type { AgentSigners } from "./solana-agents.js";
+import type { Plans } from "./plans.js";
 import type { Referrals } from "./referrals.js";
 import type { VaultAutopay } from "./vault-autopay.js";
 import type { Earn } from "./earn.js";
@@ -171,6 +172,8 @@ export interface HandlerDeps {
   vaultAutopay?: Pick<VaultAutopay, "payUser">;
   // Invite friends: codes, links and rewards. Always set; it answers enabled: false until FLIQ_REFERRALS is on.
   referrals?: Referrals;
+  // Covered sends, points and fliq Plus. Always set; Plus cannot be bought until FLIQ_PLUS is on.
+  plans?: Plans;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -211,6 +214,7 @@ export function createHandlers({
   earn,
   vaultAutopay,
   referrals,
+  plans,
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
@@ -297,6 +301,14 @@ export function createHandlers({
           ...(agentSigners ? { agentSigners } : {}),
           ...(earn ? { earn } : {}),
         })
+      : {}),
+    ...(plans
+      ? {
+          getPlan: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await plans.overview(unit, auth(request).userId),
+          }),
+        }
       : {}),
     ...(referrals
       ? {
@@ -1103,6 +1115,10 @@ function moneyHandlers({
     draftDollarSend: async (request) => ({
       status: 201,
       body: await solana.draft(unit, userId(request), body<DraftInput>(request)),
+    }),
+    buyPlus: async (request) => ({
+      status: 201,
+      body: await solana.buyPlus(unit, userId(request)),
     }),
     renewDollarSend: async (request) => ({
       status: 200,

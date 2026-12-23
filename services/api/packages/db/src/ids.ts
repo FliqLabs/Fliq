@@ -48,6 +48,8 @@ export type IdPrefix =
   | "wal"
   | "sow"
   | "sos"
+  | "pts"
+  | "pln"
   | "coo"
   | "swc"
   | "stu";
