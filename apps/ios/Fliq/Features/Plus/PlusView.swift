@@ -11,14 +11,17 @@ struct PlusView: View {
     @State private var working = false
     @State private var problem: String?
     @State private var shown = false
+    @State private var joined = false
 
     var body: some View {
         Group {
-            if let draft, let model {
+            if joined {
+                welcome
+            } else if let draft, let model {
                 DollarConfirmView(model: model, draft: draft, arrives: DollarConfirmView.rightAway) {
                     self.draft = nil
+                    withAnimation(.snappy(duration: 0.5)) { joined = true }
                     Task { await environment.refreshPlan() }
-                    dismiss()
                 }
                 .padding(.top, 12)
             } else {
@@ -57,7 +60,7 @@ struct PlusView: View {
                     .padding(.top, 22)
                     .accessibilityIdentifier("plus.headline")
                     .earnRise(shown, order: 1)
-                Text(environment.plan?.isPlus == true ? "Your month of sends on us is on." : "A month of sends on us, and double points.")
+                Text(environment.plan?.isOn == true ? "Your month of sends on us is on." : "A month of sends on us, and double points.")
                     .font(.system(size: 16))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
@@ -132,7 +135,7 @@ struct PlusView: View {
     /// Where the person is now, in the same chip the rest of the app uses for status.
     private func standing(_ plan: PlanOverview) -> some View {
         HStack(spacing: 10) {
-            ChipLabel(text: plan.isPlus ? "Plus" : "Free plan", color: plan.isPlus ? Theme.confirmed : Theme.textSecondary)
+            ChipLabel(text: plan.isOn ? "Plus" : "Free plan", color: plan.isOn ? Theme.confirmed : Theme.textSecondary)
             Text(plan.pending ? "Starting as soon as your payment lands" : plan.sendsLine)
                 .font(.system(size: 14, weight: .medium))
                 .monospacedDigit()
@@ -151,7 +154,7 @@ struct PlusView: View {
 
     private var buyLabel: String {
         guard let plan = environment.plan else { return "fliq Plus" }
-        return plan.isPlus ? "Add another \(plan.plus.days) days · \(plan.price)" : "Get fliq Plus · \(plan.price)"
+        return plan.isOn ? "Add another \(plan.plus.days) days · \(plan.price)" : "Get fliq Plus · \(plan.price)"
     }
 
     private var footer: some View {
@@ -177,6 +180,44 @@ struct PlusView: View {
         .background(Theme.sheet)
     }
 
+    /// The moment after the payment: the person is a member now, and the screen says so before it goes.
+    private var welcome: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            tile.scaleEffect(1.15)
+            HStack(spacing: 8) {
+                Text("You're on")
+                Wordmark(size: 32)
+                PlusTag(size: 15)
+            }
+            .font(.system(size: 32, weight: .bold))
+            .tracking(-0.8)
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.top, 30)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("plus.welcome")
+            if let plus = environment.plan?.plus {
+                Text("\(plus.coveredSends) covered sends for the next \(plus.days) days, and \(plus.pointsMultiplier)× points on every friend who joins.")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 32)
+                    .padding(.top, 10)
+            }
+            Spacer(minLength: 0)
+            Button { dismiss() } label: { Text("Done") }
+                .buttonStyle(PrimaryButtonStyle(filled: true))
+                .padding(.horizontal, 20)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("plus.done")
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background { Theme.sheet.ignoresSafeArea() }
+        .background { Aurora(strength: 0.9) }
+        .transition(.opacity)
+    }
+
     private func buy() async {
         guard let model else { return }
         working = true
@@ -189,5 +230,21 @@ struct PlusView: View {
         } catch {
             problem = "We couldn't start that just now. Try again in a moment."
         }
+    }
+}
+
+/// The small "Plus" mark that sits by the wordmark once someone is a member.
+struct PlusTag: View {
+    var size: CGFloat = 11
+
+    var body: some View {
+        Text("PLUS")
+            .font(.system(size: size, weight: .heavy, design: .rounded))
+            .tracking(0.6)
+            .foregroundStyle(Theme.onInverse)
+            .padding(.horizontal, size * 0.6)
+            .padding(.vertical, size * 0.3)
+            .background(Theme.brand, in: Capsule())
+            .accessibilityLabel("Plus")
     }
 }

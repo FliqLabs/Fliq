@@ -31,4 +31,23 @@ final class PlusUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["You're sending fliq Plus"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Send with Face ID"].exists)
     }
+
+    @MainActor
+    func testAMemberSeesPlusOnHomeAndIsNotSoldAgain() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-testing", "--onboarded", "--funded", "--dollar-wallet", "--plus"]
+        app.launch()
+
+        XCTAssertTrue(app.buttons["home.addMoney"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["Plus"].waitForExistence(timeout: 3), "The Plus tag sits by the wordmark")
+        XCTAssertFalse(app.staticTexts["Get fliq Plus"].exists, "A member is not sold Plus again")
+        app.buttons["Profile"].tap()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "fliq Plus")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("On until"))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["plus.headline"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Your month of sends on us is on."].exists)
+        XCTAssertTrue(app.buttons["plus.buy"].label.hasPrefix("Add another 30 days"))
+    }
 }

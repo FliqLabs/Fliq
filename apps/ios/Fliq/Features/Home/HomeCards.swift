@@ -36,7 +36,7 @@ struct HomeCards: View {
             case .getPaid: environment.profile.name != nil
             case .earn: environment.rail == .dollar && environment.earn?.enabled == true
             case .invite: environment.referrals?.enabled == true && environment.referrals?.link != nil
-            case .plus: environment.plan?.enabled == true && environment.plan?.isPlus == false
+            case .plus: environment.plan?.enabled == true && environment.plan?.isOn == false
             // Nothing to sum up before the first transaction.
             case .month: !history.isEmpty
             }
