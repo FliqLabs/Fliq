@@ -166,6 +166,71 @@ describe("Turnkey client", () => {
     expect(verifies(calls[0]!.body, calls[0]!.headers["X-Stamp"]!)).toBe(true);
   });
 
+  it("creates a Google account's sub-organisation with the phone's key and the Google identity as its root", async () => {
+    const { calls, doFetch } = fakeFetch(() => ({
+      json: {
+        activity: {
+          id: "act-g",
+          status: "ACTIVITY_STATUS_COMPLETED",
+          result: {
+            createSubOrganizationResultV8: {
+              subOrganizationId: SUB_ORG,
+              wallet: { walletId: "w-1", addresses: ["SoLAddr"] },
+              rootUserIds: ["root-1"],
+            },
+          },
+        },
+      },
+    }));
+    const publicKey = `02${"ab".repeat(32)}`;
+    await client(doFetch).createSubOrganization({
+      name: "usr_1",
+      userName: "usr_1",
+      apiKey: { publicKey, name: "fliq phone" },
+      oauth: { providerName: "Google", oidcToken: "eyJ.id.token" },
+    });
+    const body = JSON.parse(calls[0]!.body);
+    expect(body.parameters.rootUsers).toEqual([
+      {
+        userName: "usr_1",
+        apiKeys: [{ apiKeyName: "fliq phone", publicKey, curveType: "API_KEY_CURVE_P256" }],
+        authenticators: [],
+        oauthProviders: [{ providerName: "Google", oidcToken: "eyJ.id.token" }],
+      },
+    ]);
+    expect(body.parameters).toMatchObject({ rootQuorumThreshold: 1, disableOtpEmailAuth: true });
+    expect(verifies(calls[0]!.body, calls[0]!.headers["X-Stamp"]!)).toBe(true);
+  });
+
+  it("adds a Google account's new phone key with oauth_login on its own sub-organisation, for a year", async () => {
+    const { calls, doFetch } = fakeFetch(() => ({
+      json: {
+        activity: {
+          id: "act-l",
+          status: "ACTIVITY_STATUS_COMPLETED",
+          result: { oauthLoginResult: { session: "eyJ.session" } },
+        },
+      },
+    }));
+    const publicKey = `03${"cd".repeat(32)}`;
+    await client(doFetch).oauthLogin({ subOrganizationId: SUB_ORG, oidcToken: "eyJ.id.token", publicKey });
+    expect(calls[0]!.url).toBe("https://api.turnkey.com/public/v1/submit/oauth_login");
+    expect(JSON.parse(calls[0]!.body)).toEqual({
+      type: "ACTIVITY_TYPE_OAUTH_LOGIN",
+      timestampMs: String(NOW),
+      organizationId: SUB_ORG,
+      parameters: { oidcToken: "eyJ.id.token", publicKey, expirationSeconds: String(365 * 24 * 60 * 60) },
+    });
+    expect(verifies(calls[0]!.body, calls[0]!.headers["X-Stamp"]!)).toBe(true);
+
+    const { doFetch: noSession } = fakeFetch(() => ({
+      json: { activity: { id: "act-m", status: "ACTIVITY_STATUS_COMPLETED", result: {} } },
+    }));
+    await expect(
+      client(noSession).oauthLogin({ subOrganizationId: SUB_ORG, oidcToken: "t", publicKey }),
+    ).rejects.toBeInstanceOf(TurnkeyError);
+  });
+
   it("treats an activity that is not completed as an error carrying its id", async () => {
     const { doFetch } = fakeFetch(() => ({
       json: { activity: { id: "act-2", status: "ACTIVITY_STATUS_CONSENSUS_NEEDED" } },

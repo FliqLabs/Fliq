@@ -6,6 +6,11 @@ export const SOL_SEND_TYPE = "ACTIVITY_TYPE_SOL_SEND_TRANSACTION_V2";
 // Sign only: Turnkey returns the signed transaction and fliq's fee payer adds its signature and sends it.
 export const SIGN_TX_TYPE = "ACTIVITY_TYPE_SIGN_TRANSACTION_V2";
 const SUB_ORG_TYPE = "ACTIVITY_TYPE_CREATE_SUB_ORGANIZATION_V8";
+// Adds a phone's key to a Google account's wallet: Turnkey checks the id token against Google and matches the user
+// by its iss, sub and aud. The key is a session key, so it expires.
+export const OAUTH_LOGIN_TYPE = "ACTIVITY_TYPE_OAUTH_LOGIN";
+// A year: the longest fliq lets a Google session key sign before the phone must sign in with Google again.
+export const OAUTH_KEY_SECONDS = 365 * 24 * 60 * 60;
 export const CREATE_USERS_TYPE = "ACTIVITY_TYPE_CREATE_USERS_V4";
 export const CREATE_POLICY_TYPE = "ACTIVITY_TYPE_CREATE_POLICY_V3";
 export const DELETE_USERS_TYPE = "ACTIVITY_TYPE_DELETE_USERS";
@@ -42,6 +47,12 @@ export type PasskeyAttestation = {
 
 export type CreatedSubOrganization = { subOrganizationId: string; walletId: string; address: string };
 
+// Who owns a new wallet: the passkey the phone just made, or, for a Google account, the phone's own P-256 key with
+// the Google identity next to it so another phone can be added later with OAUTH_LOGIN.
+export type RootCredential =
+  | { passkey: PasskeyAttestation }
+  | { apiKey: { publicKey: string; name: string }; oauth: { providerName: string; oidcToken: string } };
+
 // The body and the passkey stamp exactly as the user's device signed them; one changed byte invalidates the stamp.
 // X-Stamp-WebAuthn is the passkey; X-Stamp is this iPhone's device key.
 export type StampedRequest = {
@@ -64,11 +75,10 @@ export class TurnkeyError extends Error {
 
 export type TurnkeyClient = {
   whoami(): Promise<{ organizationId: string; organizationName: string; userId: string }>;
-  createSubOrganization(input: {
-    name: string;
-    userName: string;
-    passkey: PasskeyAttestation;
-  }): Promise<CreatedSubOrganization>;
+  createSubOrganization(
+    input: { name: string; userName: string } & RootCredential,
+  ): Promise<CreatedSubOrganization>;
+  oauthLogin(input: { subOrganizationId: string; oidcToken: string; publicKey: string }): Promise<void>;
   relaySolSend(
     stamped: StampedRequest,
     subOrganizationId: string,
@@ -264,7 +274,7 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
       };
     },
 
-    async createSubOrganization({ name, userName, passkey }) {
+    async createSubOrganization({ name, userName, ...credential }) {
       const activity = completed(
         await signed("/public/v1/submit/create_sub_organization", {
           type: SUB_ORG_TYPE,
@@ -272,25 +282,7 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
           organizationId: options.organizationId,
           parameters: {
             subOrganizationName: name,
-            rootUsers: [
-              {
-                userName,
-                apiKeys: [],
-                authenticators: [
-                  {
-                    authenticatorName: passkey.authenticatorName,
-                    challenge: passkey.challenge,
-                    attestation: {
-                      credentialId: passkey.credentialId,
-                      clientDataJson: passkey.clientDataJson,
-                      attestationObject: passkey.attestationObject,
-                      transports: passkey.transports,
-                    },
-                  },
-                ],
-                oauthProviders: [],
-              },
-            ],
+            rootUsers: [{ userName, ...rootUserCredentials(credential) }],
             rootQuorumThreshold: 1,
             wallet: {
               walletName: "fliq",
@@ -316,6 +308,19 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
       if (!result?.subOrganizationId || !result.wallet?.walletId || !address)
         throw new TurnkeyError("Turnkey created no Solana wallet", null, activity.id);
       return { subOrganizationId: result.subOrganizationId, walletId: result.wallet.walletId, address };
+    },
+
+    async oauthLogin({ subOrganizationId, oidcToken, publicKey }) {
+      const activity = completed(
+        await signed("/public/v1/submit/oauth_login", {
+          type: OAUTH_LOGIN_TYPE,
+          timestampMs: String(now()),
+          organizationId: subOrganizationId,
+          parameters: { oidcToken, publicKey, expirationSeconds: String(OAUTH_KEY_SECONDS) },
+        }),
+      );
+      const session = (activity.result?.oauthLoginResult as { session?: string } | undefined)?.session;
+      if (!session) throw new TurnkeyError("Turnkey opened no session for this key", null, activity.id);
     },
 
     async relaySolSend(stamped, subOrganizationId) {
@@ -410,6 +415,39 @@ export function createTurnkeyClient(options: TurnkeyClientOptions): TurnkeyClien
       if (!id) throw new TurnkeyError("Turnkey returned no send status id", null, activity.id);
       return { sendTransactionStatusId: id };
     },
+  };
+}
+
+function rootUserCredentials(credential: RootCredential) {
+  if ("passkey" in credential) {
+    const { passkey } = credential;
+    return {
+      apiKeys: [],
+      authenticators: [
+        {
+          authenticatorName: passkey.authenticatorName,
+          challenge: passkey.challenge,
+          attestation: {
+            credentialId: passkey.credentialId,
+            clientDataJson: passkey.clientDataJson,
+            attestationObject: passkey.attestationObject,
+            transports: passkey.transports,
+          },
+        },
+      ],
+      oauthProviders: [],
+    };
+  }
+  return {
+    apiKeys: [
+      {
+        apiKeyName: credential.apiKey.name,
+        publicKey: credential.apiKey.publicKey,
+        curveType: "API_KEY_CURVE_P256",
+      },
+    ],
+    authenticators: [],
+    oauthProviders: [{ providerName: credential.oauth.providerName, oidcToken: credential.oauth.oidcToken }],
   };
 }
 

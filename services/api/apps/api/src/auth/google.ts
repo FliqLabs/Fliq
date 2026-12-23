@@ -1,8 +1,9 @@
-import { createPublicKey, createVerify, type JsonWebKey, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, createVerify, type JsonWebKey, type KeyObject } from "node:crypto";
 import { newId } from "../../../../packages/db/src/ids.js";
 import type { Config } from "../config.js";
 import type { Db } from "../db.js";
-import { ApiError, unauthorized } from "../errors.js";
+import { ApiError, invalidRequest, unauthorized } from "../errors.js";
+import type { GoogleKey, SolanaWallets } from "../solana-wallet.js";
 import { openSession } from "./sessions.js";
 
 export const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
@@ -12,6 +13,7 @@ const JWKS_TTL_MS = 60 * 60 * 1000;
 export interface GoogleIdentity {
   subject: string;
   email: string;
+  nonce: string | null;
 }
 
 export type JwksFetcher = () => Promise<{ keys: JsonWebKey[] }>;
@@ -61,7 +63,11 @@ export class GoogleTokenVerifier {
     if (!claims.sub) throw unauthorized("Google sign-in failed.");
     if (!claims.email || claims.email_verified !== true)
       throw unauthorized("Your Google account's email is not verified.");
-    return { subject: claims.sub, email: claims.email.trim().toLowerCase() };
+    return {
+      subject: claims.sub,
+      email: claims.email.trim().toLowerCase(),
+      nonce: typeof claims.nonce === "string" ? claims.nonce : null,
+    };
   }
 
   private async keyFor(kid: string): Promise<KeyObject | undefined> {
@@ -87,6 +93,7 @@ interface GoogleClaims {
   exp?: number;
   email?: string;
   email_verified?: boolean;
+  nonce?: string;
 }
 
 function decodeSegment<T>(segment: string): T {
@@ -101,14 +108,43 @@ export function googleUnavailable(): ApiError {
   return new ApiError(503, "route_unavailable", "Google sign-in is not set up on this server.");
 }
 
+export type GoogleSignIn = { id_token?: unknown; public_key?: unknown };
+
+// Turnkey ties a Google id token to one key: the token's nonce must be the SHA-256 of the key's lowercase hex.
+export function keyNonce(publicKey: string): string {
+  return createHash("sha256").update(publicKey, "utf8").digest("hex");
+}
+
+export function parseGoogleSignIn(input: GoogleSignIn): { idToken: string; publicKey: string | null } {
+  if (typeof input.id_token !== "string" || !input.id_token) throw invalidRequest("id_token is required.");
+  if (input.public_key === undefined || input.public_key === null)
+    return { idToken: input.id_token, publicKey: null };
+  const publicKey = typeof input.public_key === "string" ? input.public_key.toLowerCase() : "";
+  if (!/^0[23][0-9a-f]{64}$/.test(publicKey))
+    throw invalidRequest("public_key must be a compressed P-256 key.");
+  return { idToken: input.id_token, publicKey };
+}
+
+// With a public key, the phone gets a dollar wallet it can sign for: a new one for a new account, or its key added to
+// the account's wallet. Without one the sign-in is just a session, as before.
 export async function signInWithGoogle(
   db: Db,
   config: Config,
   verifier: GoogleTokenVerifier,
-  idToken: string,
+  input: GoogleSignIn,
+  wallets?: Pick<SolanaWallets, "provisionWithGoogle" | "addGoogleKey">,
 ) {
   if (!verifier.enabled) throw googleUnavailable();
-  const { email } = await verifier.verify(idToken);
+  const { idToken, publicKey } = parseGoogleSignIn(input);
+  const { email, nonce } = await verifier.verify(idToken);
+  if (publicKey && nonce !== keyNonce(publicKey))
+    throw invalidRequest("The Google sign-in was not made for this phone's key.");
   const user = await db.user.upsert({ where: { email }, update: {}, create: { id: newId("usr"), email } });
+  if (publicKey && wallets) {
+    const key: GoogleKey = { publicKey, idToken };
+    const wallet = await db.solanaWallet.findUnique({ where: { userId: user.id } });
+    if (wallet) await wallets.addGoogleKey(db, user.id, key);
+    else await wallets.provisionWithGoogle(db, user.id, key);
+  }
   return openSession(db, config, user.id);
 }

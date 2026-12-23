@@ -51,7 +51,7 @@ import { registerLiveActivity, type LiveActivityInput } from "./live-activities.
 import { verifyAccessToken } from "./auth/tokens.js";
 import type { Handler } from "./app.js";
 import { createEmailLink, verifyEmailLink, type EmailSender } from "./auth/email-links.js";
-import { GoogleTokenVerifier, signInWithGoogle } from "./auth/google.js";
+import { GoogleTokenVerifier, signInWithGoogle, type GoogleSignIn } from "./auth/google.js";
 import {
   finishLogin,
   finishRegistration,
@@ -175,6 +175,8 @@ export interface HandlerDeps {
   referrals?: Referrals;
   // Covered sends, points and fliq Plus. Always set; Plus cannot be bought until FLIQ_PLUS is on.
   plans?: Plans;
+  // Checks Google id tokens. Tests pass one with their own signing keys.
+  google?: GoogleTokenVerifier;
 }
 
 const body = <T>(request: FastifyRequest) => request.body as T;
@@ -216,9 +218,9 @@ export function createHandlers({
   vaultAutopay,
   referrals,
   plans,
+  google = new GoogleTokenVerifier(config.googleClientIds),
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
-  const google = new GoogleTokenVerifier(config.googleClientIds);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
   const agentDeps = { config, vault, provisioner, rate: rates, now };
   const agentPayoutDeps = { config, vault, quotes, payouts: { ...payouts, quotes } };
@@ -404,9 +406,7 @@ export function createHandlers({
       status: 200,
       body: await signedIn(
         request,
-        await unit((tx) =>
-          signInWithGoogle(tx, config, google, body<{ id_token: string }>(request).id_token),
-        ),
+        await unit((tx) => signInWithGoogle(tx, config, google, body<GoogleSignIn>(request), solana)),
       ),
     }),
     refreshSession: async (request) => ({

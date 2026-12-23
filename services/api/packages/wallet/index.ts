@@ -49,12 +49,19 @@ export type { LandedState } from "./solana";
 export { TurnkeyError, generateAgentKey, stampPublicKey } from "./turnkey";
 export type { ApiKey, OwnerActivityResult, PasskeyAttestation, SendStatus, StampedRequest } from "./turnkey";
 
+// What opens a new wallet: the passkey the phone just made, or a Google account's own phone key and id token.
+export type WalletOpening =
+  | { userId: string; attestation: PasskeyAttestation }
+  | { userId: string; apiKey: { publicKey: string }; oauth: { oidcToken: string } };
+
 export type Wallet = { subOrganizationId: string; walletId: string; address: string };
 
 export type PreparedTransfer = UnsignedSolanaTransaction;
 
 export interface WalletService {
-  createWallet(input: { userId: string; attestation: PasskeyAttestation }): Promise<Wallet>;
+  createWallet(input: WalletOpening): Promise<Wallet>;
+  // Adds a Google account's new phone key to its wallet. Turnkey checks the id token itself.
+  addGoogleKey(wallet: Wallet, input: { oidcToken: string; publicKey: string }): Promise<void>;
   getBalance(wallet: Wallet): Promise<bigint>;
   // fliq's fee payer pays the fee when a fee payer key is set. openAccount lets it open the recipient's USDC account.
   prepareUsdcTransfer(input: {
@@ -125,6 +132,9 @@ export type WalletConfig = {
   feePayerKey: string | null;
 };
 
+const GOOGLE_PROVIDER = "Google";
+const GOOGLE_KEY_NAME = "fliq phone";
+
 const REQUIRED = {
   organizationId: "TURNKEY_ORGANIZATION_ID",
   apiPublicKey: "TURNKEY_API_PUBLIC_KEY",
@@ -168,9 +178,23 @@ export function createWalletService(
   };
 
   return {
-    async createWallet({ userId, attestation }) {
-      return turnkey.createSubOrganization({ name: userId, userName: userId, passkey: attestation });
+    async createWallet(opening) {
+      const { userId } = opening;
+      if ("attestation" in opening)
+        return turnkey.createSubOrganization({
+          name: userId,
+          userName: userId,
+          passkey: opening.attestation,
+        });
+      return turnkey.createSubOrganization({
+        name: userId,
+        userName: userId,
+        apiKey: { publicKey: opening.apiKey.publicKey, name: GOOGLE_KEY_NAME },
+        oauth: { providerName: GOOGLE_PROVIDER, oidcToken: opening.oauth.oidcToken },
+      });
     },
+    addGoogleKey: (wallet, { oidcToken, publicKey }) =>
+      turnkey.oauthLogin({ subOrganizationId: wallet.subOrganizationId, oidcToken, publicKey }),
     getBalance: (wallet) => usdcBalance(rpc, wallet.address),
     prepareUsdcTransfer: async ({ from, to, units, memo, openAccount, feeUnits }) => {
       if (feeUnits && !config.feePayerKey)

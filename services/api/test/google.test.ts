@@ -1,6 +1,13 @@
 import { createSign, generateKeyPairSync, type JsonWebKey, type KeyObject } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { GoogleTokenVerifier } from "../apps/api/src/auth/google.js";
+import {
+  GoogleTokenVerifier,
+  keyNonce,
+  parseGoogleSignIn,
+  signInWithGoogle,
+} from "../apps/api/src/auth/google.js";
+import type { Config } from "../apps/api/src/config.js";
+import type { Db } from "../apps/api/src/db.js";
 import { ApiError } from "../apps/api/src/errors.js";
 
 const CLIENT_ID = "123-web.apps.googleusercontent.com";
@@ -60,6 +67,7 @@ describe("Google ID tokens", () => {
     await expect(instance.verify(token)).resolves.toEqual({
       subject: goodClaims.sub,
       email: "ada.lovelace@gmail.com",
+      nonce: null,
     });
     await instance.verify(token);
     expect(fetches()).toBe(1);
@@ -120,8 +128,56 @@ describe("Google ID tokens", () => {
     expect((await rejection(instance.verify(noEmail))).status).toBe(401);
   });
 
+  it("returns the nonce when the token carries one", async () => {
+    const { instance } = verifier([google.jwk]);
+    const token = sign(google.privateKey, "google-1", { ...goodClaims, nonce: "abc" });
+    await expect(instance.verify(token)).resolves.toMatchObject({ nonce: "abc" });
+    await expect(instance.verify(sign(google.privateKey, "google-1", goodClaims))).resolves.toMatchObject({
+      nonce: null,
+    });
+  });
+
   it("is off until client ids are configured", () => {
     expect(verifier([google.jwk], []).instance.enabled).toBe(false);
     expect(verifier([google.jwk]).instance.enabled).toBe(true);
+  });
+});
+
+describe("Google sign-in with a phone key", () => {
+  const google = rsaKey("google-1");
+  // The example from Turnkey's social login docs.
+  const PUBLIC_KEY = "0394e549c71fa99dd5cf752fba623090be314949b74e4cdf7ca72031dd638e281a";
+  const noDb = {} as Db;
+  const noConfig = {} as Config;
+
+  it("names the nonce Turnkey expects: the SHA-256 of the key's hex", () => {
+    expect(keyNonce(PUBLIC_KEY)).toBe("1663bba492a323085b13895634a3618792c4ec6896f3c34ef3c26396df22ef82");
+  });
+
+  it("reads the key in lowercase and refuses anything but a compressed P-256 key", () => {
+    expect(parseGoogleSignIn({ id_token: "t", public_key: PUBLIC_KEY.toUpperCase() })).toEqual({
+      idToken: "t",
+      publicKey: PUBLIC_KEY,
+    });
+    expect(parseGoogleSignIn({ id_token: "t" })).toEqual({ idToken: "t", publicKey: null });
+    for (const bad of ["", "04" + "ab".repeat(64), "02abc", 12]) {
+      expect(() => parseGoogleSignIn({ id_token: "t", public_key: bad })).toThrow(ApiError);
+    }
+    expect(() => parseGoogleSignIn({})).toThrow(ApiError);
+  });
+
+  it("answers 400 when the token's nonce was not made for the key", async () => {
+    const { instance } = verifier([google.jwk]);
+    const wrongNonce = sign(google.privateKey, "google-1", {
+      ...goodClaims,
+      nonce: keyNonce(`02${"ab".repeat(32)}`),
+    });
+    const noNonce = sign(google.privateKey, "google-1", goodClaims);
+    for (const token of [wrongNonce, noNonce]) {
+      const error = await rejection(
+        signInWithGoogle(noDb, noConfig, instance, { id_token: token, public_key: PUBLIC_KEY }),
+      );
+      expect(error).toMatchObject({ status: 400, code: "invalid_request" });
+    }
   });
 });
