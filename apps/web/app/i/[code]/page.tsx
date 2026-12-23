@@ -4,6 +4,9 @@ import { SiteHeader } from "../../components/site-header";
 import { siteContainer } from "../../components/site-container";
 import { InviteClient } from "./invite-client";
 
+// Every invite is looked up live, so the page is never prerendered at build time.
+export const dynamic = "force-dynamic";
+
 const API_BASE = process.env.FLIQ_API_BASE_URL ?? "https://api-mainnet-64d65ef4.up.railway.app/v1";
 // Where "Get fliq" sends people without the app. Set it to the App Store or TestFlight link when there is one.
 const APP_URL = process.env.NEXT_PUBLIC_IOS_APP_URL ?? "/";
