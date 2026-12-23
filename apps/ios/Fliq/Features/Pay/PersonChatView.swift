@@ -6,6 +6,8 @@ struct PersonChatView: View {
     @Bindable var flow: PersonPayFlow
     @Environment(AppEnvironment.self) private var environment
     @State private var sentHere: [PaymentThread.Message] = []
+    /// When the send in flight started, to tell it apart in Activity from an earlier send of the same amount.
+    @State private var sendingSince: Date?
     @FocusState private var typing: Bool
 
     private static let bottomID = "bottom"
@@ -26,7 +28,7 @@ struct PersonChatView: View {
                         case .payment(let message, let showsCaption): PaymentBubble(message: message, showsCaption: showsCaption)
                         }
                     }
-                    if flow.isSending, let amount = flow.amount {
+                    if flow.isSending, let amount = flow.amount, !isListed(amount) {
                         PaymentBubble(message: .init(id: "sending", amount: amount, outgoing: true, at: .now, status: "sending"), showsCaption: true)
                     }
                     Color.clear.frame(height: 1).id(Self.bottomID)
@@ -56,6 +58,16 @@ struct PersonChatView: View {
     }
 
     // MARK: Rows
+
+    /// The send in flight is already in Activity (a refresh can list it, failed or sent, before this iPhone hears the
+    /// outcome), so its bubble would show the one payment twice.
+    /// Only what was listed after this send started counts, so a second send of the same amount still shows.
+    private func isListed(_ amount: TokenAmount) -> Bool {
+        guard let since = sendingSince else { return false }
+        return PaymentThread(history: environment.activity.history, with: account).messages.contains {
+            $0.outgoing && $0.amount == amount && $0.at >= since
+        }
+    }
 
     /// Payments with a day label where the day changes, and a caption only under the last bubble of a run.
     private var rows: [ThreadRow] {
@@ -184,6 +196,8 @@ struct PersonChatView: View {
     private func send() async {
         guard let amount = flow.amount else { return }
         typing = false
+        // A little before the tap, so a server clock a moment behind this iPhone's still matches.
+        sendingSince = .now.addingTimeInterval(-5)
         guard await flow.pay() else { return }
         withAnimation(.snappy(duration: 0.25)) {
             sentHere.append(.init(id: UUID().uuidString, amount: amount, outgoing: true, at: .now, status: "sent"))
