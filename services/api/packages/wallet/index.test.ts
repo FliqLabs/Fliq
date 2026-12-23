@@ -29,9 +29,14 @@ describe("wallet config", () => {
       apiPublicKey: "pub",
       apiPrivateKey: "priv",
       solanaRpcUrl: "https://rpc.example",
+      solanaFallbackRpcUrl: "https://api.mainnet-beta.solana.com",
       feePayerKey: null,
     });
     expect(walletConfigFrom({ ...env, FLIQ_SOLANA_FEE_PAYER_KEY: " [1] " }, true)?.feePayerKey).toBe("[1]");
+    expect(
+      walletConfigFrom({ ...env, SOLANA_FALLBACK_RPC_URL: " https://second.example " }, true)
+        ?.solanaFallbackRpcUrl,
+    ).toBe("https://second.example");
   });
 });
 

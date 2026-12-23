@@ -329,12 +329,29 @@ export async function coSign(
 }
 
 // Sending the same signed bytes twice is safe: Solana runs a signature once. "Already processed" means it ran.
-export async function broadcast(rpc: SolanaRpc, wire: string): Promise<void> {
-  try {
-    await rpc.call("sendTransaction", [wire, { encoding: "base64", preflightCommitment: "confirmed" }]);
-  } catch (error) {
-    if (error instanceof SolanaError && /already (been )?processed/i.test(error.message)) return;
-    throw error;
+// One busy answer from the RPC (a 500 or 429, or a dropped connection) is not a refusal, so the same bytes go out
+// again, the last try through the fallback RPC when there is one. A real refusal (expired, rejected) is never retried.
+export const BROADCAST_PAUSES_MS = [250, 750] as const;
+
+export async function broadcast(
+  rpc: SolanaRpc,
+  wire: string,
+  options: { fallback?: SolanaRpc; pausesMs?: readonly number[]; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<void> {
+  const pauses = options.pausesMs ?? BROADCAST_PAUSES_MS;
+  const sleep = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  for (let attempt = 0; ; attempt += 1) {
+    const last = attempt === pauses.length;
+    const via = last && options.fallback ? options.fallback : rpc;
+    try {
+      await via.call("sendTransaction", [wire, { encoding: "base64", preflightCommitment: "confirmed" }]);
+      return;
+    } catch (error) {
+      if (error instanceof SolanaError && /already (been )?processed/i.test(error.message)) return;
+      const busy = !(error instanceof SolanaError) || error.code === "rpc";
+      if (!busy || last) throw error;
+      await sleep(pauses[attempt]!);
+    }
   }
 }
 
