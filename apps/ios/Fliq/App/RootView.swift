@@ -44,42 +44,46 @@ struct RootView: View {
     @ViewBuilder private var tabs: some View {
         @Bindable var router = environment.router
 
-        TabView(selection: $tab) {
-            NavigationStack(path: $router.path) {
-                SwipeToRecipients(isOpen: $showsRecipients) {
-                    HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = environment.rail == .dollar ? .dollarWallet : .qr }, onRefresh: {
-                        await environment.refreshVault()
-                        await environment.refreshActivity()
-                    }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onOpenFlight: openFlight)
-                } recipients: { isShown in
-                    RecipientsView(
-                        isShown: isShown,
-                        onBack: { withAnimation(SwipeReveal.settle) { showsRecipients = false } },
-                        onAdd: { sheet = .addRecipient },
-                        onSend: { router.push(.send) },
-                        onPay: pay
-                    )
-                }
-                .navigationDestination(for: AppRoute.self) { pushed($0) }
-            }
-            .tabItem { IconLabel("Home", icon: "house.fill") }
-            .tag(RootTab.home)
-
-            NavigationStack { earn }
-                .tabItem { IconLabel("Earn", icon: "chart.line.uptrend.xyaxis") }
-                .tag(RootTab.earn)
-
-            NavigationStack(path: $activityPath) {
-                ActivityView(store: environment.activity, onReceive: { if environment.rail == .dollar { open(.add) } else { sheet = .receive } }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
-                    .padding(.horizontal, 16)
-                    .background(Theme.ground.ignoresSafeArea())
+        ZStack {
+            pane(.home) {
+                NavigationStack(path: $router.path) {
+                    SwipeToRecipients(isOpen: $showsRecipients) {
+                        HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = environment.rail == .dollar ? .dollarWallet : .qr }, onRefresh: {
+                            await environment.refreshVault()
+                            await environment.refreshActivity()
+                        }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onOpenFlight: openFlight)
+                    } recipients: { isShown in
+                        RecipientsView(
+                            isShown: isShown,
+                            onBack: { withAnimation(SwipeReveal.settle) { showsRecipients = false } },
+                            onAdd: { sheet = .addRecipient },
+                            onSend: { router.push(.send) },
+                            onPay: pay
+                        )
+                    }
                     .navigationDestination(for: AppRoute.self) { pushed($0) }
+                }
             }
-            .tabItem { IconLabel("Activity", icon: "clock.arrow.circlepath") }
-            .tag(RootTab.activity)
+            pane(.earn) { NavigationStack { earn } }
+            pane(.activity) {
+                NavigationStack(path: $activityPath) {
+                    ActivityView(store: environment.activity, onReceive: { if environment.rail == .dollar { open(.add) } else { sheet = .receive } }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
+                        .padding(.horizontal, 16)
+                        .background(Theme.ground.ignoresSafeArea())
+                        .navigationDestination(for: AppRoute.self) { pushed($0) }
+                }
+            }
+        }
+        .safeAreaPadding(.bottom, 64)
+        .overlay(alignment: .bottom) {
+            FliqTabBar(selection: $tab, items: [
+                .init(tab: .home, icon: "house.fill", label: "Home"),
+                .init(tab: .earn, icon: "chart.line.uptrend.xyaxis", label: "Earn"),
+                .init(tab: .activity, icon: "clock.arrow.circlepath", label: "Activity"),
+            ])
+            .padding(.bottom, 6)
         }
         .tint(Theme.textPrimary)
-        .minimizesTabBarOnScroll()
         .overlay(alignment: .top) {
             if let arrival = environment.arrival {
                 ArrivalBanner(amount: arrival)
@@ -154,6 +158,14 @@ struct RootView: View {
     }
 
     /// Earn has its own tab. An account without a dollar wallet has nothing to lend, so it sees that Earn is not open.
+    /// Every tab stays alive, so its scroll position and navigation survive a switch; only the chosen one is shown.
+    private func pane<Content: View>(_ which: RootTab, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .opacity(tab == which ? 1 : 0)
+            .allowsHitTesting(tab == which)
+            .accessibilityHidden(tab != which)
+    }
+
     @ViewBuilder private var earn: some View {
         if environment.rail == .dollar, let earnAPI = environment.earnAPI, let dollarAPI = environment.dollarAPI,
            let transfers = environment.transfers as? DollarTransfers {
@@ -636,14 +648,3 @@ private struct SendingReceipt: View {
     }
 }
 
-private extension View {
-    /// The iOS 26 tab bar shrinks while a list scrolls down, as Apple's own apps do.
-    @ViewBuilder
-    func minimizesTabBarOnScroll() -> some View {
-        if #available(iOS 26.0, *) {
-            tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
-    }
-}
