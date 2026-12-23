@@ -8,6 +8,8 @@ import { COUNTRY, logTimeouts, rateOf, total, type QuoteDeps, type QuoteInput } 
 export const RATE_TTL_MS = 30_000;
 // A public rate answers fast or says no route: past this, nobody is waiting for it.
 export const RATE_DEADLINE_MS = 8_000;
+// Priced from Solana, where fliq balances live: Paycrest takes it directly. From NEAR every rate needed a 1Click
+// hop, and the 1Click outage of 23 Dec 2026 took every rate down with it.
 // Fees are partly flat, so a rate only means something for a stated size. 100 tokens in 6-decimal units.
 const REFERENCE_UNITS = 100_000_000n;
 const TOKENS: readonly string[] = ["usdc", "usdt"];
@@ -53,7 +55,7 @@ export function createRates(deps: QuoteDeps) {
           currency: currency.toUpperCase() as FiatCurrency,
           payoutType: referencePayoutType(currency),
         },
-        source: { asset: token.toUpperCase() as Asset, chain: "near" as Chain },
+        source: { asset: token.toUpperCase() as Asset, chain: "solana" as Chain },
         amount: { side: "send", units: REFERENCE_UNITS },
         preference: "best_rate",
       },

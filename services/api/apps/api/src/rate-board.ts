@@ -85,7 +85,7 @@ export function createRateBoard(deps: QuoteDeps, unit: Unit) {
           currency: currency.toUpperCase() as FiatCurrency,
           payoutType: referencePayoutType(currency),
         },
-        source: { asset: token.toUpperCase() as Asset, chain: "near" as Chain },
+        source: { asset: token.toUpperCase() as Asset, chain: "solana" as Chain },
         amount: { side: "send", units: REFERENCE_UNITS },
         preference: "best_rate",
         display: true,
