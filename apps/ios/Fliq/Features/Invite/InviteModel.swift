@@ -32,8 +32,8 @@ final class InviteModel {
     /// What goes in the share sheet: the link with a line that says what the friend gets.
     var shareMessage: String {
         guard let overview else { return "Join me on fliq." }
-        let friend = ReferralOverview.whole(overview.friendUsd)
-        return "Join me on fliq, one dollar account for everything. Use my link and we both get \(friend)."
+        let friend = PlanOverview.points(overview.friendPoints)
+        return "Join me on fliq, one dollar account for everything. Use my link and you start with \(friend)."
     }
 
     /// The link as people read it, without the scheme.

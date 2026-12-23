@@ -9,11 +9,12 @@ struct HomeCards: View {
     let onGetPaid: () -> Void
     let onEarn: () -> Void
     var onInvite: () -> Void = {}
+    var onPlus: () -> Void = {}
     @Environment(AppEnvironment.self) private var environment
     @AppStorage("home.hidesBalance") private var hidesBalance = false
     @State private var page = 0
 
-    enum Page: Int, CaseIterable { case oldBalance, move, verify, cashOut, getPaid, earn, invite, month }
+    enum Page: Int, CaseIterable { case oldBalance, move, verify, cashOut, getPaid, earn, invite, plus, month }
 
     enum Sheet: String, Identifiable {
         case oldBalance, move, verify
@@ -35,6 +36,7 @@ struct HomeCards: View {
             case .getPaid: environment.profile.name != nil
             case .earn: environment.rail == .dollar && environment.earn?.enabled == true
             case .invite: environment.referrals?.enabled == true && environment.referrals?.link != nil
+            case .plus: environment.plan?.enabled == true && environment.plan?.isPlus == false
             // Nothing to sum up before the first transaction.
             case .month: !history.isEmpty
             }
@@ -71,6 +73,7 @@ struct HomeCards: View {
             await environment.refreshKyc()
             await environment.refreshEarn()
             await environment.refreshReferrals()
+            await environment.refreshPlan()
         }
         .sheet(item: $sheet) { sheet in
             Group {
@@ -121,8 +124,16 @@ struct HomeCards: View {
         case .invite:
             if let referrals = environment.referrals {
                 tappable(page, action: { onInvite() }) {
-                    HomeCard(title: "Earn \(ReferralOverview.whole(referrals.inviterUsd)) per friend", detail: "Share your link, you both get paid") {
+                    HomeCard(title: "Earn \(PlanOverview.points(referrals.inviterPoints)) per friend", detail: "Share your link, you both get points") {
                         InviteArt().padding(.trailing, 22)
+                    }
+                }
+            }
+        case .plus:
+            if let plan = environment.plan {
+                tappable(page, action: { onPlus() }) {
+                    HomeCard(title: "Get fliq Plus", detail: "\(plan.plus.coveredSends) covered sends and \(plan.plus.pointsMultiplier)× points for \(plan.price)") {
+                        PlusArt().padding(.trailing, 22)
                     }
                 }
             }
@@ -237,6 +248,28 @@ struct HomeCard<Art: View>: View {
         .background(Theme.surface, in: shape)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.wash(0.06)))
+    }
+}
+
+/// The fliq mark with the Plus badge, as on the Plus sheet.
+private struct PlusArt: View {
+    var body: some View {
+        ZStack(alignment: .bottomTrailing) {
+            Image("FliqMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26, height: 26)
+                .frame(width: 54, height: 54)
+                .background(Theme.inverse, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+            Icon("plus", size: 12)
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: 22, height: 22)
+                .background(Theme.surfaceRaised, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.card, lineWidth: 2))
+                .offset(x: 6, y: 6)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .accessibilityHidden(true)
     }
 }
 

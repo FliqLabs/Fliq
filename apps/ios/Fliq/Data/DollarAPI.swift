@@ -44,6 +44,14 @@ struct HTTPDollarAPI: DollarAPI {
         try await client.send("GET", "money/wallet")
     }
 
+    func plan() async throws -> PlanOverview {
+        try await client.send("GET", "plan")
+    }
+
+    func buyPlus() async throws -> PlusPurchase {
+        try await client.send("POST", "plan/plus")
+    }
+
     func draftSend(to recipient: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft {
         let to: [String: String] = switch recipient {
         case .person(let handle): ["person": handle]
@@ -128,6 +136,7 @@ struct HTTPDollarAPI: DollarAPI {
 /// The sample-data build, with the values of spec/fixtures/dollar.*.json.
 actor FixtureDollarAPI: DollarAPI {
     private var usd: TokenAmount
+    private var boughtPlus = ProcessInfo.processInfo.arguments.contains("--plus")
     /// The sample build stays on the NEAR vault unless a test asks for the dollar wallet.
     private var hasWallet: Bool
     private var kyc: KycStatus
@@ -164,6 +173,16 @@ actor FixtureDollarAPI: DollarAPI {
 
     func balance() async throws -> DollarBalance {
         DollarBalance(usd: usd.decimalString, onTheWayUsd: "0.00", home: nil)
+    }
+
+    /// Free until Plus is bought once in this run; `--plus` starts on it.
+    func plan() async throws -> PlanOverview {
+        try FixtureClient().load(boughtPlus ? "plan.plus" : "plan.free")
+    }
+
+    func buyPlus() async throws -> PlusPurchase {
+        boughtPlus = true
+        return try FixtureClient().load("plus.purchase")
     }
 
     func draftSend(to recipient: DollarRecipient, usd amount: TokenAmount) async throws -> DollarSendDraft {

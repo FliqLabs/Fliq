@@ -2,6 +2,7 @@ import SwiftUI
 
 /// The last step of every send: who, how much, what they get, then Face ID. The passkey signs only what this shows.
 struct DollarConfirmView: View {
+    @Environment(AppEnvironment.self) private var environment
     let model: DollarModel
     let draft: DollarSendDraft
     let arrives: String
@@ -21,14 +22,29 @@ struct DollarConfirmView: View {
 
     private var review: some View {
         VStack(spacing: 16) {
-            PersonAvatar(name: draft.toName, size: 64).padding(.top, 24)
+            if isPlan {
+                Image("FliqMark")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 64, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(.top, 24)
+                    .accessibilityHidden(true)
+            } else {
+                PersonAvatar(name: draft.toName, size: 64).padding(.top, 24)
+            }
             Text("You're sending \(draft.toName)").font(.system(size: 15)).foregroundStyle(Theme.textSecondary)
             HeroAmount(symbol: "$", value: String(DollarWords.dollars(draft.usd).dropFirst()))
             DetailCard {
-                DetailRow("They get", received(draft.receive))
+                if isPlan, let plus = environment.plan?.plus {
+                    DetailRow("Covers", "\(plus.coveredSends) sends for \(plus.days) days")
+                } else {
+                    DetailRow("They get", received(draft.receive))
+                }
                 DetailRow("Fee", fee)
                 DetailRow("Arrives", arrives, isLast: true)
             }
+            if let feeNote { Text(feeNote).font(.system(size: 13)).foregroundStyle(Theme.textSecondary).multilineTextAlignment(.center) }
             if let problem { Text(problem).font(.system(size: 14)).foregroundStyle(Theme.warning).multilineTextAlignment(.center) }
             Spacer(minLength: 8)
             Button { Task { await approve() } } label: {
@@ -63,6 +79,15 @@ struct DollarConfirmView: View {
 
     private var fee: String {
         (TokenAmount(decimalString: draft.feeUsd) ?? .zero) > .zero ? DollarWords.dollars(draft.feeUsd) : "Free"
+    }
+
+    /// Why there is a fee this time: the month's covered sends are used up. fliq Plus is one tap away in Settings.
+    private var isPlan: Bool { draft.toName == "fliq Plus" }
+
+    private var feeNote: String? {
+        guard let plan = environment.plan, plan.enabled, draft.cashOutId == nil,
+              (TokenAmount(decimalString: draft.feeUsd) ?? .zero) > .zero else { return nil }
+        return "Your \(plan.coveredSends) covered sends are used up for now. fliq Plus covers \(plan.plus.coveredSends) a month."
     }
 
     private func received(_ receive: DollarSendDraft.Receive) -> String {

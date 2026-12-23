@@ -165,6 +165,10 @@ protocol DollarAPI: Sendable {
     func balance() async throws -> DollarBalance
     /// Throws a 404 when the account has no dollar wallet, so the app stays on the NEAR vault.
     func wallet() async throws -> MoneyWallet
+    /// Covered sends left, points and what fliq Plus offers.
+    func plan() async throws -> PlanOverview
+    /// The payment that buys Plus, approved like any send.
+    func buyPlus() async throws -> PlusPurchase
     func draftSend(to: DollarRecipient, usd: TokenAmount) async throws -> DollarSendDraft
     /// The same send, ready to sign again: who is paid, how much and the fee don't change.
     func renewSend(id: String) async throws -> DollarSendRenewal

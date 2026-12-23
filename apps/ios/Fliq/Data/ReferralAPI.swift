@@ -38,9 +38,11 @@ actor FixtureReferralAPI: ReferralAPI {
         guard let inviter else { return fixture }
         return ReferralOverview(
             enabled: fixture.enabled, code: fixture.code, link: fixture.link, inviterUsd: fixture.inviterUsd,
-            friendUsd: fixture.friendUsd, qualifyUsd: fixture.qualifyUsd, windowDays: fixture.windowDays,
-            invited: fixture.invited, qualified: fixture.qualified, earnedUsd: fixture.earnedUsd,
-            thisMonthUsd: fixture.thisMonthUsd, friends: fixture.friends, inviter: inviter, canSetInviter: false
+            friendUsd: fixture.friendUsd, inviterPoints: fixture.inviterPoints, friendPoints: fixture.friendPoints,
+            qualifyUsd: fixture.qualifyUsd, windowDays: fixture.windowDays, invited: fixture.invited,
+            qualified: fixture.qualified, earnedUsd: fixture.earnedUsd, thisMonthUsd: fixture.thisMonthUsd,
+            points: fixture.points, thisMonthPoints: fixture.thisMonthPoints, totalPoints: fixture.totalPoints,
+            friends: fixture.friends, inviter: inviter, canSetInviter: false
         )
     }
 

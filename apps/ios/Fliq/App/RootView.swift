@@ -7,7 +7,7 @@ enum RootTab: Hashable {
 /// Where the money sheet opens: Receive from Activity on "How do you want to get paid?", Recipients on Pay to or on
 /// adding a new bank recipient.
 enum HomeSheet: Identifiable {
-    case receive, qr, send, addRecipient, fromWallet, fliqName, dollarWallet
+    case receive, qr, send, addRecipient, fromWallet, fliqName, dollarWallet, plus
 
     var id: Self { self }
 }
@@ -51,7 +51,7 @@ struct RootView: View {
                         HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = environment.rail == .dollar ? .dollarWallet : .qr }, onRefresh: {
                             await environment.refreshVault()
                             await environment.refreshActivity()
-                        }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onInvite: { tab = .invite }, onOpenFlight: openFlight)
+                        }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onInvite: { tab = .invite }, onPlus: { sheet = .plus }, onOpenFlight: openFlight)
                     } recipients: { isShown in
                         RecipientsView(
                             isShown: isShown,
@@ -244,6 +244,8 @@ struct RootView: View {
         if sheet == .dollarWallet, let dollarAPI = environment.dollarAPI {
             DollarReceiveView(model: DollarReceiveModel(api: dollarAPI, deposits: environment.deposits), name: environment.profile.name)
                 .task { environment.watchForArrival() }
+        } else if sheet == .plus {
+            PlusView().presentationDetents([.large])
         } else if sheet == .qr {
             ReceiveTokensView(
                 model: ReceiveTokensModel(flow: makeReceive()),
@@ -279,7 +281,7 @@ struct RootView: View {
         case .addRecipient: [.recipientCurrency]
         case .fromWallet: [.currencies]
         case .fliqName: [.fliqName]
-        case .qr, .dollarWallet: []
+        case .qr, .dollarWallet, .plus: []
         }
     }
 

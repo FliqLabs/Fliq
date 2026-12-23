@@ -13,7 +13,7 @@ struct InviteCodeView: View {
                 Text("Did a friend invite you?")
                     .font(.system(size: 26, weight: .bold))
                     .tracking(-0.52)
-                Text("Add their name and you both get paid after your first $5")
+                Text("Add their name and you both get points after your first $5")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.textSecondary)
                     .multilineTextAlignment(.center)
