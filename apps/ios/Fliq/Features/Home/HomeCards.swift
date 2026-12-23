@@ -8,11 +8,12 @@ struct HomeCards: View {
     let onSend: () -> Void
     let onGetPaid: () -> Void
     let onEarn: () -> Void
+    var onInvite: () -> Void = {}
     @Environment(AppEnvironment.self) private var environment
     @AppStorage("home.hidesBalance") private var hidesBalance = false
     @State private var page = 0
 
-    enum Page: Int, CaseIterable { case oldBalance, move, verify, cashOut, getPaid, earn, month }
+    enum Page: Int, CaseIterable { case oldBalance, move, verify, cashOut, getPaid, earn, invite, month }
 
     enum Sheet: String, Identifiable {
         case oldBalance, move, verify
@@ -33,6 +34,7 @@ struct HomeCards: View {
             case .cashOut: true
             case .getPaid: environment.profile.name != nil
             case .earn: environment.rail == .dollar && environment.earn?.enabled == true
+            case .invite: environment.referrals?.enabled == true && environment.referrals?.link != nil
             // Nothing to sum up before the first transaction.
             case .month: !history.isEmpty
             }
@@ -68,6 +70,7 @@ struct HomeCards: View {
         .task(id: environment.rail) {
             await environment.refreshKyc()
             await environment.refreshEarn()
+            await environment.refreshReferrals()
         }
         .sheet(item: $sheet) { sheet in
             Group {
@@ -114,6 +117,14 @@ struct HomeCards: View {
         case .earn:
             if let earn = environment.earn {
                 tappable(page, action: onEarn) { earnCard(earn, isShown: isShown) }
+            }
+        case .invite:
+            if let referrals = environment.referrals {
+                tappable(page, action: { onInvite() }) {
+                    HomeCard(title: "Earn \(ReferralOverview.whole(referrals.inviterUsd)) per friend", detail: "Share your link, you both get paid") {
+                        InviteArt().padding(.trailing, 22)
+                    }
+                }
             }
         case .month: monthCard
         case .oldBalance:
@@ -226,6 +237,25 @@ struct HomeCard<Art: View>: View {
         .background(Theme.surface, in: shape)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Theme.wash(0.06)))
+    }
+}
+
+/// Two friends side by side, the second still an outline: the invite that has not been sent yet.
+private struct InviteArt: View {
+    @Environment(AppEnvironment.self) private var environment
+
+    var body: some View {
+        HStack(spacing: -12) {
+            PersonAvatar(name: environment.profile.displayName ?? environment.profile.name ?? "you", size: 48)
+                .overlay(Circle().strokeBorder(Theme.card, lineWidth: 3))
+            Circle()
+                .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
+                .foregroundStyle(Theme.textTertiary)
+                .overlay(Icon("plus", size: 18).foregroundStyle(Theme.textSecondary))
+                .frame(width: 48, height: 48)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .accessibilityHidden(true)
     }
 }
 

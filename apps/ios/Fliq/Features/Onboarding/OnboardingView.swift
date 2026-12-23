@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum OnboardingStep: Hashable {
-    case claimName, profile, ownAccount
+    case claimName, invite, profile, ownAccount
 }
 
 /// Welcome, a passkey when talking to the real API, claim a name, add a face, add your own account, then Home.
@@ -23,7 +23,8 @@ struct OnboardingView: View {
         isLive = environment.isLive
         api = environment.api
         _flow = State(initialValue: OnboardingFlow(
-            api: environment.api, names: environment.names, isLive: environment.isLive, photos: environment.photos, recovery: environment.recovery
+            api: environment.api, names: environment.names, isLive: environment.isLive, photos: environment.photos, recovery: environment.recovery,
+            referrals: environment.referralAPI, invite: environment.pendingInvite
         ))
     }
 
@@ -44,6 +45,8 @@ struct OnboardingView: View {
         switch step {
         case .claimName:
             ClaimNameView(flow: flow, onContinue: claim)
+        case .invite:
+            InviteCodeView(model: flow.invite, onContinue: { path.append(.profile) })
         case .profile:
             ProfileSetupView(flow: flow, onContinue: { path.append(.ownAccount) })
         case .ownAccount:
@@ -144,7 +147,7 @@ struct OnboardingView: View {
     }
 
     private func claim() {
-        Task { if await flow.claim() { path.append(.profile) } }
+        Task { if await flow.claim() { path.append(isLive ? .invite : .profile) } }
     }
 
     private func finish() {

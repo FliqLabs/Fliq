@@ -23,7 +23,10 @@ struct EarnView: View {
                 } else if let figures {
                     hero(figures).padding(.top, 48)
                     actions(figures).padding(.top, 36).earnRise(shown, order: 2)
-                    lenders(figures).padding(.top, 44)
+                    EarnSimulator(apy: Double(figures.hasMoney ? figures.apy : (figures.bestApy ?? "0")) ?? 0)
+                        .padding(.top, 28)
+                        .earnRise(shown, order: 3)
+                    lenders(figures).padding(.top, 32)
                 } else if model.failed {
                     Text("We couldn't load Earn just now. Pull down to try again.")
                         .font(.system(size: 15))
@@ -156,7 +159,7 @@ struct EarnView: View {
                 .disabled(!figures.enabled)
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("earn.lender.\(product.id)")
-                .earnRise(shown, order: 3 + index)
+                .earnRise(shown, order: 4 + index)
             }
         }
     }

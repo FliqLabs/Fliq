@@ -17,6 +17,7 @@ enum AppRoute: Hashable {
     case settingsNotifications
     case settingsBackup
     case settingsDailyLimit
+    case invite
     case agentConnect
     case withdraw
     case withdrawTo
