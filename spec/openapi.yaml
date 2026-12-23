@@ -49,7 +49,7 @@ tags:
   - name: wallets
     description: Stablecoin wallets the user named, to send to again
   - name: auth
-    description: Passkey and email-link sign-in, sessions
+    description: Passkey, email-link and Google sign-in, sessions
   - name: accounts
     description: The signed-in user, their fliq name and profile
   - name: workspaces
@@ -2559,6 +2559,34 @@ paths:
                 $ref: "#/components/schemas/Session"
         "401":
           $ref: "#/components/responses/Error"
+  /auth/google:
+    post:
+      operationId: signInWithGoogle
+      summary: Sign in with a Google account and open a session
+      description: |
+        The app signs the user in with Google on the phone and sends the ID token Google minted. The API checks its
+        signature against Google's published keys, the issuer, the audience (one of the configured client ids), the
+        expiry and that Google has verified the email, then signs in the user with that email, creating them on
+        first sign-in exactly as an email link does. Answers 503 route_unavailable until the server has client ids.
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleSignInRequest"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /auth/refresh:
     post:
       operationId: refreshSession
@@ -4417,6 +4445,13 @@ components:
       properties:
         token:
           type: string
+    GoogleSignInRequest:
+      type: object
+      required: [id_token]
+      properties:
+        id_token:
+          type: string
+          description: The Google ID token (a JWT) the phone received from Google Sign-In.
     RefreshRequest:
       type: object
       required: [refresh_token]

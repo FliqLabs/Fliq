@@ -20,6 +20,9 @@ export interface Config {
   emailLinkBaseUrl: string;
   emailFrom: string;
   resendApiKey: string | undefined;
+  // OAuth client ids whose Google ID tokens sign a user in: the web client the apps ask for a token with, and any
+  // platform clients. Empty turns POST /auth/google off (503 route_unavailable).
+  googleClientIds: string[];
   payLinkBase: string;
   // Decision 12: sandbox and production are separate deployments, so each issues and accepts one key environment.
   keyEnvironment: "test" | "live";
@@ -72,6 +75,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     emailLinkBaseUrl: env.EMAIL_LINK_BASE_URL ?? "http://localhost:3000",
     emailFrom: env.EMAIL_FROM ?? "FLIQ <noreply@fliq.cash>",
     resendApiKey: env.RESEND_API_KEY || undefined,
+    googleClientIds: (env.GOOGLE_CLIENT_IDS ?? "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter(Boolean),
     payLinkBase: (env.PAY_LINK_BASE_URL ?? "https://pay.fliq.money").replace(/\/+$/, ""),
     keyEnvironment: env.FLIQ_ENV === "production" ? "live" : "test",
     features: featuresFrom(env),
