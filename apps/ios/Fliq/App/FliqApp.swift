@@ -16,7 +16,12 @@ struct FliqApp: App {
                             LiveMoney.shared.start(environment)
                             await PushNotifications.shared.start(environment)
                         }
-                        .fullScreenCover(isPresented: .constant(environment.lock.needsSetup)) {
+                        .fullScreenCover(isPresented: .constant(environment.needsDollarWallet)) {
+                            DollarAccountGateView()
+                                .environment(environment)
+                                .preferredColorScheme(appearance.colorScheme)
+                        }
+                        .fullScreenCover(isPresented: .constant(environment.lock.needsSetup && !environment.needsDollarWallet)) {
                             SecureFliqView(lock: environment.lock)
                                 .preferredColorScheme(appearance.colorScheme)
                         }

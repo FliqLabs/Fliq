@@ -51,6 +51,8 @@ final class AppEnvironment {
     /// Where this account's money lives. Read from the server after sign-in and kept, so launch starts on the right one.
     private(set) var rail: MoneyRail
     @ObservationIgnored private var railChecked = false
+    /// True once the server has said which rail this account is on this session.
+    private(set) var railKnown = false
     /// Whether the partner has this person's identity details. Nil until read, and on the NEAR vault.
     private(set) var kyc: KycStatus?
     @ObservationIgnored private let dollarStamp: @Sendable (DollarApproval) async throws -> String
@@ -126,6 +128,8 @@ final class AppEnvironment {
         self.earnAPI = earnAPI
         self.referralAPI = referralAPI
         self.rail = dollarAPI == nil ? .vault : rail
+        // Fixture builds never ask the server, so a UI test says the account is still on the vault.
+        railKnown = ProcessInfo.processInfo.arguments.contains("--vault-account")
         self.dollarStamp = dollarStamp
         self.withdrawals = withdrawals
         self.photos = photos
@@ -273,6 +277,7 @@ final class AppEnvironment {
         Self.verifiedNames.delete(Self.verifiedNameKey)
         rail = .vault
         railChecked = false
+        railKnown = false
         MoneyRail.forget()
         UserDefaults.standard.removeObject(forKey: HomeModel.photoKey)
     }
@@ -355,6 +360,7 @@ final class AppEnvironment {
             return
         }
         railChecked = true
+        railKnown = true
         rail.store()
     }
 
@@ -376,6 +382,12 @@ final class AppEnvironment {
     private static let verifiedNameKey = "name"
 
     /// Once the account has its dollar wallet, its money is read from there.
+    /// An account still on the NEAR vault has to set up its dollar account before it can use fliq. That covers
+    /// old accounts that never migrated and new ones, which sign up before the wallet exists.
+    var needsDollarWallet: Bool {
+        dollarAPI != nil && railKnown && rail == .vault
+    }
+
     func movedToDollarWallet() async {
         await checkRail()
         await refreshVault()
@@ -454,7 +466,8 @@ final class AppEnvironment {
         if arguments.contains("--sample-recipients") { seedRecipients(accounts) }
         // `--wallet-cards` shows the Home cards for moving to a dollar wallet; with `--dollar-wallet`, the one for KYC.
         let onDollarWallet = arguments.contains("--dollar-wallet")
-        let walletCards = onDollarWallet || arguments.contains("--wallet-cards")
+        // `--vault-account` is an account the server still has on the vault: the dollar account gate opens first.
+        let walletCards = onDollarWallet || arguments.contains("--wallet-cards") || arguments.contains("--vault-account")
         let environment = AppEnvironment(
             api: FixtureClient(bundle: bundle), profile: profile, activity: ActivityStore(defaults: defaults), vault: VaultStore(balance: TokenAmount(baseUnits: arguments.contains("--funded") ? 100_000_000 : 0)),
             recovery: FixtureAccountRecovery(
