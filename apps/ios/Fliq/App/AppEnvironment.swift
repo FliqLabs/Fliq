@@ -24,6 +24,8 @@ final class AppEnvironment {
     var pendingPayLink: PayLink?
     /// True while a tab's list is being scrolled, so the tab bar can shrink out of the way and grow back after.
     var isScrolling = false
+    /// An invite link the app was opened with. Onboarding fills the code in; a signed-in user sees it on Invite friends.
+    var pendingInvite: InviteLink?
     @ObservationIgnored private var hasReadBalance = false
     @ObservationIgnored private var riseCheck: Task<Void, Never>?
     @ObservationIgnored private var expectsUntil = ContinuousClock.now
@@ -40,6 +42,10 @@ final class AppEnvironment {
     let dollarAPI: (any DollarAPI)?
     /// Dollars lent to Solana lending protocols. Exists with the dollar wallet; the server says whether it is open.
     let earnAPI: (any EarnAPI)?
+    /// Invite friends: codes, links and rewards.
+    let referralAPI: any ReferralAPI
+    /// The last invite figures read, for the Home card. Nil until read.
+    private(set) var referrals: ReferralOverview?
     /// The last Earn figures read, for the Home card. Nil until read, or when Earn is not there.
     private(set) var earn: EarnOverview?
     /// Where this account's money lives. Read from the server after sign-in and kept, so launch starts on the right one.
@@ -93,6 +99,7 @@ final class AppEnvironment {
         lock: AppLock = AppLock(),
         dollarAPI: (any DollarAPI)? = nil,
         earnAPI: (any EarnAPI)? = nil,
+        referralAPI: any ReferralAPI = FixtureReferralAPI(),
         dollarApp: Bool = false,
         rail: MoneyRail = .stored(),
         dollarStamp: @escaping @Sendable (DollarApproval) async throws -> String = { try await PasskeyAuthenticator.stampNow($0) }
@@ -117,6 +124,7 @@ final class AppEnvironment {
         vaultTransfers = transfers
         self.dollarAPI = dollarAPI
         self.earnAPI = earnAPI
+        self.referralAPI = referralAPI
         self.rail = dollarAPI == nil ? .vault : rail
         self.dollarStamp = dollarStamp
         self.withdrawals = withdrawals
@@ -189,6 +197,7 @@ final class AppEnvironment {
             walletTopUp: walletTopUp,
             dollarAPI: HTTPDollarAPI(client: api),
             earnAPI: HTTPEarnAPI(client: api),
+            referralAPI: HTTPReferralAPI(client: api),
             dollarApp: dollarApp(info)
         )
         Task {
@@ -310,6 +319,10 @@ final class AppEnvironment {
     }
 
     /// Earn's figures for the Home card. Only on the dollar wallet; a failed read keeps what was shown.
+    func refreshReferrals() async {
+        if let fresh = try? await referralAPI.overview() { referrals = fresh }
+    }
+
     func refreshEarn() async {
         guard rail == .dollar, let earnAPI else { return }
         if let fresh = try? await earnAPI.overview() { earn = fresh }

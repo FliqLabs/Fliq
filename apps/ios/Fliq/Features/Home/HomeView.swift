@@ -13,6 +13,7 @@ struct HomeView: View {
     var onGetPaid: () -> Void = {}
     var onSendToBank: () -> Void = {}
     var onEarn: () -> Void = {}
+    var onInvite: () -> Void = {}
     var onOpenFlight: (MoneyInFlight.Trip) -> Void = { _ in }
     @State private var selected: ActivityLine?
     @Environment(AppEnvironment.self) private var environment
@@ -29,7 +30,7 @@ struct HomeView: View {
                 VStack(spacing: 0) {
                     VStack(spacing: 0) {
                         walletPanel(safeTop: proxy.safeAreaInsets.top)
-                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid, onEarn: onEarn)
+                        HomeCards(history: activity?.history ?? [], rate: model.rate(for: .ngn), onSend: onSendToBank, onGetPaid: onGetPaid, onEarn: onEarn, onInvite: onInvite)
                             .padding(.top, 20)
                         Spacer(minLength: hasFinished ? 24 : 14)
                     }

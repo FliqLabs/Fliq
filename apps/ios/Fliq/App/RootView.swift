@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum RootTab: Hashable {
-    case home, earn, activity
+    case home, earn, invite, activity
 }
 
 /// Where the money sheet opens: Receive from Activity on "How do you want to get paid?", Recipients on Pay to or on
@@ -51,7 +51,7 @@ struct RootView: View {
                         HomeView(model: environment.home, onMenu: { router.push(.settings) }, onQR: { sheet = environment.rail == .dollar ? .dollarWallet : .qr }, onRefresh: {
                             await environment.refreshVault()
                             await environment.refreshActivity()
-                        }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onOpenFlight: openFlight)
+                        }, activity: environment.activity, onSeeAll: { tab = .activity }, onOpenPayout: { router.push(.receipt(payoutId: $0)) }, onAddMoney: { open(.add) }, onSend: { router.push(.send) }, onGetPaid: { sheet = .fliqName }, onSendToBank: { open(.paste) }, onEarn: { tab = .earn }, onInvite: { tab = .invite }, onOpenFlight: openFlight)
                     } recipients: { isShown in
                         RecipientsView(
                             isShown: isShown,
@@ -65,6 +65,14 @@ struct RootView: View {
                 }
             }
             pane(.earn) { NavigationStack { earn } }
+            if environment.referrals?.enabled == true {
+                pane(.invite) {
+                    NavigationStack {
+                        InviteView(model: inviteModel())
+                            .navigationDestination(for: AppRoute.self) { pushed($0) }
+                    }
+                }
+            }
             pane(.activity) {
                 NavigationStack(path: $activityPath) {
                     ActivityView(store: environment.activity, onReceive: { if environment.rail == .dollar { open(.add) } else { sheet = .receive } }, onRefresh: { await environment.refreshActivity() }, onOpenReceipt: { activityPath.append(.receipt(payoutId: $0)) })
@@ -77,11 +85,7 @@ struct RootView: View {
         .safeAreaPadding(.bottom, showsTabBar ? 64 : 0)
         .overlay(alignment: .bottom) {
             if showsTabBar {
-                FliqTabBar(selection: $tab, items: [
-                    .init(tab: .home, icon: "house.fill", label: "Home"),
-                    .init(tab: .earn, icon: "chart.line.uptrend.xyaxis", label: "Earn"),
-                    .init(tab: .activity, icon: "clock.arrow.circlepath", label: "Activity"),
-                ], compact: environment.isScrolling)
+                FliqTabBar(selection: $tab, items: tabItems, compact: environment.isScrolling)
                 .padding(.bottom, 6)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -162,12 +166,22 @@ struct RootView: View {
     }
 
     /// Earn has its own tab. An account without a dollar wallet has nothing to lend, so it sees that Earn is not open.
+    private var tabItems: [FliqTabBar<RootTab>.Item] {
+        var items: [FliqTabBar<RootTab>.Item] = [
+            .init(tab: .home, icon: "house.fill", label: "Home"),
+            .init(tab: .earn, icon: "chart.line.uptrend.xyaxis", label: "Earn"),
+        ]
+        if environment.referrals?.enabled == true { items.append(.init(tab: .invite, icon: "person.fill", label: "Invite")) }
+        items.append(.init(tab: .activity, icon: "clock.arrow.circlepath", label: "Activity"))
+        return items
+    }
+
     /// The bar belongs to the tab roots. A pushed screen (Send, Settings, a receipt) is its own place and has no bar.
     private var showsTabBar: Bool {
         switch tab {
         case .home: environment.router.path.isEmpty && !showsRecipients
         case .activity: activityPath.isEmpty
-        case .earn: true
+        case .earn, .invite: true
         }
     }
 
@@ -177,6 +191,10 @@ struct RootView: View {
             .opacity(tab == which ? 1 : 0)
             .allowsHitTesting(tab == which)
             .accessibilityHidden(tab != which)
+    }
+
+    private func inviteModel() -> InviteModel {
+        InviteModel(api: environment.referralAPI, profile: environment.profile, photoURL: environment.home.photoURL, overview: environment.referrals)
     }
 
     @ViewBuilder private var earn: some View {
@@ -577,6 +595,7 @@ struct RootView: View {
         case .settingsNotifications: NotificationsView()
         case .settingsBackup: BackupView()
         case .settingsDailyLimit: DailyLimitView(environment: environment)
+        case .invite: InviteView(model: inviteModel())
         case .agentConnect: AgentConnectView(store: environment.agents)
         }
     }
@@ -602,7 +621,7 @@ struct RootView: View {
             if let payout = flow.payout {
                 RefundedView(payout: payout, quote: flow.quote, onTryAgain: { startPayment(to: flow.verified) })
             }
-        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup: EmptyView()
+        case .send, .payPerson, .withdraw, .withdrawTo, .withdrawReview, .bankDeposit, .nairaTopUp, .walletSend, .receipt, .agents, .agentConnect, .settings, .settingsAccounts, .settingsAddAccount, .settingsSecurity, .settingsNotifications, .settingsDailyLimit, .settingsBackup, .invite: EmptyView()
         }
     }
 
