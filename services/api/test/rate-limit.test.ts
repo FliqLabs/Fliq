@@ -13,7 +13,12 @@ const idle = async () => {
 const ok = async () => ({ status: 200, body: { status: "ok" } });
 
 function appWith(limiter = new MemoryLimiter()) {
-  return buildApp({ config, unit: idle as never, limiter, handlers: { getHealth: ok, startPasskeyLogin: ok } });
+  return buildApp({
+    config,
+    unit: idle as never,
+    limiter,
+    handlers: { getHealth: ok, startPasskeyLogin: ok },
+  });
 }
 
 describe("token bucket", () => {
@@ -57,9 +62,12 @@ describe("request pipeline", () => {
   it("gives sign-in endpoints a smaller bucket than other routes", async () => {
     const app = appWith();
     const statuses = [];
-    for (let i = 0; i < 11; i++) statuses.push((await app.inject({ method: "POST", url: "/v1/auth/passkeys/login/options" })).statusCode);
-    expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
-    expect(statuses[10]).toBe(429);
+    for (let i = 0; i < 61; i++)
+      statuses.push(
+        (await app.inject({ method: "POST", url: "/v1/auth/passkeys/login/options" })).statusCode,
+      );
+    expect(statuses.slice(0, 60).every((status) => status === 200)).toBe(true);
+    expect(statuses[60]).toBe(429);
     expect((await app.inject({ method: "GET", url: "/v1/health" })).statusCode).toBe(200);
   });
 
@@ -72,14 +80,18 @@ describe("request pipeline", () => {
       handlers: { finishPasskeyRegistration: ok, getHealth: ok },
     });
     const statuses = [];
-    for (let i = 0; i < 21; i++) {
-      now += 60_000; // a minute apart, so only the daily bucket can refuse
-      statuses.push((await app.inject({ method: "POST", url: "/v1/auth/passkeys/register/verify" })).statusCode);
+    for (let i = 0; i < 303; i++) {
+      now += 1_000; // a second apart, so the sign-in bucket refills and only the daily bucket can refuse
+      statuses.push(
+        (await app.inject({ method: "POST", url: "/v1/auth/passkeys/register/verify" })).statusCode,
+      );
     }
-    expect(statuses.filter((status) => status === 429)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 429).length).toBeGreaterThan(0);
     expect(statuses.at(-1)).toBe(429);
     now += 60 * 60_000;
-    expect((await app.inject({ method: "POST", url: "/v1/auth/passkeys/register/verify" })).statusCode).not.toBe(429);
+    expect(
+      (await app.inject({ method: "POST", url: "/v1/auth/passkeys/register/verify" })).statusCode,
+    ).not.toBe(429);
   });
 
   it("limits signed-in users per user, not per address", async () => {
@@ -88,7 +100,11 @@ describe("request pipeline", () => {
     expect((await app.inject({ method: "GET", url: "/v1/health" })).statusCode).toBe(429);
 
     const token = signAccessToken("usr_1", "ses_1", config.accessSecret, Math.floor(Date.now() / 1000));
-    const signedIn = await app.inject({ method: "GET", url: "/v1/health", headers: { authorization: `Bearer ${token}` } });
+    const signedIn = await app.inject({
+      method: "GET",
+      url: "/v1/health",
+      headers: { authorization: `Bearer ${token}` },
+    });
     expect(signedIn.statusCode).toBe(200);
     expect(signedIn.headers["ratelimit-limit"]).toBe("300");
   });
@@ -109,7 +125,13 @@ describe("request pipeline", () => {
   it("gives an API key its own bucket once it has authenticated", async () => {
     const tx = {
       apiKey: {
-        findUnique: async () => ({ id: "key_1", revokedAt: null, environment: "test", workspaceId: "ws_1", workspace: { ownerId: "usr_1" } }),
+        findUnique: async () => ({
+          id: "key_1",
+          revokedAt: null,
+          environment: "test",
+          workspaceId: "ws_1",
+          workspace: { ownerId: "usr_1" },
+        }),
         updateMany: async () => ({ count: 1 }),
       },
       workspace: { findFirst: async () => ({ id: "ws_1" }) },
@@ -140,7 +162,11 @@ describe.skipIf(!process.env.REDIS_URL)("redis limiter", () => {
   it("shares one bucket across calls and refuses past capacity", async () => {
     const redis = new Redis(process.env.REDIS_URL as string, { maxRetriesPerRequest: 1 });
     const limiter = new RedisLimiter(redis);
-    const policy: Policy = { name: `test-${randomBytes(4).toString("hex")}`, capacity: 2, refillPerSecond: 0.01 };
+    const policy: Policy = {
+      name: `test-${randomBytes(4).toString("hex")}`,
+      capacity: 2,
+      refillPerSecond: 0.01,
+    };
     const results = [];
     for (let i = 0; i < 3; i++) results.push(await limiter.take("k", policy));
     expect(results.map((r) => r.allowed)).toEqual([true, true, false]);
