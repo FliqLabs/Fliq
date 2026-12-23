@@ -8,13 +8,15 @@ import UIKit
 final class InviteModel {
     let api: any ReferralAPI
     let profile: ProfileStore
+    let photoURL: URL?
     private(set) var overview: ReferralOverview?
     private(set) var failed = false
     private(set) var copied = false
 
-    init(api: any ReferralAPI, profile: ProfileStore, overview: ReferralOverview? = nil) {
+    init(api: any ReferralAPI, profile: ProfileStore, photoURL: URL? = nil, overview: ReferralOverview? = nil) {
         self.api = api
         self.profile = profile
+        self.photoURL = photoURL
         self.overview = overview
     }
 

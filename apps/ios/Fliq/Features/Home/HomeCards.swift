@@ -8,6 +8,7 @@ struct HomeCards: View {
     let onSend: () -> Void
     let onGetPaid: () -> Void
     let onEarn: () -> Void
+    var onInvite: () -> Void = {}
     @Environment(AppEnvironment.self) private var environment
     @AppStorage("home.hidesBalance") private var hidesBalance = false
     @State private var page = 0
@@ -119,7 +120,7 @@ struct HomeCards: View {
             }
         case .invite:
             if let referrals = environment.referrals {
-                tappable(page, action: { environment.router.push(.invite) }) {
+                tappable(page, action: { onInvite() }) {
                     HomeCard(title: "Earn \(ReferralOverview.whole(referrals.inviterUsd)) per friend", detail: "Share your link, you both get paid") {
                         InviteArt().padding(.trailing, 22)
                     }

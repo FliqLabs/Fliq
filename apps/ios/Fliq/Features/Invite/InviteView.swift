@@ -53,7 +53,7 @@ struct InviteView: View {
     private func hero(_ overview: ReferralOverview) -> some View {
         VStack(spacing: 18) {
             HStack(spacing: -14) {
-                PersonAvatar(name: model.profile.displayName ?? model.profile.name ?? "you", size: 72)
+                PersonAvatar(name: model.profile.displayName ?? model.profile.name ?? "you", photoURL: model.photoURL, size: 72)
                     .overlay(Circle().strokeBorder(Theme.base, lineWidth: 3))
                 Circle()
                     .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
@@ -86,7 +86,7 @@ struct InviteView: View {
             step(3, "You both get paid", "When they move \(ReferralOverview.whole(overview.qualifyUsd)) in their first \(overview.windowDays) days. It lands in your balance.", isLast: true)
         }
         .padding(.horizontal, 16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private func step(_ number: Int, _ title: String, _ text: String, isLast: Bool = false) -> some View {
@@ -115,7 +115,7 @@ struct InviteView: View {
             figure("Friends", "\(overview.qualified) of \(overview.invited)")
         }
         .padding(.vertical, 16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("invite.totals")
     }
@@ -140,7 +140,7 @@ struct InviteView: View {
                 Icon("chevron.right", size: 16).foregroundStyle(Theme.textTertiary)
             }
             .padding(16)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable(scale: 0.98))
@@ -154,7 +154,7 @@ struct InviteView: View {
             Spacer()
         }
         .padding(16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder
@@ -235,8 +235,7 @@ struct InviteView: View {
         .padding(.leading, 20)
         .padding(.trailing, 8)
         .padding(.vertical, 8)
-        .background(Theme.surfaceRaised, in: Capsule())
-        .overlay(Capsule().strokeBorder(Theme.hairline, lineWidth: 0.5))
+        .fliqGlass(Capsule())
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
         .animation(.snappy(duration: 0.2), value: model.copied)
