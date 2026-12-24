@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
-import { Outfit } from "next/font/google";
+import { PublicPage } from "../components/public-page";
 import { StatusPageClient } from "./status-page-client";
-
-const outfit = Outfit({ subsets: ["latin"], weight: "700" });
 
 export const metadata: Metadata = {
   title: "System Status | Fliq",
@@ -10,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function StatusPage() {
-  return <StatusPageClient brandClassName={outfit.className} />;
+  return (
+    <PublicPage>
+      <StatusPageClient />
+    </PublicPage>
+  );
 }

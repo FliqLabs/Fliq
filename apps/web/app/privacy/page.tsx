@@ -1,11 +1,5 @@
 import type { Metadata } from "next";
-import { Inter, Outfit } from "next/font/google";
-import { SiteHeader } from "../components/site-header";
-import { SiteFooter } from "../components/site-footer";
-import { siteContainer } from "../components/site-container";
-
-const inter = Inter({ subsets: ["latin"] });
-const outfit = Outfit({ subsets: ["latin"], weight: "700" });
+import { LegalPage, type LegalSection } from "../components/legal-page";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | fliq",
@@ -15,9 +9,7 @@ export const metadata: Metadata = {
 const UPDATED = "22 December 2026";
 const CONTACT_URL = "https://github.com/FliqLabs/Fliq/issues";
 
-type Section = { title: string; paragraphs?: string[]; items?: string[] };
-
-const sections: Section[] = [
+const sections: LegalSection[] = [
   {
     title: "What fliq is",
     paragraphs: [
@@ -99,48 +91,28 @@ const sections: Section[] = [
   },
   {
     title: "Changes",
-    paragraphs: ["If this policy changes we will update this page and the date at the top. For a significant change we will tell you in the app."],
+    paragraphs: [
+      "If this policy changes we will update this page and the date at the top. For a significant change we will tell you in the app.",
+    ],
   },
 ];
 
 export default function PrivacyPage() {
   return (
-    <div className={`${inter.className} min-h-screen bg-[#161616] text-white`}>
-      <SiteHeader activeHref="/privacy" brandClassName={outfit.className} />
-      <main className={`${siteContainer} pt-[120px] pb-[72px] sm:pt-[125px]`}>
-        <article className="mx-auto max-w-[720px]">
-          <h1 className="text-[clamp(34px,4vw,52px)] leading-[1.2] font-bold tracking-[-0.035em]">Privacy Policy</h1>
-          <p className="mt-4 text-sm text-[#a3a3a3]">Last updated {UPDATED}</p>
-          {sections.map(({ title, paragraphs, items }) => (
-            <section key={title} className="mt-10">
-              <h2 className="text-xl font-semibold tracking-[-0.01em]">{title}</h2>
-              {paragraphs?.map((text) => (
-                <p key={text} className="mt-3 text-[16px] leading-[26px] text-[#c9c9c9]">
-                  {text}
-                </p>
-              ))}
-              {items && (
-                <ul className="mt-3 list-disc space-y-2 pl-5 text-[16px] leading-[26px] text-[#c9c9c9]">
-                  {items.map((text) => (
-                    <li key={text}>{text}</li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ))}
-          <section className="mt-10">
-            <h2 className="text-xl font-semibold tracking-[-0.01em]">Contact</h2>
-            <p className="mt-3 text-[16px] leading-[26px] text-[#c9c9c9]">
-              For any privacy question or request, including deleting your account, reach the fliq team at{" "}
-              <a href={CONTACT_URL} className="text-white underline underline-offset-4">
-                github.com/FliqLabs/Fliq/issues
-              </a>
-              . Do not post personal details in a public issue: say you have a privacy request and we will give you a private way to send them.
-            </p>
-          </section>
-        </article>
-      </main>
-      <SiteFooter />
-    </div>
+    <LegalPage
+      title="Privacy Policy"
+      updated={UPDATED}
+      sections={sections}
+      contact={
+        <>
+          For any privacy question or request, including deleting your account, reach the fliq team at{" "}
+          <a href={CONTACT_URL} className="text-ink underline underline-offset-4">
+            github.com/FliqLabs/Fliq/issues
+          </a>
+          . Do not post personal details in a public issue: say you have a privacy request and we will give
+          you a private way to send them.
+        </>
+      }
+    />
   );
 }
