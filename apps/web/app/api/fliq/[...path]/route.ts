@@ -62,7 +62,7 @@ const protectedRoutes = new Set([
   "GET me/limits",
   "PUT me/limits",
   "DELETE me/limits/pending",
-  // The dollar account (issue #467), the same calls the iPhone makes.
+  // The dollar account, the same calls the iPhone makes (issues #467 to #471).
   "GET money/wallet",
   "POST money/wallet",
   "POST money/wallet/options",
@@ -77,7 +77,6 @@ const protectedRoutes = new Set([
   "POST earn/moves",
   "PUT referrals/inviter",
   "POST referrals/inviter/match",
-  // Cash out from the dollar balance (wallet/cash-out).
 ]);
 
 // Cash out from the dollar balance: every country it pays has a rate, including ones the rates pages don't list.
@@ -92,24 +91,18 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^relays\/[A-Za-z0-9_-]+$/],
   ["GET", /^deposits\/[A-Za-z0-9_-]+$/],
   ["GET", /^sends\/[A-Za-z0-9_-]+$/],
-  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
-=======
-  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
->>>>>>> feat/web-earn
   ["DELETE", /^recipients\/[A-Za-z0-9_-]+$/],
   ["PATCH", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^requests\/[A-Za-z0-9_-]+$/],
   ["DELETE", /^sessions\/[A-Za-z0-9_-]+$/],
-<<<<<<< HEAD
-  // The dollar account (issue #467).
-  ["GET", /^topups\/[A-Za-z0-9_-]+$/],
-  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
-  ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
-  ["GET", /^referrals\/[a-z0-9_-]+$/],
-  // Cash out from the dollar balance (wallet/cash-out).
+  // The dollar account: sends, add money, cash-outs, invites (issues #467 to #471).
   ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
+  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
   ["GET", /^money\/cash-outs\/[A-Za-z0-9_-]+$/],
+  ["GET", /^topups\/[A-Za-z0-9_-]+$/],
+  ["GET", /^referrals\/[a-z0-9_-]+$/],
 ];
 
 // Payment request links are opened by people with no fliq account, so these need no session.
