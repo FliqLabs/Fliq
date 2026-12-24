@@ -1,27 +1,20 @@
 import type { Metadata } from "next";
-import { Inter, Outfit } from "next/font/google";
-import { SiteHeader } from "../components/site-header";
-import { SiteFooter } from "../components/site-footer";
-import { siteContainer } from "../components/site-container";
-
-const inter = Inter({ subsets: ["latin"] });
-const outfit = Outfit({ subsets: ["latin"], weight: "700" });
+import { LegalPage, type LegalSection } from "../components/legal-page";
 
 export const metadata: Metadata = {
   title: "Terms of Service | fliq",
-  description: "The rules for using fliq: your dollar balance, payments, Earn, agents, fees, limits and what we are responsible for.",
+  description:
+    "The rules for using fliq: your dollar balance, payments, Earn, agents, fees, limits and what we are responsible for.",
 };
 
 const UPDATED = "22 December 2026";
 const CONTACT_URL = "https://github.com/FliqLabs/Fliq/issues";
 
-type Section = { title: string; paragraphs?: string[]; items?: string[] };
-
-const sections: Section[] = [
+const sections: LegalSection[] = [
   {
     title: "Who we are",
     paragraphs: [
-      "fliq is run by Entrypoint Labs (\"we\", \"us\"). These terms cover the fliq app and the website at fliq.cash. By creating an account or using fliq you agree to them. If you do not agree, do not use fliq.",
+      'fliq is run by Entrypoint Labs ("we", "us"). These terms cover the fliq app and the website at fliq.cash. By creating an account or using fliq you agree to them. If you do not agree, do not use fliq.',
       "How we handle your data is set out in our Privacy Policy at fliq.cash/privacy.",
     ],
   },
@@ -115,7 +108,7 @@ const sections: Section[] = [
   {
     title: "No warranty",
     paragraphs: [
-      "fliq is new and is provided \"as is\" and \"as available\". We do our best to keep it working and correct, but we do not promise it will always be available, error free or secure, or that any rate or return will be met. Please use small amounts while fliq is in beta.",
+      'fliq is new and is provided "as is" and "as available". We do our best to keep it working and correct, but we do not promise it will always be available, error free or secure, or that any rate or return will be met. Please use small amounts while fliq is in beta.',
     ],
   },
   {
@@ -140,42 +133,20 @@ const sections: Section[] = [
 
 export default function TermsPage() {
   return (
-    <div className={`${inter.className} min-h-screen bg-[#161616] text-white`}>
-      <SiteHeader activeHref="/terms" brandClassName={outfit.className} />
-      <main className={`${siteContainer} pt-[120px] pb-[72px] sm:pt-[125px]`}>
-        <article className="mx-auto max-w-[720px]">
-          <h1 className="text-[clamp(34px,4vw,52px)] leading-[1.2] font-bold tracking-[-0.035em]">Terms of Service</h1>
-          <p className="mt-4 text-sm text-[#a3a3a3]">Last updated {UPDATED}</p>
-          {sections.map(({ title, paragraphs, items }) => (
-            <section key={title} className="mt-10">
-              <h2 className="text-xl font-semibold tracking-[-0.01em]">{title}</h2>
-              {paragraphs?.map((text) => (
-                <p key={text} className="mt-3 text-[16px] leading-[26px] text-[#c9c9c9]">
-                  {text}
-                </p>
-              ))}
-              {items && (
-                <ul className="mt-3 list-disc space-y-2 pl-5 text-[16px] leading-[26px] text-[#c9c9c9]">
-                  {items.map((text) => (
-                    <li key={text}>{text}</li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          ))}
-          <section className="mt-10">
-            <h2 className="text-xl font-semibold tracking-[-0.01em]">Contact</h2>
-            <p className="mt-3 text-[16px] leading-[26px] text-[#c9c9c9]">
-              For any question about these terms, reach the fliq team at{" "}
-              <a href={CONTACT_URL} className="text-white underline underline-offset-4">
-                github.com/FliqLabs/Fliq/issues
-              </a>
-              . Do not post personal or account details in a public issue: say you have an account question and we will give you a private way to send them.
-            </p>
-          </section>
-        </article>
-      </main>
-      <SiteFooter />
-    </div>
+    <LegalPage
+      title="Terms of Service"
+      updated={UPDATED}
+      sections={sections}
+      contact={
+        <>
+          For any question about these terms, reach the fliq team at{" "}
+          <a href={CONTACT_URL} className="text-ink underline underline-offset-4">
+            github.com/FliqLabs/Fliq/issues
+          </a>
+          . Do not post personal or account details in a public issue: say you have an account question and we
+          will give you a private way to send them.
+        </>
+      }
+    />
   );
 }
