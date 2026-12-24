@@ -126,22 +126,24 @@
       animation-range: cover calc(8% + var(--i) * 3%) cover calc(20% + var(--i) * 3%);
     }
 
-    .drift {
-      animation: scroll-drift linear both;
-      animation-timeline: view();
-      animation-range: cover;
-    }
-
     .recede {
       animation: scroll-recede ease-in both;
       animation-timeline: view();
       animation-range: exit 10% exit 100%;
     }
 
-    .unfold {
-      animation: scroll-unfold linear both;
-      animation-timeline: view();
-      animation-range: entry 5% entry 100%;
+    @media (min-width: 64rem) {
+      .drift {
+        animation: scroll-drift linear both;
+        animation-timeline: view();
+        animation-range: cover;
+      }
+
+      .unfold {
+        animation: scroll-unfold linear both;
+        animation-timeline: view();
+        animation-range: entry 5% entry 100%;
+      }
     }
 
     .swell {

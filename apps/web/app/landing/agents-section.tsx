@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { AgentChat } from "./agent-chat";
 import { ScrollTitle } from "./scroll-title";
+import { SoftGlow } from "./soft-glow";
 import { landingContainer, pill } from "./styles";
 
 type Assistant = { name: string; note: string; src: string; tile: string; size: string };
@@ -28,11 +29,11 @@ const assistants: Assistant[] = [
 function Glow() {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-      <div className="absolute -inset-[10%] animate-drift motion-reduce:animate-none">
-        <div className="absolute top-[14%] left-[48%] h-[62%] w-[17%] -rotate-[32deg] rounded-full bg-[#7158ff]/60 blur-[90px]" />
-        <div className="absolute top-[34%] left-[56%] h-[34%] w-[9%] -rotate-[32deg] rounded-full bg-[#d2c4ff]/30 blur-[70px]" />
-        <div className="absolute top-[52%] left-[4%] h-[44%] w-[20%] -rotate-[24deg] rounded-full bg-[#3d2bd9]/65 blur-[100px]" />
-        <div className="absolute top-[4%] left-[80%] h-[40%] w-[18%] rotate-[14deg] rounded-full bg-[#1e2cff]/30 blur-[110px]" />
+      <div className="absolute -inset-[10%] motion-reduce:animate-none lg:animate-drift">
+        <SoftGlow className="top-[4%] left-[10%] h-[80%] w-[90%] -rotate-[32deg] [--glow:rgb(113_88_255/0.34)] lg:left-[40%] lg:w-[34%] lg:[--glow:rgb(113_88_255/0.72)]" />
+        <SoftGlow className="top-[24%] left-[50%] hidden h-[56%] w-[24%] -rotate-[32deg] [--glow:rgb(210_196_255/0.24)] lg:block" />
+        <SoftGlow className="top-[42%] -left-[40%] h-[62%] w-[110%] -rotate-[24deg] [--glow:rgb(61_43_217/0.42)] lg:-left-[4%] lg:w-[36%] lg:[--glow:rgb(61_43_217/0.65)]" />
+        <SoftGlow className="-top-[6%] left-[50%] h-[60%] w-[80%] rotate-[14deg] [--glow:rgb(30_44_255/0.16)] lg:left-[72%] lg:w-[34%] lg:[--glow:rgb(30_44_255/0.28)]" />
       </div>
       <div className="absolute inset-x-0 bottom-0 h-56 bg-linear-to-b from-transparent to-night" />
     </div>
@@ -54,10 +55,10 @@ function AssistantIcon({ assistant, className }: { assistant: Assistant; classNa
 }
 
 const columns = [
-  "lg:col-start-1 [--drift:16px] lg:[--drift:90px]",
-  "lg:col-start-2 [--drift:16px] lg:[--drift:40px]",
-  "lg:col-start-4 [--drift:16px] lg:[--drift:40px]",
-  "lg:col-start-5 [--drift:16px] lg:[--drift:90px]",
+  "lg:col-start-1 [--drift:90px]",
+  "lg:col-start-2 [--drift:40px]",
+  "lg:col-start-4 [--drift:40px]",
+  "lg:col-start-5 [--drift:90px]",
 ];
 
 export function AgentsSection() {
