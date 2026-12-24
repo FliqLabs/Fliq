@@ -6,6 +6,9 @@ struct InviteView: View {
     @State var model: InviteModel
     @State private var addingCode = false
     @State private var shown = false
+    @FestiveLook private var festive
+    /// The Christmas offer is running and the look is on: the hat, the garland and the snow.
+    private var isChristmas: Bool { festive && model.overview?.offer?.isChristmas == true }
 
     var body: some View {
         ScrollView {
@@ -30,6 +33,9 @@ struct InviteView: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
+            .background(alignment: .top) {
+                if isChristmas { Snowfall(count: 26, tint: Color(dark: 0xFFFFFF, light: 0x9FB2CC)).frame(height: 460) }
+            }
         }
         .scrollIndicators(.hidden)
         .safeAreaInset(edge: .bottom) { if model.overview?.link != nil { linkBar.earnRise(shown, order: 1) } }
@@ -52,9 +58,11 @@ struct InviteView: View {
 
     private func hero(_ overview: ReferralOverview) -> some View {
         VStack(spacing: 18) {
+            if let offer = overview.offer { OfferChip(offer: offer).earnRise(shown, order: 0).padding(.bottom, isChristmas ? 14 : 2) }
             HStack(spacing: -14) {
                 PersonAvatar(name: model.profile.displayName ?? model.profile.name ?? "you", photoURL: model.photoURL, size: 72)
                     .overlay(Circle().strokeBorder(Theme.base, lineWidth: 3))
+                    .santaHat(isChristmas, avatar: 72)
                 Circle()
                     .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [5, 5]))
                     .foregroundStyle(Theme.textTertiary)
@@ -86,7 +94,12 @@ struct InviteView: View {
             step(3, "You both get points", "When they move \(ReferralOverview.whole(overview.qualifyUsd)) in their first \(overview.windowDays) days. Points double on fliq Plus.", isLast: true)
         }
         .padding(.horizontal, 16)
+        // Room under the garland, so it never sits on the first step.
+        .padding(.top, isChristmas ? 12 : 0)
         .fliqGlass(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(alignment: .top) {
+            if isChristmas { Garland().padding(.horizontal, -5).offset(y: -12) }
+        }
     }
 
     private func step(_ number: Int, _ title: String, _ text: String, isLast: Bool = false) -> some View {

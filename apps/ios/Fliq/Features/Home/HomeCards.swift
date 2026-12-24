@@ -124,8 +124,10 @@ struct HomeCards: View {
         case .invite:
             if let referrals = environment.referrals {
                 tappable(page, action: { onInvite() }) {
-                    HomeCard(title: "Earn \(PlanOverview.points(referrals.inviterPoints)) per friend", detail: "Share your link, you both get points") {
-                        InviteArt().padding(.trailing, 22)
+                    // During a limited offer the second line says so and when it ends.
+                    let detail = referrals.offer.map { "\($0.title). \($0.endsLine())" } ?? "Share your link, you both get points"
+                    HomeCard(title: "Earn \(PlanOverview.points(referrals.inviterPoints)) per friend", detail: detail) {
+                        InviteArt(isChristmas: referrals.offer?.isChristmas == true).padding(.trailing, 22)
                     }
                 }
             }
@@ -275,12 +277,15 @@ private struct PlusArt: View {
 
 /// Two friends side by side, the second still an outline: the invite that has not been sent yet.
 private struct InviteArt: View {
+    var isChristmas = false
     @Environment(AppEnvironment.self) private var environment
+    @FestiveLook private var festive
 
     var body: some View {
         HStack(spacing: -12) {
             PersonAvatar(name: environment.profile.displayName ?? environment.profile.name ?? "you", size: 48)
                 .overlay(Circle().strokeBorder(Theme.card, lineWidth: 3))
+                .santaHat(festive && isChristmas, avatar: 48)
             Circle()
                 .strokeBorder(style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
                 .foregroundStyle(Theme.textTertiary)
