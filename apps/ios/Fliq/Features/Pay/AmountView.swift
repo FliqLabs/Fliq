@@ -19,6 +19,20 @@ struct AmountView: View {
                     .multilineTextAlignment(.center)
                     .padding(.bottom, 8)
             }
+            if let most = flow.partnerMost {
+                Button("Send $\(Money.dollars(most)) now, the rest after") {
+                    Task {
+                        if await flow.usePartnerMost() { environment.router.push(.payQuote) }
+                    }
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 40)
+                .overlay(Capsule().stroke(Theme.hairline))
+                .padding(.bottom, 10)
+                .accessibilityIdentifier("pay.partnerMost")
+            }
 
             Button {
                 Task {

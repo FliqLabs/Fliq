@@ -4395,6 +4395,13 @@ components:
           type: string
         message:
           type: string
+        max_amount:
+          type: string
+          pattern: "^[0-9]+$"
+          description: >-
+            Only with no_route on a dollar cash-out. The most a payout partner takes in one order right now, in USDC
+            base units, rounded down to a whole dollar. Partners cap orders by the cash they hold, so it changes by the
+            minute.
     Error:
       type: object
       required: [error]

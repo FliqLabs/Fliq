@@ -108,6 +108,8 @@ const SETTLE_AFTER_MS = 2 * 60_000;
 const expired = () => new ApiError(410, "send_expired", "This quote ran out. Get a new one.");
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
+const wholeDollars = (units: bigint) => (units / 10n ** BigInt(USDC_DECIMALS)).toLocaleString("en-US");
+const PAYOUT_CAP_PROBES = 16;
 
 export function createSolanaWallets({
   config,
@@ -481,6 +483,33 @@ export function createSolanaWallets({
     );
   }
 
+  // Partners cap each order by the cash they hold, and Paycrest only answers yes or no, so the cap is found by halving
+  // in whole dollars.
+  async function largestPayout(
+    adapter: ProviderAdapter,
+    corridor: Corridor,
+    refused: bigint,
+  ): Promise<bigint | null> {
+    const dollar = 10n ** BigInt(USDC_DECIMALS);
+    const takes = (units: bigint) =>
+      call(() =>
+        adapter.quote({ quoteId: newId("q"), corridor, source: SOURCE, amount: { side: "send", units } }),
+      ).then(
+        () => true,
+        () => false,
+      );
+    let high = refused / dollar;
+    if (high * dollar === refused) high -= 1n;
+    if (high < 1n || !(await takes(dollar))) return null;
+    let low = 1n;
+    for (let probe = 0; probe < PAYOUT_CAP_PROBES && low < high; probe++) {
+      const middle = (low + high + 1n) / 2n;
+      if (await takes(middle * dollar)) low = middle;
+      else high = middle - 1n;
+    }
+    return low * dollar;
+  }
+
   // The country comes from the institution code; mobile money or bank from the provider's own list for that country.
   async function corridorOf(adapter: ProviderAdapter, institutionCode: string): Promise<Corridor> {
     const country = countryOfInstitution(institutionCode);
@@ -514,14 +543,21 @@ export function createSolanaWallets({
         source: SOURCE,
         amount: { side: "send", units },
       }),
-    ).catch((error) => {
-      if (error instanceof ProviderError && error.kind === "not_supported")
+    ).catch(async (error) => {
+      if (!(error instanceof ProviderError && error.kind === "not_supported")) throw error;
+      const most = await largestPayout(cashOut, corridor, units);
+      if (most === null)
         throw new ApiError(
           422,
           "no_route",
-          `No payout partner takes $${dollars(units)} to ${corridor.currency} right now. Try a smaller amount, or try later.`,
+          `No payout partner takes ${corridor.currency} right now. Try again later.`,
         );
-      throw error;
+      throw new ApiError(
+        422,
+        "no_route",
+        `The most a payout partner takes to ${corridor.currency} right now is $${wholeDollars(most)}.`,
+        { max_amount: most.toString() },
+      );
     });
     const order = await call(() =>
       cashOut.createOrder({
