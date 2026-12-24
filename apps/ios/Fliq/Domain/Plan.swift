@@ -46,6 +46,8 @@ struct PlanOverview: Codable, Sendable, Equatable {
     let history: [Award]
 
     var isPlus: Bool { plan == .plus }
+    /// On Plus, or the payment for it is landing: the app treats both as a member.
+    var isOn: Bool { isPlus || pending }
 
     /// "$9.99" for the button and the small print.
     var price: String { DollarWords.dollars(plus.priceUsd) }
