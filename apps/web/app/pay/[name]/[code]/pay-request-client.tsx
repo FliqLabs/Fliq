@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { addressRetired, USED_UP } from "../../../lib/deposit-address";
 import { ApiError, fliqApi } from "../../../lib/fliq-api";
 
@@ -257,6 +257,20 @@ function WalletOption({ name, code, request }: { name: string; code: string; req
   );
 }
 
+const APP_URL = process.env.NEXT_PUBLIC_IOS_APP_URL ?? "/";
+
+// Safari answers fliq:// with "the address is invalid" when the app isn't installed, so a tap nothing took goes on
+// to the iPhone download.
+function openApp(event: MouseEvent<HTMLAnchorElement>) {
+  event.preventDefault();
+  const href = event.currentTarget.href;
+  const fallback = setTimeout(() => {
+    if (document.visibilityState === "visible") window.location.href = APP_URL;
+  }, 1_500);
+  document.addEventListener("visibilitychange", () => clearTimeout(fallback), { once: true });
+  window.location.href = href;
+}
+
 function FliqOption({ name, code, who }: { name: string; code: string; who: string }) {
   return (
     <Card>
@@ -267,6 +281,7 @@ function FliqOption({ name, code, who }: { name: string; code: string; who: stri
       <a
         // Carries the request, so the app opens on paying it with the amount filled in.
         href={`fliq://pay/${encodeURIComponent(name)}/${encodeURIComponent(code)}`}
+        onClick={openApp}
         className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-white text-sm font-semibold text-black transition hover:bg-[#e6e6e6] sm:w-auto sm:px-8"
       >
         Open fliq
