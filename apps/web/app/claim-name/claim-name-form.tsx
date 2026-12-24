@@ -7,6 +7,7 @@ import { useState, type FormEvent } from "react";
 import { ApiError, fliqApi, type User } from "../lib/fliq-api";
 import { labelPasskey, signInWithPasskey } from "../auth/passkey";
 import { SignInForm } from "../sign-in/sign-in-form";
+import { InviterStep } from "./inviter-step";
 import {
   createNearKey,
   loadNearKey,
@@ -68,6 +69,8 @@ export function ClaimNameForm() {
   const [showRecovery, setShowRecovery] = useState(false);
   const [localError, setLocalError] = useState("");
   const [saving, setSaving] = useState(false);
+  // Set once the name is claimed: the next step asks who invited them, then goes to the wallet.
+  const [askInviter, setAskInviter] = useState(false);
 
   const label = name.trim().toLowerCase();
   const valid = /^[a-z0-9](?:[a-z0-9-]{1,30}[a-z0-9])$/.test(label) && !label.includes("--");
@@ -118,7 +121,7 @@ export function ClaimNameForm() {
       if (isPendingClaim(result)) return;
       await saveNearKey({ ...key, claim: undefined });
       queryClient.setQueryData(["me"], result);
-      router.replace("/wallet");
+      setAskInviter(true);
     },
   });
   const restore = useMutation({
@@ -202,6 +205,10 @@ export function ClaimNameForm() {
         idempotencyKey: crypto.randomUUID(),
       },
     });
+  }
+
+  if (askInviter) {
+    return <InviterStep onDone={() => router.replace("/wallet")} />;
   }
 
   if (account.isPending || (account.isSuccess && savedKey.isPending)) {
