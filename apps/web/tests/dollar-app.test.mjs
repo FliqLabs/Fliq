@@ -5,7 +5,8 @@ import test from "node:test";
 import { dollarModeFrom } from "../app/lib/dollar-flag.ts";
 import { CRYPTO_WORDS, dollars, plainActivity } from "../app/lib/dollar-words.ts";
 import { base64url, stampChallenge, stampFrom } from "../app/lib/passkey-stamp.ts";
-import { againAmount, bubbleStatus, counterparts, quickAmounts, thread } from "../app/lib/dollar-threads.ts";
+import { againAmount, bubbleStatus, counterparts, quickAmounts, thread, withRecent } from "../app/lib/dollar-threads.ts";
+import { SendFailed, STAYS_FRESH_MS, sendDraft } from "../app/lib/dollar-send.ts";
 
 test("the dollar app is off unless the flag says on or mock", () => {
   assert.equal(dollarModeFrom(undefined), "off");
@@ -168,4 +169,68 @@ test("send again offers the last amount that went through, never one that failed
   ]);
   assert.equal(quickAmounts(null).length, 4);
   assert.ok(quickAmounts("12.00").every((quick, index) => index === 0 || !quick.again));
+});
+
+test("people are threaded by fliq name, and rows from no fliq person get no thread", () => {
+  const rows = [
+    { ...item("a", 1, "transfer_out", "Tobi Adeyemi", "5.00"), party: { name: "Tobi Adeyemi", institution: null, near_account: "tobi.fliq.near" } },
+    { ...item("b", 2, "transfer_in", "someone", "1.00", "received"), party: { name: "someone", institution: null, near_account: null } },
+  ];
+  const people = counterparts(rows);
+  assert.deepEqual(people.map((person) => [person.key, person.name, person.handle]), [["person:tobi", "Tobi Adeyemi", "tobi"]]);
+  const merged = withRecent(people, [
+    { near_account: "tobi.fliq.near", display_name: "Tobi", last_paid_at: "2026-01-01T00:00:00Z" },
+    { near_account: "ada.fliq.near", display_name: null, last_paid_at: "2026-01-02T00:00:00Z" },
+  ]);
+  assert.deepEqual(merged.map((person) => person.key), ["person:tobi", "person:ada"]);
+});
+
+const approval = (body) => ({ body, rp_id: "fliq.cash", credential_ids: [] });
+const draft = { send_id: "sos_1", to_name: "Tobi", usd: "5.00", fee_usd: "0.00", receive: { amount: "5.00", currency: "USD" }, approval: approval("first") };
+const apiError = (status, code) => Object.assign(new Error(code), { status, code });
+
+function fakeApi({ approve = [], statuses = ["confirmed"] } = {}) {
+  const calls = [];
+  return {
+    calls,
+    renewSend: async (id) => {
+      calls.push("renew");
+      return { send_id: id, approval: approval("renewed") };
+    },
+    approveSend: async (id, stamp) => {
+      calls.push(`approve:${stamp}`);
+      const next = approve.shift() ?? { send_id: id, state: "sending" };
+      if (next instanceof Error) throw next;
+      return next;
+    },
+    sendStatus: async (id) => {
+      calls.push("status");
+      return { send_id: id, state: statuses.shift() ?? "submitted" };
+    },
+  };
+}
+const deps = (api, now = 0) => ({ api, stamp: async (request) => request.body, now: () => now, wait: async () => {} });
+
+test("a fresh draft is stamped as drafted and followed until it lands", async () => {
+  const api = fakeApi();
+  assert.equal(await sendDraft(draft, 0, deps(api, 1000)), "done");
+  assert.deepEqual(api.calls, ["approve:first", "status"]);
+});
+
+test("an old draft is renewed before the passkey, and one that ran out is renewed and stamped once more", async () => {
+  const stale = fakeApi();
+  await sendDraft(draft, 0, deps(stale, STAYS_FRESH_MS + 1));
+  assert.deepEqual(stale.calls, ["renew", "approve:renewed", "status"]);
+  const expired = fakeApi({ approve: [apiError(410, "send_expired")] });
+  await sendDraft(draft, 0, deps(expired));
+  assert.deepEqual(expired.calls, ["approve:first", "renew", "approve:renewed", "status"]);
+});
+
+test("a refusal throws, a lost answer is looked up and never sent twice", async () => {
+  await assert.rejects(sendDraft(draft, 0, deps(fakeApi({ approve: [apiError(422, "over_daily_limit")] }))), /over_daily_limit/);
+  await assert.rejects(sendDraft(draft, 0, deps(fakeApi({ statuses: ["failed"] }))), SendFailed);
+  const lost = fakeApi({ approve: [new TypeError("Failed to fetch")], statuses: ["submitted", "confirmed"] });
+  assert.equal(await sendDraft(draft, 0, deps(lost)), "done");
+  assert.deepEqual(lost.calls, ["approve:first", "status", "status"]);
+  assert.equal(await sendDraft(draft, 0, deps(fakeApi({ statuses: [] }))), "sending");
 });

@@ -1,28 +1,105 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../../components/app/icons";
 import { Notice, useCopy } from "../../components/app/ui";
-import { dollarApi, type BankTopUp } from "../../lib/dollar-api";
+import { dollarApi, type BankTopUp, type TopUpIdentity } from "../../lib/dollar-api";
 import { dollars } from "../../lib/dollar-words";
+import { ApiError } from "../../lib/fliq-api";
 import { formatMoney } from "../../lib/money";
-import { useDollarBalance } from "./queries";
+import { DollarWalletGate } from "./gate";
+import { dollarKeys, useDollarBalance } from "./queries";
 
-// CBN tier 1 allows ₦50,000 per deposit; higher tiers come with fuller KYC.
-const MAX_NAIRA = 50_000;
+// The API takes ₦2,000 to ₦5,000,000 per top-up (POST /topups/bank).
+const MIN_NAIRA = 2_000;
+const MAX_NAIRA = 5_000_000;
+const QUICK = [10_000, 50_000, 200_000, 1_000_000];
+const OPEN = new Set(["created", "paid_in", "refunding", undefined]);
 
-function BankDetails({ topUp }: { topUp: BankTopUp }) {
+// The exact figure, kobo included: a transfer short by even a few kobo is sent back.
+const exactNaira = (value: string) =>
+  `₦${Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function useNow(enabled: boolean) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(timer);
+  }, [enabled]);
+  return now;
+}
+
+function BankDetails({ first }: { first: BankTopUp }) {
   const copy = useCopy();
-  const payBy = new Date(topUp.pay_by).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const queryClient = useQueryClient();
+  const [sent, setSent] = useState(false);
+  const watched = useQuery({
+    queryKey: ["dollar", "topup", first.topup_id],
+    queryFn: () => dollarApi.topUp(first.topup_id),
+    initialData: first,
+    refetchInterval: (query) => (OPEN.has(query.state.data?.state) ? 5_000 : false),
+  });
+  const topUp = watched.data;
+  const state = topUp.state;
+  const landed = state === "delivered";
+  const received = state === "paid_in";
+  const returned = state === "refunding" || state === "refunded";
+  const now = useNow(!landed && !received && !returned);
+  const closed = state === "expired" || state === "failed" || (state === "created" && now >= Date.parse(topUp.pay_by));
+
+  useEffect(() => {
+    if (landed) {
+      void queryClient.invalidateQueries({ queryKey: dollarKeys.balance });
+      void queryClient.invalidateQueries({ queryKey: dollarKeys.activity });
+    }
+  }, [landed, queryClient]);
+
+  if (landed || received || returned || closed) {
+    const [title, detail] = landed
+      ? ["Added to your balance", `${dollars(topUp.usd)} is ready to spend.`]
+      : received
+        ? ["Your naira arrived", "The dollars land in your balance in a few minutes. You can leave this screen."]
+        : returned
+          ? ["Sent back to your bank", "It didn't go through, so the naira goes back to the account it came from."]
+          : [
+              "This account has closed",
+              "Don't send money to it. Start again for a new account. If you already sent money, keep your bank receipt and contact support.",
+            ];
+    return (
+      <section className="card pad stack" style={{ alignItems: "flex-start" }}>
+        <Icon name={landed ? "check" : received ? "clock" : "info"} size={28} />
+        <h2 style={{ margin: 0 }}>{title}</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          {detail}
+        </p>
+        <Link className="btn ink lg block" href="/wallet">
+          {landed ? "Done" : "Back to Home"}
+        </Link>
+      </section>
+    );
+  }
+
+  const left = Math.max(0, Date.parse(topUp.pay_by) - now);
+  const minutes = Math.floor(left / 60_000);
+  const seconds = Math.floor((left % 60_000) / 1000);
   return (
     <section className="card pad stack">
       <p style={{ margin: 0 }}>
-        Send exactly <b className="num">{formatMoney(topUp.naira, "NGN")}</b> from your bank app by {payBy}.
-        About <b className="num">{dollars(topUp.usd)}</b> lands in your balance.
+        Send exactly <b className="num">{exactNaira(topUp.naira)}</b> from your bank app. You get{" "}
+        <b className="num">{dollars(topUp.usd)}</b>.
       </p>
       <dl className="kv" style={{ margin: 0 }}>
+        <div>
+          <dt>Amount</dt>
+          <dd>
+            <button type="button" className="link num" onClick={() => copy(topUp.naira, "Amount copied")}>
+              {exactNaira(topUp.naira)} <Icon name="copy" size={14} />
+            </button>
+          </dd>
+        </div>
         <div>
           <dt>Bank</dt>
           <dd>{topUp.bank_name}</dd>
@@ -43,12 +120,108 @@ function BankDetails({ topUp }: { topUp: BankTopUp }) {
           <dt>Account name</dt>
           <dd>{topUp.account_name}</dd>
         </div>
+        <div>
+          <dt>Closes in</dt>
+          <dd className="num">
+            {minutes}:{String(seconds).padStart(2, "0")}
+          </dd>
+        </div>
       </dl>
-      <Notice>Pay from an account in your own name. We add it as soon as your bank sends it.</Notice>
-      <Link className="btn line lg block" href="/wallet">
-        Done
-      </Link>
+      <Notice>
+        Pay from an account in your own name. Money from an account in another name goes back to it, and nothing is
+        added.
+      </Notice>
+      {sent ? (
+        <>
+          <Notice tone="good" icon="spin">
+            Waiting for your bank. Your balance updates the moment it lands.
+          </Notice>
+          <Link className="btn line lg block" href="/wallet">
+            Back to Home
+          </Link>
+        </>
+      ) : (
+        <button type="button" className="btn ink lg block" onClick={() => setSent(true)}>
+          I&apos;ve sent it
+        </button>
+      )}
     </section>
+  );
+}
+
+const adultBy = () => {
+  const day = new Date();
+  day.setFullYear(day.getFullYear() - 18);
+  return day.toISOString().slice(0, 10);
+};
+
+function Identity({ busy, onDone }: { busy: boolean; onDone: (identity: TopUpIdentity) => void }) {
+  const [first, setFirst] = useState("");
+  const [last, setLast] = useState("");
+  const [birth, setBirth] = useState("");
+  const [kind, setKind] = useState<"bvn" | "nin">("bvn");
+  const [number, setNumber] = useState("");
+  const ready = first.trim() && last.trim() && birth && birth <= adultBy() && number.length === 11;
+  return (
+    <form
+      className="stack"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!ready) return;
+        onDone({ full_name: `${first.trim()} ${last.trim()}`, birth_date: birth, [kind]: number });
+      }}
+    >
+      <p className="muted" style={{ margin: 0 }}>
+        Once only: your name as your bank has it, your date of birth and your BVN or NIN. The bank partner asks for
+        them to take naira. We keep them encrypted.
+      </p>
+      <div className="grid2">
+        <div className="field">
+          <label htmlFor="kyc-first">First name</label>
+          <input className="inp" id="kyc-first" autoComplete="given-name" value={first} onChange={(event) => setFirst(event.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="kyc-last">Last name</label>
+          <input className="inp" id="kyc-last" autoComplete="family-name" value={last} onChange={(event) => setLast(event.target.value)} />
+        </div>
+      </div>
+      <div className="field">
+        <label htmlFor="kyc-birth">Date of birth</label>
+        <input className="inp" id="kyc-birth" type="date" max={adultBy()} autoComplete="bday" value={birth} onChange={(event) => setBirth(event.target.value)} />
+      </div>
+      <div className="quick">
+        {(["bvn", "nin"] as const).map((option) => (
+          <button
+            key={option}
+            type="button"
+            className={`btn line sm ${kind === option ? "on" : ""}`}
+            onClick={() => setKind(option)}
+          >
+            {option.toUpperCase()}
+          </button>
+        ))}
+      </div>
+      <div className="field">
+        <label htmlFor="kyc-number">{kind.toUpperCase()}</label>
+        <input
+          className="inp num"
+          id="kyc-number"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="11 digits"
+          value={number}
+          onChange={(event) => setNumber(event.target.value.replace(/\D/g, "").slice(0, 11))}
+        />
+        <span className="hint">
+          {kind === "bvn"
+            ? "11 digits, the same number every Nigerian bank has for you."
+            : "11 digits. On your NIN slip, or dial *346#."}
+        </span>
+      </div>
+      <button type="submit" className="btn ink lg block" disabled={!ready || busy}>
+        Get bank details
+      </button>
+    </form>
   );
 }
 
@@ -92,13 +265,29 @@ function Choices({ rate, onBank }: { rate: number | null; onBank: () => void }) 
 }
 
 export function DollarAdd() {
+  return (
+    <DollarWalletGate>
+      <AddScreen />
+    </DollarWalletGate>
+  );
+}
+
+function AddScreen() {
   const balance = useDollarBalance();
   const [byBank, setByBank] = useState(false);
   const [naira, setNaira] = useState("");
+  const [needsIdentity, setNeedsIdentity] = useState(false);
   const amount = Number(naira || 0);
   const rate = balance.data?.home?.currency === "NGN" ? Number(balance.data.home.rate) : null;
   const tooMuch = amount > MAX_NAIRA;
-  const topUp = useMutation({ mutationFn: () => dollarApi.bankTopUp(String(amount)) });
+  const tooLittle = amount > 0 && amount < MIN_NAIRA;
+  const topUp = useMutation({
+    mutationFn: (identity?: TopUpIdentity) => dollarApi.bankTopUp(String(amount), identity),
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === "kyc_required") setNeedsIdentity(true);
+    },
+  });
+  const askedForIdentity = topUp.error instanceof ApiError && topUp.error.code === "kyc_required";
 
   return (
     <div className="page">
@@ -111,7 +300,15 @@ export function DollarAdd() {
       {!byBank ? (
         <Choices rate={rate} onBank={() => setByBank(true)} />
       ) : topUp.data ? (
-        <BankDetails topUp={topUp.data} />
+        <BankDetails first={topUp.data} />
+      ) : needsIdentity ? (
+        <section className="card pad stack">
+          {topUp.isError && !askedForIdentity && <Notice tone="bad">{topUp.error.message}</Notice>}
+          <Identity busy={topUp.isPending} onDone={(identity) => topUp.mutate(identity)} />
+          <button type="button" className="btn ghost block" onClick={() => setNeedsIdentity(false)}>
+            Back
+          </button>
+        </section>
       ) : (
         <section className="card pad stack">
           <div className="field">
@@ -123,22 +320,31 @@ export function DollarAdd() {
               autoComplete="off"
               placeholder="20,000"
               value={naira}
-              onChange={(event) => setNaira(event.target.value.replace(/\D/g, "").slice(0, 7))}
+              onChange={(event) => setNaira(event.target.value.replace(/\D/g, "").replace(/^0+/, "").slice(0, 8))}
             />
+          </div>
+          <div className="quick">
+            {QUICK.map((quick) => (
+              <button key={quick} type="button" className="btn line sm" onClick={() => setNaira(String(quick))}>
+                {formatMoney(quick, "NGN")}
+              </button>
+            ))}
           </div>
           <p className="muted num" style={{ margin: 0 }}>
             {tooMuch
-              ? `Up to ${formatMoney(MAX_NAIRA, "NGN")} at a time for now.`
-              : amount > 0 && rate
-                ? `You get about ${dollars(amount / rate)}`
-                : " "}
+              ? `Up to ${formatMoney(MAX_NAIRA, "NGN")} at a time.`
+              : tooLittle
+                ? `At least ${formatMoney(MIN_NAIRA, "NGN")}.`
+                : amount > 0 && rate
+                  ? `You get about ${dollars(amount / rate)}`
+                  : " "}
           </p>
-          {topUp.isError && <Notice tone="bad">{topUp.error.message}</Notice>}
+          {topUp.isError && !askedForIdentity && <Notice tone="bad">{topUp.error.message}</Notice>}
           <button
             type="button"
             className="btn ink lg block"
-            disabled={amount <= 0 || tooMuch || topUp.isPending}
-            onClick={() => topUp.mutate()}
+            disabled={amount < MIN_NAIRA || tooMuch || topUp.isPending}
+            onClick={() => topUp.mutate(undefined)}
           >
             Get bank details
           </button>

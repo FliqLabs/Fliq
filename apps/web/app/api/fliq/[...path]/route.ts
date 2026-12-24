@@ -62,7 +62,25 @@ const protectedRoutes = new Set([
   "GET me/limits",
   "PUT me/limits",
   "DELETE me/limits/pending",
+  // The dollar account, the same calls the iPhone makes (issues #467 to #471).
+  "GET money/wallet",
+  "POST money/wallet",
+  "POST money/wallet/options",
+  "GET balance",
+  "POST topups/bank",
+  "POST sends/dollars",
+  "GET people/find",
+  "GET plan",
+  "POST plan/plus",
+  "GET referrals",
+  "GET earn",
+  "POST earn/moves",
+  "PUT referrals/inviter",
+  "POST referrals/inviter/match",
 ]);
+
+// Cash out from the dollar balance: every country it pays has a rate, including ones the rates pages don't list.
+for (const code of ["ngn", "kes", "ghs", "ugx", "tzs", "rwf", "zmw"]) publicRoutes.add(`GET rates/usdc/${code}`);
 
 const protectedPatterns: [string, RegExp][] = [
   ["GET", /^payouts\/[^/]+$/],
@@ -78,6 +96,13 @@ const protectedPatterns: [string, RegExp][] = [
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^requests\/[A-Za-z0-9_-]+$/],
   ["DELETE", /^sessions\/[A-Za-z0-9_-]+$/],
+  // The dollar account: sends, add money, cash-outs, invites (issues #467 to #471).
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
+  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
+  ["GET", /^money\/cash-outs\/[A-Za-z0-9_-]+$/],
+  ["GET", /^topups\/[A-Za-z0-9_-]+$/],
+  ["GET", /^referrals\/[a-z0-9_-]+$/],
 ];
 
 // Payment request links are opened by people with no fliq account, so these need no session.

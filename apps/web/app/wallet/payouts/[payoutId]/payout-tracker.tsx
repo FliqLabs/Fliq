@@ -9,6 +9,7 @@ import { Icon } from "../../../components/app/icons";
 import { BigMoney, Chip, Notice, PageState, useCopy } from "../../../components/app/ui";
 import { PROVIDERS } from "../../../lib/assets";
 import { formatMoney, formatRate, formatUsd, fromMinorUnits, toCurrency } from "../../../lib/money";
+import { dollarAppOn } from "../../../lib/dollar-flag";
 import { explorerTxUrl } from "../../../lib/near-explorer";
 import { isFinal, outcomeOf, progress } from "../../../lib/payout-progress";
 import { walletApi, type Institution } from "../../../lib/wallet-api";
@@ -150,7 +151,7 @@ export function PayoutTracker({ payoutId }: { payoutId: string }) {
           </dl>
           {outcome === "paid" && (
             <div style={{ display: "flex", gap: 10, padding: "16px 20px 20px", flexWrap: "wrap" }}>
-              {p.vault_receipt && (
+              {p.vault_receipt && !dollarAppOn && (
                 <a className="btn line" style={{ flex: 1 }} href={explorerTxUrl(p.vault_receipt)} target="_blank" rel="noopener noreferrer">
                   <Icon name="shield" size={17} />
                   Verify on NEAR
