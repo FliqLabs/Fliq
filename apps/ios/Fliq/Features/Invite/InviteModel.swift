@@ -70,6 +70,7 @@ final class InviteCodeModel {
     var problem: String?
     private let api: any ReferralAPI
     private var check: Task<Void, Never>?
+    private var askedForTap = false
 
     init(api: any ReferralAPI, prefilled: InviteLink? = nil) {
         self.api = api
@@ -77,6 +78,17 @@ final class InviteCodeModel {
             text = prefilled.code
             scheduleCheck()
         }
+    }
+
+    /// For a friend who came from an invite link, so they never type the name: the link the app was opened with, or
+    /// else the tap on the invite page from this phone before fliq was installed. Never over what the user typed.
+    func fillIn(opened: InviteLink?) async {
+        guard text.isEmpty else { return }
+        if let opened { return text = opened.code }
+        guard !askedForTap else { return }
+        askedForTap = true
+        guard let code = try? await api.matchTap(), let link = InviteLink(code: code), text.isEmpty else { return }
+        text = link.code
     }
 
     var link: InviteLink? { InviteLink(typed: text) }

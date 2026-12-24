@@ -16,12 +16,14 @@ struct OnboardingView: View {
     private let memory = PasskeyMemory()
     @State private var flow: OnboardingFlow
     @State private var path: [OnboardingStep] = []
+    private let openedInvite: @MainActor () -> InviteLink?
 
     init(environment: AppEnvironment) {
         profile = environment.profile
         accounts = environment.accounts
         isLive = environment.isLive
         api = environment.api
+        openedInvite = { [environment] in environment.pendingInvite }
         _flow = State(initialValue: OnboardingFlow(
             api: environment.api, names: environment.names, isLive: environment.isLive, photos: environment.photos, recovery: environment.recovery,
             referrals: environment.referralAPI, invite: environment.pendingInvite
@@ -46,7 +48,7 @@ struct OnboardingView: View {
         case .claimName:
             ClaimNameView(flow: flow, onContinue: claim)
         case .invite:
-            InviteCodeView(model: flow.invite, onContinue: { path.append(.profile) })
+            InviteCodeView(model: flow.invite, opened: openedInvite(), onContinue: { path.append(.profile) })
         case .profile:
             ProfileSetupView(flow: flow, onContinue: { path.append(.ownAccount) })
         case .ownAccount:

@@ -6,6 +6,17 @@ protocol ReferralAPI: Sendable {
     func setInviter(code: String) async throws -> ReferralJoined
     /// Who a code belongs to. Needs no session.
     func lookup(code: String) async throws -> ReferralJoined
+    /// The code from an invite link this phone opened in Safari before fliq was installed, if any. Taken once.
+    func matchTap() async throws -> String?
+}
+
+extension ReferralAPI {
+    func matchTap() async throws -> String? { nil }
+}
+
+/// `POST /referrals/inviter/match`.
+struct ReferralMatch: Codable, Sendable, Equatable {
+    let code: String?
 }
 
 struct HTTPReferralAPI: ReferralAPI {
@@ -21,6 +32,11 @@ struct HTTPReferralAPI: ReferralAPI {
 
     func lookup(code: String) async throws -> ReferralJoined {
         try await client.send("GET", "referrals/\(code)")
+    }
+
+    func matchTap() async throws -> String? {
+        let match: ReferralMatch = try await client.send("POST", "referrals/inviter/match")
+        return match.code
     }
 }
 

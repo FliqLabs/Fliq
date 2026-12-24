@@ -50,4 +50,34 @@ final class InviteTests: XCTestCase {
         XCTAssertEqual(model.status, .unknown)
         XCTAssertFalse(model.canSave)
     }
+
+    @MainActor
+    func testAFriendFromAnInviteLinkNeverTypesTheName() async {
+        // Tapped on the invite page before installing: the server's match fills the field in.
+        let tapped = InviteCodeModel(api: TappedReferralAPI(code: "tobi"))
+        await tapped.fillIn(opened: nil)
+        XCTAssertEqual(tapped.text, "tobi")
+
+        // The link opened the app: that wins, and the server is not asked.
+        let opened = InviteCodeModel(api: TappedReferralAPI(code: "someone"))
+        await opened.fillIn(opened: InviteLink(code: "Frank"))
+        XCTAssertEqual(opened.text, "frank")
+
+        // A download with no link, or a name already typed, is left alone.
+        let organic = InviteCodeModel(api: TappedReferralAPI(code: nil))
+        await organic.fillIn(opened: nil)
+        XCTAssertEqual(organic.text, "")
+        let typed = InviteCodeModel(api: TappedReferralAPI(code: "tobi"))
+        typed.text = "ada"
+        await typed.fillIn(opened: nil)
+        XCTAssertEqual(typed.text, "ada")
+    }
+}
+
+private struct TappedReferralAPI: ReferralAPI {
+    let code: String?
+    func overview() async throws -> ReferralOverview { try await FixtureReferralAPI().overview() }
+    func setInviter(code: String) async throws -> ReferralJoined { try await FixtureReferralAPI().setInviter(code: code) }
+    func lookup(code: String) async throws -> ReferralJoined { try await FixtureReferralAPI().lookup(code: code) }
+    func matchTap() async throws -> String? { code }
 }

@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// After the name: who invited you. Filled in from the invite link when the app was opened with one. Skipping is
-/// one tap; the code can still be added from Invite friends in the first week.
+/// After the name: who invited you. Filled in when the friend came from an invite link, whether the link opened the
+/// app or was tapped before fliq was installed; typed by hand otherwise. Skipping is one tap; the code can still be
+/// added from Invite friends in the first week.
 struct InviteCodeView: View {
     @Bindable var model: InviteCodeModel
+    /// The invite link the app was opened with, read when the step shows: on a cold start it can land after sign-up began.
+    var opened: InviteLink? = nil
     let onContinue: () -> Void
     @FocusState private var focused: Bool
 
@@ -48,7 +51,10 @@ struct InviteCodeView: View {
                 Button("Skip", action: onContinue).fontWeight(.semibold).accessibilityIdentifier("invite.skip")
             }
         }
-        .onAppear { if model.text.isEmpty { focused = true } }
+        .task {
+            if model.text.isEmpty, opened == nil { focused = true }
+            await model.fillIn(opened: opened)
+        }
     }
 
     /// A refusal is not worth stopping sign-up for: the screen says why, and Skip is right there.
