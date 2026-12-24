@@ -159,7 +159,7 @@ export function Finale() {
           />
           <p className="text-[clamp(56px,9vw,96px)] leading-none font-bold tracking-[-0.04em]">fliq</p>
           <p className="text-[17px] text-[#cfcaf0]">
-            <strong className="font-semibold text-white">Global crypto.</strong> Local money.
+            <strong className="font-semibold text-white">One dollar balance</strong> on your phone.
           </p>
           <h2 className="mt-2 text-2xl font-bold tracking-tight">Start in sandbox. Nothing real moves.</h2>
           <p className="max-w-[440px] text-sm leading-6 text-[#9d97c7]">

@@ -102,7 +102,10 @@ struct HomeView: View {
             }
             .accessibilityLabel("Profile")
             Spacer()
-            Wordmark()
+            HStack(spacing: 6) {
+                Wordmark()
+                if environment.plan?.isOn == true { PlusTag() }
+            }
                 .opacity(environment.flight.isOnHome ? 0 : 1)
                 .blur(radius: environment.flight.isOnHome ? 6 : 0)
                 .animation(.smooth(duration: 0.3), value: environment.flight.isOnHome)
