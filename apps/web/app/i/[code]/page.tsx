@@ -64,7 +64,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
   const start = `start with ${points(invite.friend_points)} after your first ${whole(invite.qualify_usd)}`;
   const description = invite.offer
-    ? `${offerTitle(invite.offer)}, ${offerEndsLine(invite.offer).toLowerCase()}. Join with their link and ${start}.`
+    ? `${offerTitle(invite.offer)}, ${offerEndsLine(invite.offer).replace(/^E/, "e")}. Join with their link and ${start}.`
     : `Join with their link and ${start}.`;
   return { title, description, openGraph: { title, description } };
 }
