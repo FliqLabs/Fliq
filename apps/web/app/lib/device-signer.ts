@@ -1,6 +1,6 @@
 "use client";
 
-import { derivePasskeyKey, loadNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
+import { derivePasskeyKey, loadNearKey, recoverNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
 import { addFullAccessKey, rawPublicKey, submitDelegate, type DelegateAction } from "./near-delegate";
 import { findSigningKey } from "./signing-key";
 import { walletApi, type User } from "./wallet-api";
@@ -99,6 +99,14 @@ function relayWith(account: string, key: Key, build: Parameters<typeof submitDel
 export async function hasDeviceKey(user: User) {
   if (!user.near_account) return false;
   return Boolean(await loadNearKey(user.user_id).catch(() => null));
+}
+
+/** Makes the key in the user's recovery code this browser's key, once the account confirms it is one of its own. */
+export async function restoreDeviceKey(user: User, recoveryCode: string) {
+  const key = await recoverNearKey(recoveryCode);
+  if (!user.near_account || !(await isFullAccessKey(user.near_account, key.publicKey)))
+    throw new Error("This recovery code belongs to another account.");
+  await saveNearKey({ ...key, userId: user.user_id });
 }
 
 /**

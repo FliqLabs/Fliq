@@ -7,6 +7,7 @@ import { BigMoney } from "../../components/app/ui";
 import { formatMoney } from "../../lib/money";
 import { DollarActivityRows } from "./activity-list";
 import { DollarWalletGate } from "./gate";
+import { OldBalanceCard } from "./old-balance";
 import { PeopleRow } from "./people";
 import { useDollarActivity, useDollarBalance } from "./queries";
 
@@ -110,6 +111,7 @@ function HomeScreen() {
       </div>
       <div className="stack">
         <Balance />
+        <OldBalanceCard />
         <PeopleRow />
         <Recent />
       </div>
