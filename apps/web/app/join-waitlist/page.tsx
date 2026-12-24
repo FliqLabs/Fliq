@@ -4,7 +4,7 @@ import WaitlistForm from "./waitlist-form";
 
 export const metadata: Metadata = {
   title: "Join the waitlist | fliq",
-  description: "Get early updates from fliq. Dollars in, local money out.",
+  description: "Get early updates from fliq. One dollar balance on your phone.",
 };
 
 const container = "mx-auto w-full max-w-[1280px] px-5 sm:px-10";
