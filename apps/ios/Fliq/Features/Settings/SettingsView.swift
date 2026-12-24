@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var devices: [DeviceSession] = []
     @State private var limits: Limits?
     @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
+    @AppStorage(Festive.offKey) private var festiveOff = false
 
     private var profile: ProfileStore { environment.profile }
 
@@ -75,6 +76,7 @@ struct SettingsView: View {
                 group {
                     LinkRow(symbol: "arrow.left.arrow.right", title: "Live rates") { showingRates = true }
                     appearanceRow
+                    if Festive.isSeason() { festiveRow }
                     LinkRow(symbol: "rectangle.portrait.and.arrow.right", title: "Sign out", isLast: true) {
                         confirmingSignOut = true
                     }
@@ -181,6 +183,17 @@ struct SettingsView: View {
         }
         .foregroundStyle(Theme.textPrimary)
         .accessibilityLabel("Appearance, \(appearance.title)")
+    }
+
+    /// Only there in the season. Off takes the snow, the lights and the hat away everywhere.
+    private var festiveRow: some View {
+        CardRow {
+            Image(systemName: "snowflake").font(.system(size: 18)).frame(width: 22, height: 22)
+            Toggle("Christmas look", isOn: Binding(get: { !festiveOff }, set: { festiveOff = !$0 }))
+                .tint(Theme.confirmed)
+                .accessibilityIdentifier("settings.festive")
+        }
+        .foregroundStyle(Theme.textPrimary)
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
