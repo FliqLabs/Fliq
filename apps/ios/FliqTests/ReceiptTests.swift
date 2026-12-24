@@ -41,7 +41,7 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(document.reference, payout.payoutId)
         XCTAssertEqual(document.party.first?.value, payout.accountName)
         if let session = payout.bankReference {
-            XCTAssertEqual(document.proof, .bank(session))
+            XCTAssertEqual(document.proof, .bank(session, name: payout.currency.payoutReferenceName))
         }
     }
 
