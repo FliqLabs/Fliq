@@ -11,6 +11,7 @@ import type {
 } from "../../../packages/providers/types.js";
 import { ProviderError } from "../../../packages/providers/errors.js";
 import { findInstitution } from "../../../packages/providers/institutions/translate.js";
+import { institutionCountry } from "./institutions.js";
 import {
   SolanaError,
   TurnkeyError,
@@ -78,10 +79,8 @@ type Draft = {
 // fliq's bank table knows each bank's country. A code it lacks is a Paycrest one, which names its country in letters
 // five and six (MOMOUGPC is Uganda). Older Nigerian accounts carry bare NIBSS codes like "058".
 export function countryOfInstitution(code: string): Country {
-  const known = findInstitution(code)?.country;
-  if (known) return known;
-  const letters = /^[A-Z0-9]{4}([A-Z]{2})[A-Z0-9]{2,5}$/.exec(code.toUpperCase())?.[1] as Country | undefined;
-  return letters && letters in CASH_OUT_CURRENCY ? letters : "NG";
+  const country = institutionCountry(code, findInstitution(code)?.country);
+  return country in CASH_OUT_CURRENCY ? country : "NG";
 }
 
 const CASH_OUT_CURRENCY: Partial<Record<Country, FiatCurrency>> = {

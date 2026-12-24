@@ -37,7 +37,7 @@ export interface QuoteDeps {
 
 export interface QuoteInput {
   token: "usdc" | "usdt";
-  currency: "ngn" | "kes" | "ghs" | "idr" | "php";
+  currency: "ngn" | "kes" | "ghs" | "ugx" | "tzs" | "rwf" | "zmw" | "idr" | "php";
   amount: string;
   payout_type?: PayoutType;
   source_chain?: string;
@@ -49,6 +49,10 @@ export const COUNTRY: Record<QuoteInput["currency"], Country> = {
   ngn: "NG",
   kes: "KE",
   ghs: "GH",
+  ugx: "UG",
+  tzs: "TZ",
+  rwf: "RW",
+  zmw: "ZM",
   idr: "ID",
   php: "PH",
 };

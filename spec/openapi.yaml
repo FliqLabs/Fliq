@@ -236,7 +236,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [ng, ke, gh, id, ph]
+            enum: [ng, ke, gh, ug, tz, rw, zm, id, ph]
             default: ng
       responses:
         "200":
@@ -3228,7 +3228,7 @@ components:
       required: true
       schema:
         type: string
-        enum: [ngn, kes, ghs, idr, php]
+        enum: [ngn, kes, ghs, ugx, tzs, rwf, zmw, idr, php]
   responses:
     Error:
       description: Error
@@ -3439,7 +3439,7 @@ components:
               type: string
             currency:
               type: string
-              enum: [USD, NGN, KES, USDC, USDT]
+              enum: [USD, NGN, KES, GHS, UGX, TZS, RWF, ZMW, USDC, USDT]
         crossing_id:
           type: [string, "null"]
           description: For a send to another network, the crossing to follow with GET /sends/{sendId}. Null otherwise.
@@ -4024,7 +4024,7 @@ components:
           enum: [usdc, usdt]
         currency:
           type: string
-          enum: [ngn, kes, ghs, idr, php]
+          enum: [ngn, kes, ghs, ugx, tzs, rwf, zmw, idr, php]
         amount:
           type: string
           description: Token amount as a decimal string, never a float. With mode receive it is the local amount the recipient gets.
@@ -5414,7 +5414,7 @@ components:
       enum: [wallet, payroll, marketplace, agent, other]
     PayoutCountry:
       type: string
-      enum: [ng, ke, gh, id, ph]
+      enum: [ng, ke, gh, ug, tz, rw, zm, id, ph]
     WorkspaceRequest:
       type: object
       required: [name, use_case, countries]
@@ -5687,7 +5687,7 @@ components:
           type: string
         country:
           type: string
-          enum: [ng, ke, gh, id, ph]
+          enum: [ng, ke, gh, ug, tz, rw, zm, id, ph]
           default: ng
         account_name:
           type: string
@@ -5810,7 +5810,7 @@ components:
           type: string
         country:
           type: string
-          enum: [ng, ke, gh, id, ph]
+          enum: [ng, ke, gh, ug, tz, rw, zm, id, ph]
           description: Where the account is, so it is paid in its own currency
         created_at:
           type: string
@@ -5826,7 +5826,7 @@ components:
           description: The bank's name, the same as bank.name
         currency:
           type: string
-          enum: [NGN, KES, GHS, IDR, PHP]
+          enum: [NGN, KES, GHS, UGX, TZS, RWF, ZMW, IDR, PHP]
           description: The currency the account is paid in
     RecipientList:
       type: object
