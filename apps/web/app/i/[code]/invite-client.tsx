@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent } from "react";
 
 type Props = {
   code: string;
@@ -27,6 +27,18 @@ export function InviteClient({ code, who, photoURL, friendPoints, qualifyUSD, ap
     } catch {
       setCopied(false);
     }
+  }
+
+  // Safari answers fliq:// with "the address is invalid" when the app isn't installed, so the app link is the
+  // secondary choice and falls through to the iPhone download when nothing took the tap.
+  function openApp(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    void copy();
+    const fallback = setTimeout(() => {
+      if (document.visibilityState === "visible") window.location.href = appURL;
+    }, 1_500);
+    document.addEventListener("visibilitychange", () => clearTimeout(fallback), { once: true });
+    window.location.href = `fliq://invite/${encodeURIComponent(code)}`;
   }
 
   return (
@@ -63,13 +75,18 @@ export function InviteClient({ code, who, photoURL, friendPoints, qualifyUSD, ap
       </div>
 
       <a
-        href={`fliq://invite/${encodeURIComponent(code)}`}
+        href={appURL}
+        onClick={() => void copy()}
         className="mt-8 inline-flex h-12 w-full max-w-sm items-center justify-center rounded-full bg-white text-sm font-medium text-black"
       >
-        Open fliq
+        Get fliq for iPhone
       </a>
-      <a href={appURL} className="mt-3 text-sm text-[#a3a3a3] underline-offset-4 hover:underline">
-        Don’t have fliq yet? Get it for iPhone
+      <a
+        href={`fliq://invite/${encodeURIComponent(code)}`}
+        onClick={openApp}
+        className="mt-3 text-sm text-[#a3a3a3] underline-offset-4 hover:underline"
+      >
+        Already have fliq? Open it
       </a>
     </>
   );
