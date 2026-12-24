@@ -187,11 +187,13 @@ export function createReferrals(deps: ReferralDeps) {
       });
     },
 
-    // Who a code belongs to, for the invite page. Only what the person already shows to anyone who pays them.
+    // Who a code belongs to, for the invite page and the apps' invite step. Only what the person already shows to
+    // anyone who pays them. The apps read `inviter` (ReferralJoined in the spec); the invite page reads the same
+    // fields at the top level, so both stay.
     async lookup(unitOfWork: Unit, code: unknown) {
       return unitOfWork(async (tx) => {
         const user = await byCode(tx, code);
-        return { ...person(user), ...rewardTerms() };
+        return { inviter: person(user), ...person(user), ...rewardTerms() };
       });
     },
 
