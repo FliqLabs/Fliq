@@ -70,6 +70,9 @@ const protectedRoutes = new Set([
   "POST topups/bank",
   "POST sends/dollars",
   "GET people/find",
+  "GET plan",
+  "POST plan/plus",
+  "GET referrals",
 ]);
 
 const protectedPatterns: [string, RegExp][] = [
@@ -81,6 +84,7 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^relays\/[A-Za-z0-9_-]+$/],
   ["GET", /^deposits\/[A-Za-z0-9_-]+$/],
   ["GET", /^sends\/[A-Za-z0-9_-]+$/],
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
   ["DELETE", /^recipients\/[A-Za-z0-9_-]+$/],
   ["PATCH", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
@@ -90,7 +94,6 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^topups\/[A-Za-z0-9_-]+$/],
   ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
   ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
-  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
 ];
 
 // Payment request links are opened by people with no fliq account, so these need no session.
