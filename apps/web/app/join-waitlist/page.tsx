@@ -42,7 +42,7 @@ function HeroCopy() {
           early.
         </span>
       </h1>
-      <p className="mb-3 text-lg font-semibold tracking-tight sm:text-xl">Global crypto. Local money.</p>
+      <p className="mb-3 text-lg font-semibold tracking-tight sm:text-xl">One dollar balance on your phone.</p>
       <p className="max-w-[460px] text-[15px] leading-relaxed text-zinc-400 sm:text-[17px]">
         A better way to move from stablecoins to money you can use is on its way. Join the list and follow
         what comes next.
