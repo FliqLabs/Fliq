@@ -2829,6 +2829,8 @@ export interface components {
         ErrorBody: {
             code: string;
             message: string;
+            /** @description Only with no_route on a dollar cash-out. The most a payout partner takes in one order right now, in USDC base units, rounded down to a whole dollar. Partners cap orders by the cash they hold, so it changes by the minute. */
+            max_amount?: string;
         };
         Error: {
             error: components["schemas"]["ErrorBody"];

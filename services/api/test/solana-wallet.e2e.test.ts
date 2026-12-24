@@ -22,7 +22,7 @@ import { ProviderError } from "../packages/providers/errors.js";
 import { createWebhookHandler } from "../apps/api/src/webhooks.js";
 import { encrypt, keyedHash } from "../packages/db/src/crypto.js";
 import { DEFAULT_ROUTING_CONFIG, NO_SIGNALS } from "../packages/domain/routing.js";
-import type { OrderStatus, ProviderAdapter } from "../packages/providers/types.js";
+import type { OrderStatus, ProviderAdapter, QuoteRequest } from "../packages/providers/types.js";
 import {
   usdcAccountOf,
   SolanaError,
@@ -1289,6 +1289,32 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       expect(reply.statusCode).toBe(502);
     } finally {
       paycrest.createOrder = original;
+    }
+  });
+
+  it("names the most a payout partner takes when a cash-out is too big for every partner", async () => {
+    const user = await holder("capped", 100n);
+    const recipientId = await savedBank(user.userId);
+    const original = paycrest.quote;
+    const cap = 37n * DOLLAR + 500_000n;
+    paycrest.quote = async (request: QuoteRequest) => {
+      if (request.amount.side === "send" && request.amount.units > cap)
+        throw new ProviderError("paycrest", "quote", "not_supported", "no provider for this swap");
+      return original(request);
+    };
+    try {
+      const reply = await call(user.access, "POST", "/sends/dollars", {
+        to: { recipient_id: recipientId },
+        usd: "80",
+      });
+      expect(reply.statusCode).toBe(422);
+      expect(reply.json().error).toEqual({
+        code: "no_route",
+        message: "The most a payout partner takes to NGN right now is $37.",
+        max_amount: (37n * DOLLAR).toString(),
+      });
+    } finally {
+      paycrest.quote = original;
     }
   });
 

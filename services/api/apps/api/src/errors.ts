@@ -37,6 +37,7 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: ErrorCode,
     message: string,
+    readonly extra?: { max_amount?: string },
   ) {
     super(message);
   }

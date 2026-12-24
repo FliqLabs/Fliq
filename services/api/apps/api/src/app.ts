@@ -71,8 +71,8 @@ export interface AppDeps {
 const pricesCashOut = (url: string | undefined) =>
   url === "/v1/quotes" || url === "/v1/rates/:token/:currency";
 
-function errorBody(code: string, message: string) {
-  return { error: { code, message } };
+function errorBody(code: string, message: string, extra?: { max_amount?: string }) {
+  return { error: { code, message, ...extra } };
 }
 
 function bearerToken(request: FastifyRequest): string | null {
@@ -134,7 +134,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           `cash-out quotes are failing: 3 "no route" answers in 10 minutes on ${where(request)}. Users see "No quote right now".`,
         );
       }
-      return reply.status(error.status).send(errorBody(error.code, error.message));
+      return reply.status(error.status).send(errorBody(error.code, error.message, error.extra));
     }
     if (error.validation) {
       const where = error.validation[0]?.instancePath || "body";
