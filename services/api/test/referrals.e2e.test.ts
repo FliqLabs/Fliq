@@ -106,6 +106,7 @@ describe.skipIf(!enabled)("invite friends", () => {
       points: 0,
     });
     expect(await referrals().lookup(unit, inviter.name)).toMatchObject({
+      inviter: { name: inviter.name },
       name: inviter.name,
       friend_points: 50,
       qualify_usd: "5.00",
