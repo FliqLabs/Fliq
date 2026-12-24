@@ -77,10 +77,10 @@ struct SecurityView: View {
 
                 SectionLabel(text: "Sending").padding(.top, 24)
                 card {
-                    InfoRow(symbol: nil, title: "Face ID to send", value: "Always on")
-                    InfoRow(symbol: nil, title: "Face ID for agents' limits", value: "Always on", isLast: true)
+                    InfoRow(symbol: nil, title: "Confirms each send", value: "Passkey, \(LockBiometry.name)")
+                    InfoRow(symbol: nil, title: "Changes agents' limits", value: "Passkey, \(LockBiometry.name)", isLast: true)
                 }
-                Text("Nothing leaves your balance, and no agent's limits change, without Face ID or your passcode.")
+                Text("Your passkey signs every send and every change to an agent's limits. It opens with \(LockBiometry.name) or your iPhone passcode, so no one else can move your money, fliq included. It is separate from App lock, which only keeps the app closed.")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.textTertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
