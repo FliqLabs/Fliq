@@ -3,6 +3,8 @@ import { Suspense } from "react";
 import { SiteFooter } from "../../components/site-footer";
 import { SiteHeader } from "../../components/site-header";
 import { siteContainer } from "../../components/site-container";
+import { Snow } from "../../components/festive";
+import { isChristmas, offerEnded, offerEndsLine, offerTitle, type ReferralOffer } from "../../lib/offer";
 import { InviteClient } from "./invite-client";
 
 const API_BASE = process.env.FLIQ_API_BASE_URL ?? "https://api-mainnet-64d65ef4.up.railway.app/v1";
@@ -16,7 +18,15 @@ type Invite = {
   friend_usd: string;
   friend_points: number;
   qualify_usd: string;
+  // A limited offer and whether invites still take new friends. Replies from before the offer have neither.
+  offer?: ReferralOffer | null;
+  open?: boolean;
 };
+
+// Closed when the API says so, and also once the end time has passed, in case the reply was a moment old.
+function isOpen(invite: Invite) {
+  return invite.open !== false && !offerEnded(invite.offer);
+}
 
 type PageProps = { params: Promise<{ code: string }> };
 
@@ -48,13 +58,20 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   if (!invite) return { title: "Join fliq" };
   const who = invite.display_name ?? `@${invite.name}`;
   const title = `${who} invited you to fliq`;
-  const description = `Join with their link and start with ${points(invite.friend_points)} after your first ${whole(invite.qualify_usd)}.`;
+  if (!isOpen(invite)) {
+    const description = "This invite offer has ended. You can still get fliq, one dollar account for everything.";
+    return { title, description, openGraph: { title, description } };
+  }
+  const start = `start with ${points(invite.friend_points)} after your first ${whole(invite.qualify_usd)}`;
+  const description = invite.offer
+    ? `${offerTitle(invite.offer)}, ${offerEndsLine(invite.offer).toLowerCase()}. Join with their link and ${start}.`
+    : `Join with their link and ${start}.`;
   return { title, description, openGraph: { title, description } };
 }
 
 export default function InvitePage({ params }: PageProps) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#0b0b0b] text-white">
+    <div className="relative isolate flex min-h-screen flex-col bg-[#0b0b0b] text-white">
       <SiteHeader />
       <main className={`${siteContainer} flex flex-1 flex-col items-center pb-20 pt-28 text-center`}>
         <Suspense fallback={<p className="text-sm text-[#999]">Looking up the invite…</p>}>
@@ -85,15 +102,25 @@ async function Invite({ params }: PageProps) {
       </>
     );
   }
+  const open = isOpen(invite);
+  const offer = invite.offer ?? null;
+  const festive = open && isChristmas(offer);
   return (
-    <InviteClient
-      code={code.toLowerCase()}
-      who={invite.display_name ?? `@${invite.name}`}
-      photoURL={invite.photo_url}
-      friendPoints={points(invite.friend_points)}
-      qualifyUSD={whole(invite.qualify_usd)}
-      appURL={APP_URL}
-      tapURL={`${API_BASE}/referrals/clicks/${encodeURIComponent(code.toLowerCase())}`}
-    />
+    <>
+      {festive && <Snow />}
+      <InviteClient
+        code={code.toLowerCase()}
+        who={invite.display_name ?? `@${invite.name}`}
+        photoURL={invite.photo_url}
+        friendPoints={points(invite.friend_points)}
+        qualifyUSD={whole(invite.qualify_usd)}
+        appURL={APP_URL}
+        tapURL={`${API_BASE}/referrals/clicks/${encodeURIComponent(code.toLowerCase())}`}
+        open={open}
+        offer={offer}
+        // Worked out here, on the server, so the page and the browser never disagree about the day.
+        offerEnds={offer ? offerEndsLine(offer) : null}
+      />
+    </>
   );
 }

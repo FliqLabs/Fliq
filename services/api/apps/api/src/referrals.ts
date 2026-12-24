@@ -23,7 +23,23 @@ export type ReferralConfig = {
   windowDays: number;
   lifetimeCap: number;
   linkBase: string;
+  // A limited offer: invites are open until it ends, and the apps dress the invite screens for it by name.
+  offer: ReferralOffer | null;
 };
+
+export type ReferralOffer = { name: string; endsAt: Date };
+
+// FLIQ_REFERRAL_OFFER names the offer (christmas) and FLIQ_REFERRAL_OFFER_ENDS_AT is when it stops, an ISO time.
+// Both are needed; a date that does not parse means no offer, so a typo never closes invites by accident.
+export function referralOfferFrom(env: NodeJS.ProcessEnv): ReferralOffer | null {
+  const name = env.FLIQ_REFERRAL_OFFER?.trim().toLowerCase();
+  const raw = env.FLIQ_REFERRAL_OFFER_ENDS_AT?.trim() ?? "";
+  // A full ISO time with its zone only. Date() reads loose text such as "3 Jan" as the year 2001.
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/.test(raw)) return null;
+  const endsAt = new Date(raw);
+  if (!name || !/^[a-z0-9_-]{1,24}$/.test(name) || Number.isNaN(endsAt.getTime())) return null;
+  return { name, endsAt };
+}
 
 const usd = (value: string | undefined, fallback: string) =>
   parseUnits(value ?? fallback, USDC_DECIMALS) ?? 0n;
@@ -37,6 +53,7 @@ export function referralConfigFrom(env: NodeJS.ProcessEnv): ReferralConfig {
     windowDays: Number(env.FLIQ_REFERRAL_WINDOW_DAYS ?? 14),
     lifetimeCap: Number(env.FLIQ_REFERRAL_LIFETIME_CAP ?? 50),
     linkBase: env.FLIQ_REFERRAL_LINK_BASE ?? "https://fliq.cash",
+    offer: referralOfferFrom(env),
   };
 }
 
@@ -104,6 +121,11 @@ export function createReferrals(deps: ReferralDeps) {
   const clickKey = (ip: string) =>
     "invite-click:" + createHmac("sha256", config.accessSecret).update(networkOf(ip)).digest("hex");
 
+  // Invites take new friends while the feature is on and, when there is a limited offer, until it ends. Friends who
+  // joined before the end still earn their points afterwards (qualify below only looks at plan.enabled).
+  const isOpen = () => plan.enabled && (!plan.offer || now().getTime() < plan.offer.endsAt.getTime());
+  const offer = () => (plan.offer ? { name: plan.offer.name, ends_at: plan.offer.endsAt.toISOString() } : null);
+
   const label = (nearAccount: string) => nearAccount.split(".")[0] ?? nearAccount;
   const linkFor = (code: string) => `${plan.linkBase}/i/${code}`;
 
@@ -155,7 +177,8 @@ export function createReferrals(deps: ReferralDeps) {
         const usdOf = (rows: { units: bigint }[]) =>
           dollars(rows.reduce((total, row) => total + row.units, 0n));
         return {
-          enabled: plan.enabled,
+          enabled: isOpen(),
+          offer: offer(),
           code,
           link: code ? linkFor(code) : null,
           inviter_usd: "0.00",
@@ -193,13 +216,13 @@ export function createReferrals(deps: ReferralDeps) {
     async lookup(unitOfWork: Unit, code: unknown) {
       return unitOfWork(async (tx) => {
         const user = await byCode(tx, code);
-        return { inviter: person(user), ...person(user), ...rewardTerms() };
+        return { inviter: person(user), ...person(user), ...rewardTerms(), offer: offer(), open: isOpen() };
       });
     },
 
     // The invite page saw a tap on this code. Unknown codes are refused so the store only holds real ones.
     async recordClick(unitOfWork: Unit, code: unknown, ip: string) {
-      if (!plan.enabled) return;
+      if (!isOpen()) return;
       const inviter = await unitOfWork((tx) => byCode(tx, code));
       if (inviter.nearAccount) await clicks.put(clickKey(ip), label(inviter.nearAccount), CLICK_TTL_SECONDS);
     },
@@ -207,7 +230,7 @@ export function createReferrals(deps: ReferralDeps) {
     // A new user on the invite step: the code from a tap on this network in the last two hours, if any. Taken once,
     // and only while this user may still say who invited them.
     async matchClick(unitOfWork: Unit, userId: string, ip: string) {
-      if (!plan.enabled) return { code: null };
+      if (!isOpen()) return { code: null };
       const allowed = await unitOfWork(async (tx) => {
         const me = await tx.user.findUniqueOrThrow({ where: { id: userId } });
         const mine = await tx.referral.findUnique({ where: { userId } });
@@ -222,6 +245,7 @@ export function createReferrals(deps: ReferralDeps) {
     // A new user says who invited them. Once, and only soon after making the account.
     async setInviter(unitOfWork: Unit, userId: string, code: unknown) {
       if (!plan.enabled) throw new ApiError(503, "route_unavailable", "Invites are not open yet.");
+      if (!isOpen()) throw conflict("This invite offer has ended.");
       return unitOfWork(async (tx) => {
         const inviter = await byCode(tx, code);
         if (inviter.id === userId) throw invalidRequest("That is your own code.");
@@ -236,7 +260,7 @@ export function createReferrals(deps: ReferralDeps) {
           if (isUniqueViolation(error)) throw conflict("An invite code is already on this account.");
           throw error;
         }
-        return { inviter: person(inviter), ...rewardTerms() };
+        return { inviter: person(inviter), ...rewardTerms(), offer: offer(), open: true };
       });
     },
 

@@ -2428,8 +2428,17 @@ export interface components {
             /** @description Points this friend earned the inviter */
             points: number;
         };
+        /** @description A limited invite offer. Invites take new friends until ends_at; after that enabled and open are false. The apps dress the invite screens by name (christmas) and show any other name as a plain limited offer. */
+        ReferralOffer: {
+            /** @description christmas, for the offer that ends on 3 January 2027 */
+            name: string;
+            /** Format: date-time */
+            ends_at: string;
+        };
         ReferralOverview: {
+            /** @description False when invites are off, and once a limited offer has ended */
             enabled: boolean;
+            offer?: components["schemas"]["ReferralOffer"] | null;
             /** @description Null until the user has a fliq name */
             code: string | null;
             link: string | null;
@@ -2471,6 +2480,9 @@ export interface components {
             friend_usd: string;
             friend_points: number;
             qualify_usd: string;
+            offer?: components["schemas"]["ReferralOffer"] | null;
+            /** @description False once a limited offer has ended, so the invite page can say so */
+            open?: boolean;
         };
         PlanOverview: {
             enabled: boolean;

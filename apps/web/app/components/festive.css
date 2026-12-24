@@ -1,0 +1,110 @@
+/* The Christmas dress for the invite pages: an offer chip, a string of lights and falling snow. Shared by the
+   public invite page (dark) and the wallet invite screen (light or dark), so colours lean on currentColor. */
+
+.fliq-offer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+}
+.fliq-offer-chip .ends {
+  font-weight: 500;
+  opacity: 0.66;
+}
+.fliq-offer-chip .sep {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.4;
+}
+.fliq-offer-chip.ended {
+  opacity: 0.7;
+}
+
+/* A wire with bulbs, drawn in 40px scallops and cropped to whatever it hangs on. */
+.fliq-lights {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 26px;
+  display: flex;
+  justify-content: center;
+  overflow: hidden;
+  pointer-events: none;
+  color: color-mix(in srgb, currentColor 34%, transparent);
+  /* The wire fades out at both ends, so no bulb is cut in half by the card's corner. */
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 26px, #000 calc(100% - 26px), transparent);
+}
+.fliq-lights svg {
+  flex: none;
+  overflow: visible;
+}
+.fliq-lights .bulb {
+  animation: fliq-twinkle 2.8s ease-in-out infinite;
+  animation-delay: var(--d, 0s);
+}
+@keyframes fliq-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+/* Snow sits behind the page: its parent needs `position: relative; isolation: isolate`. */
+.fliq-snow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  color: #ffffff;
+}
+.fliq-snow.themed {
+  color: var(--dim, #a3a3ad);
+}
+.fliq-snow i {
+  position: absolute;
+  top: -12px;
+  left: var(--x);
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  /* Soft at the edge, so a flake behind a line of text never reads as a full stop. */
+  background: radial-gradient(circle, currentColor 0 30%, transparent 72%);
+  opacity: var(--o);
+  animation: fliq-snowfall var(--t) linear infinite;
+  animation-delay: var(--d);
+  will-change: transform;
+}
+@keyframes fliq-snowfall {
+  from {
+    transform: translate3d(0, -4vh, 0);
+  }
+  to {
+    transform: translate3d(var(--w), 108vh, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fliq-snow {
+    display: none;
+  }
+  .fliq-lights .bulb {
+    animation: none;
+  }
+}

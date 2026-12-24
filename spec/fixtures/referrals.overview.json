@@ -1,5 +1,6 @@
 {
   "enabled": true,
+  "offer": { "name": "christmas", "ends_at": "2027-01-03T22:59:59Z" },
   "code": "tobi",
   "link": "https://fliq.cash/i/tobi",
   "inviter_usd": "0.00",
