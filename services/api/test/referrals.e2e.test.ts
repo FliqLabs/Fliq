@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { loadConfig } from "../apps/api/src/config.js";
 import { createDatabase, unitOf } from "../apps/api/src/db.js";
 import { createPlans, planConfigFrom } from "../apps/api/src/plans.js";
+import { specProblems } from "./spec-shape.js";
 import {
   JOIN_WINDOW_MS,
   POINTS_KIND,
@@ -95,6 +96,7 @@ describe.skipIf(!enabled)("invite friends", () => {
     const inviter = await person();
     const friend = await person();
     const before = await referrals().overview(unit, inviter.id);
+    expect(specProblems("ReferralOverview", before)).toEqual([]);
     expect(before).toMatchObject({
       enabled: true,
       code: inviter.name,
@@ -105,6 +107,7 @@ describe.skipIf(!enabled)("invite friends", () => {
       invited: 0,
       points: 0,
     });
+    expect(specProblems("ReferralJoined", await referrals().lookup(unit, inviter.name))).toEqual([]);
     expect(await referrals().lookup(unit, inviter.name)).toMatchObject({
       inviter: { name: inviter.name },
       name: inviter.name,
@@ -121,12 +124,14 @@ describe.skipIf(!enabled)("invite friends", () => {
     });
     const joined = await referrals().setInviter(unit, friend.id, inviter.name.toUpperCase());
     expect(joined.inviter.name).toBe(inviter.name);
+    expect(specProblems("ReferralJoined", joined)).toEqual([]);
     expect(joined.friend_points).toBe(50);
     await expect(referrals().setInviter(unit, friend.id, inviter.name)).rejects.toMatchObject({
       status: 409,
     });
 
     const after = await referrals().overview(unit, inviter.id);
+    expect(specProblems("ReferralOverview", after)).toEqual([]);
     expect(after.invited).toBe(1);
     expect(after.friends[0]).toMatchObject({ name: friend.name, status: "joined", points: 0 });
     expect((await referrals().overview(unit, friend.id)).inviter).toMatchObject({ name: inviter.name });
