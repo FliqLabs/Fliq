@@ -10,6 +10,7 @@ import { recoverNearKey, saveNearKey } from "../../claim-name/near-key";
 import { Icon } from "../../components/app/icons";
 import { ThemeSwitch } from "../../components/app/theme";
 import { Avatar, Chip, Notice, PageState, Spinner, Toggle, useCopy, useToast } from "../../components/app/ui";
+import { dollarAppOn } from "../../lib/dollar-flag";
 import { fliqApi } from "../../lib/fliq-api";
 import { hasDeviceKey, NoDeviceKeyError } from "../../lib/device-signer";
 import { signInWithPasskey } from "../../auth/passkey";
@@ -21,7 +22,7 @@ import { when } from "../activity-ui";
 const NOTIFICATIONS: { key: keyof Omit<NotificationSettings, "rate_alert">; title: string; detail: string }[] = [
   { key: "received", title: "Money lands", detail: "A deposit, a paid request or a fliq transfer" },
   { key: "payout_paid", title: "A payout is paid", detail: "With the bank reference" },
-  { key: "payout_refunded", title: "A payout comes back", detail: "When a provider cannot pay and your vault is refunded" },
+  { key: "payout_refunded", title: "A payout comes back", detail: "When a provider cannot pay and the money comes back to you" },
   { key: "agent_paid", title: "An agent pays someone", detail: "Each payout an agent makes" },
   { key: "agent_refused", title: "Your vault refuses an agent", detail: "When a request goes over its limits" },
   { key: "cap_almost_reached", title: "An agent nears its daily limit", detail: "At 80% of the cap" },
@@ -103,7 +104,7 @@ function Profile() {
             <Icon name="link" size={17} />
           </span>
           <div className="t">
-            <b>{me.data.near_account}</b>
+            <b>{dollarAppOn ? `@${me.data.near_account.split(".")[0]}` : me.data.near_account}</b>
             <span>Your fliq name. Anyone on fliq can pay you with it, instantly and free.</span>
           </div>
           <button type="button" className="btn line sm" onClick={() => copy(me.data.near_account!, "fliq name copied")}>
@@ -164,7 +165,7 @@ function Preferences() {
           <img src={CURRENCIES[currency].flag} alt="" style={{ width: 36, height: 36, borderRadius: "50%" }} />
           <div className="t">
             <b>Home currency</b>
-            <span>Used for estimates. Your vault always holds USDC.</span>
+            <span>{dollarAppOn ? "Used for estimates. Your balance is always in dollars." : "Used for estimates. Your vault always holds USDC."}</span>
           </div>
           <select
             className="inp"
@@ -203,7 +204,7 @@ function Preferences() {
           </div>
         )}
         {current &&
-          NOTIFICATIONS.map((item) => (
+          NOTIFICATIONS.filter((item) => !dollarAppOn || !item.key.startsWith("agent") && item.key !== "cap_almost_reached").map((item) => (
             <div key={item.key}>
               <span className="icw">
                 <Icon name="bell" size={17} />
@@ -452,7 +453,8 @@ export function AccountPage() {
         </div>
       </section>
       <div className="set-h">Security</div>
-      <DeviceKey />
+      {/* The NEAR signing key. The dollar account signs each send with the passkey instead. */}
+      {!dollarAppOn && <DeviceKey />}
       <Security />
       <section className="card set">
         <div>
@@ -461,7 +463,7 @@ export function AccountPage() {
           </span>
           <div className="t">
             <b>Sign out</b>
-            <span>Signs out this browser. Your vault is not affected.</span>
+            <span>{dollarAppOn ? "Signs out this browser. Your money is not affected." : "Signs out this browser. Your vault is not affected."}</span>
           </div>
           <button type="button" className="btn danger sm" disabled={logout.isPending} onClick={() => logout.mutate()}>
             Sign out

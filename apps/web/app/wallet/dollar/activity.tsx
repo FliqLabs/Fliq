@@ -1,10 +1,20 @@
 "use client";
 
 import { DollarActivityRows } from "./activity-list";
-import { useDollarActivity } from "./queries";
+import { DollarWalletGate } from "./gate";
+import { useAllDollarActivity } from "./queries";
 
 export function DollarActivity() {
-  const activity = useDollarActivity();
+  return (
+    <DollarWalletGate>
+      <ActivityScreen />
+    </DollarWalletGate>
+  );
+}
+
+function ActivityScreen() {
+  const activity = useAllDollarActivity();
+  const items = activity.data?.pages.flatMap((page) => page.items);
   return (
     <div className="page">
       <div className="head">
@@ -15,8 +25,20 @@ export function DollarActivity() {
       <section className="card">
         <div className="rows">
           {activity.isError && <div className="empty">{activity.error.message}</div>}
-          {activity.data && <DollarActivityRows items={activity.data} />}
+          {items && <DollarActivityRows items={items} />}
         </div>
+        {activity.hasNextPage && (
+          <div style={{ padding: "0 20px 18px" }}>
+            <button
+              type="button"
+              className="btn line block"
+              disabled={activity.isFetchingNextPage}
+              onClick={() => activity.fetchNextPage()}
+            >
+              Show more
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );

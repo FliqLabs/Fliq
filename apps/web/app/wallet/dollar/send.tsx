@@ -1,20 +1,31 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../../components/app/icons";
 import { Avatar, Notice } from "../../components/app/ui";
-import { dollarApi, type SendDraft, type SendTo } from "../../lib/dollar-api";
+import { dollarApi, handleOf, type SendDraft, type SendTo } from "../../lib/dollar-api";
 import { dollarMode } from "../../lib/dollar-flag";
 import { dollars } from "../../lib/dollar-words";
 import { formatMoney } from "../../lib/money";
+import { sendDraft } from "../../lib/dollar-send";
 import { approveWithPasskey } from "../../lib/passkey-stamp";
+import { DollarWalletGate } from "./gate";
 import { subtitle, threadHref, usePeople } from "./people";
 import { dollarKeys, useDollarBalance, useSavedBanks } from "./queries";
 
 type Mode = "person" | "bank" | "me";
 type Target = { to: SendTo; name: string };
+export type Drafted = { draft: SendDraft; at: number };
+export type Sent = "done" | "sending";
+
+// Drafts the send and notes when, so an old draft is renewed before the passkey stamps it.
+export async function draftNow(to: SendTo, usd: string): Promise<Drafted> {
+  const draft = await dollarApi.draftSend(to, usd);
+  return { draft, at: Date.now() };
+}
 
 function PersonPicker({ onPick }: { onPick: (target: Target) => void }) {
   const [query, setQuery] = useState("");
@@ -43,12 +54,12 @@ function PersonPicker({ onPick }: { onPick: (target: Target) => void }) {
             type="button"
             className="row"
             onClick={() =>
-              onPick({ to: { person: person.handle }, name: person.display_name ?? `@${person.handle}` })
+              onPick({ to: { person: person.handle }, name: person.display_name ?? "@" + person.handle })
             }
           >
             <Avatar name={person.handle} photo={person.photo_url} size="sm" />
             <div className="t">
-              <b>{person.display_name ?? `@${person.handle}`}</b>
+              <b>{person.display_name ?? "@" + person.handle}</b>
               <span className="muted">@{person.handle}</span>
             </div>
           </button>
@@ -94,23 +105,26 @@ function BankPicker({ onPick }: { onPick: (target: Target) => void }) {
   );
 }
 
-export function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void }) {
+export function Review({ drafted, onDone }: { drafted: Drafted; onDone: (sent: Sent) => void }) {
+  const { draft } = drafted;
   const queryClient = useQueryClient();
   const approve = useMutation({
-    mutationFn: async () => {
-      const stamp = dollarMode === "mock" ? "{}" : await approveWithPasskey(draft.approval);
-      return dollarApi.approveSend(draft.send_id, stamp);
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: dollarKeys.balance });
-      await queryClient.invalidateQueries({ queryKey: dollarKeys.activity });
-      onDone();
-    },
+    mutationFn: () =>
+      sendDraft(draft, drafted.at, {
+        api: dollarApi,
+        stamp: (approval) => (dollarMode === "mock" ? Promise.resolve("{}") : approveWithPasskey(approval)),
+      }),
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: dollarKeys.balance }),
+        queryClient.invalidateQueries({ queryKey: dollarKeys.activity }),
+        queryClient.invalidateQueries({ queryKey: dollarKeys.recent }),
+      ]),
+    onSuccess: (sent) => onDone(sent),
   });
-  const local =
-    draft.receive.currency === "USD"
-      ? dollars(draft.receive.amount)
-      : formatMoney(draft.receive.amount, draft.receive.currency);
+  const { amount, currency } = draft.receive;
+  const local = currency === "NGN" || currency === "KES" ? formatMoney(amount, currency) : dollars(amount);
+  const toBank = currency === "NGN" || currency === "KES";
   return (
     <div className="stack">
       <dl className="kv" style={{ margin: 0 }}>
@@ -134,9 +148,19 @@ export function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void
         </div>
         <div>
           <dt>Arrives</dt>
-          <dd>{draft.receive.currency === "USD" ? "Right away" : "Usually under a minute"}</dd>
+          <dd>{toBank ? "Usually under a minute" : "Right away"}</dd>
         </div>
       </dl>
+      {/* A bank send's fee is the payout partner's, which Plus does not cover, so the hint is for people only. */}
+      {Number(draft.fee_usd) > 0 && !toBank && (
+        <span className="hint">
+          Your free sends are used up.{" "}
+          <Link className="link" href="/wallet/plan">
+            fliq Plus
+          </Link>{" "}
+          covers your sends.
+        </span>
+      )}
       {approve.isError && <Notice tone="bad">{approve.error.message}</Notice>}
       <button
         type="button"
@@ -145,7 +169,7 @@ export function Review({ draft, onDone }: { draft: SendDraft; onDone: () => void
         onClick={() => approve.mutate()}
       >
         <Icon name="finger" size={18} />
-        Confirm with Face ID
+        {approve.isPending ? "Sending" : "Confirm and send"}
       </button>
     </div>
   );
@@ -194,16 +218,47 @@ function Start({ onPick, onMode }: { onPick: (target: Target) => void; onMode: (
   );
 }
 
-export function DollarSend({ start }: { start: Mode | null }) {
+// /wallet/send?to=<recipient_id> or ?person=<fliq name>, as the recipients page links them.
+export function DollarSendFromLink() {
+  const params = useSearchParams();
+  const banks = useSavedBanks();
+  const recipientId = params.get("to");
+  const person = params.get("person");
+  const handle = person ? handleOf(person.replace(/^@/, "")) : null;
+  const found = useQuery({
+    queryKey: ["dollar", "person", handle],
+    queryFn: () => dollarApi.lookupPerson(handle!),
+    enabled: Boolean(handle),
+  });
+  const bank = recipientId ? banks.data?.find((item) => item.recipient_id === recipientId) : undefined;
+  const preset: Target | null = handle
+    ? { to: { person: handle }, name: found.data?.display_name || "@" + handle }
+    : bank
+      ? { to: { recipient_id: bank.recipient_id }, name: `${bank.account_name}, ${bank.bank_name}` }
+      : null;
+  // Waits only when the link names someone, so the picker never flashes first.
+  if ((recipientId && banks.isPending) || (handle && found.isPending)) return null;
+  return <DollarSend start={null} preset={preset} />;
+}
+
+export function DollarSend({ start, preset = null }: { start: Mode | null; preset?: Target | null }) {
+  return (
+    <DollarWalletGate>
+      <SendScreen start={start} preset={preset} />
+    </DollarWalletGate>
+  );
+}
+
+function SendScreen({ start, preset }: { start: Mode | null; preset: Target | null }) {
   const balance = useDollarBalance();
   const [mode, setMode] = useState<Mode | null>(start);
-  const [target, setTarget] = useState<Target | null>(null);
+  const [target, setTarget] = useState<Target | null>(preset);
   const [usd, setUsd] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<Sent | null>(null);
   const amount = Number(usd || 0);
   const available = balance.data ? Number(balance.data.usd) : null;
   const tooMuch = available != null && amount > available;
-  const draft = useMutation({ mutationFn: () => dollarApi.draftSend(target!.to, amount.toFixed(2)) });
+  const draft = useMutation({ mutationFn: () => draftNow(target!.to, amount.toFixed(2)) });
 
   const title =
     mode === "me" ? "Cash out to my bank" : mode === "bank" ? "Send to a bank account" : "Send money";
@@ -213,11 +268,15 @@ export function DollarSend({ start }: { start: Mode | null }) {
       <div className="page">
         <section className="card pad stack" style={{ alignItems: "flex-start" }}>
           <Icon name="check" size={28} />
-          <h1 style={{ margin: 0 }}>Sent to {target?.name}</h1>
+          <h1 style={{ margin: 0 }}>
+            {sent === "done" ? "Sent to" : "On its way to"} {target?.name}
+          </h1>
           <p className="muted" style={{ margin: 0 }}>
-            {mode === "bank" || mode === "me"
-              ? "The bank usually shows it in under a minute."
-              : "It's already in their balance."}
+            {sent === "sending"
+              ? "It shows in Activity the moment it lands."
+              : "recipient_id" in (target?.to ?? {})
+                ? "The bank usually shows it in under a minute."
+                : "It's already in their balance."}
           </p>
           <Link className="btn ink lg" href="/wallet">
             Done
@@ -279,7 +338,7 @@ export function DollarSend({ start }: { start: Mode | null }) {
             </button>
           </div>
         )}
-        {draft.data && <Review draft={draft.data} onDone={() => setSent(true)} />}
+        {draft.data && <Review drafted={draft.data} onDone={setSent} />}
       </section>
     </div>
   );

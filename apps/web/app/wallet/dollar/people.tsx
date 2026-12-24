@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { Icon } from "../../components/app/icons";
 import { Avatar } from "../../components/app/ui";
-import { counterparts, type Counterpart } from "../../lib/dollar-threads";
-import { useDollarActivity } from "./queries";
+import { counterparts, withRecent, type Counterpart } from "../../lib/dollar-threads";
+import { useDollarActivity, useRecentPeople } from "./queries";
 
 export const threadHref = (counterpart: Pick<Counterpart, "key">) =>
   `/wallet/person?who=${encodeURIComponent(counterpart.key)}`;
@@ -16,7 +16,9 @@ export function subtitle(counterpart: Counterpart) {
 
 export function usePeople() {
   const activity = useDollarActivity();
-  return { ...activity, people: activity.data ? counterparts(activity.data) : null };
+  const recent = useRecentPeople();
+  const people = activity.data ? withRecent(counterparts(activity.data), recent.data ?? []) : null;
+  return { ...activity, people };
 }
 
 export function PeopleRow() {

@@ -2,15 +2,16 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Icon } from "../../components/app/icons";
 import { Avatar, Notice } from "../../components/app/ui";
 import { dollarApi, type SendTo } from "../../lib/dollar-api";
 import { dollars } from "../../lib/dollar-words";
 import { againAmount, bubbleStatus, quickAmounts, thread, type Counterpart } from "../../lib/dollar-threads";
+import { DollarWalletGate } from "./gate";
 import { subtitle, usePeople } from "./people";
 import { useDollarActivity, useDollarBalance, useSavedBanks } from "./queries";
-import { Review } from "./send";
+import { draftNow, Review } from "./send";
 
 const day = (at: string) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const time = (at: string) => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -19,7 +20,11 @@ function useSendTo(counterpart: Counterpart | undefined): SendTo | null {
   const banks = useSavedBanks();
   if (!counterpart) return null;
   if (counterpart.kind === "person") return { person: counterpart.handle ?? counterpart.name };
-  const bank = banks.data?.find((item) => item.account_name === counterpart.name);
+  const bank = banks.data?.find(
+    (item) =>
+      item.account_name === counterpart.name &&
+      (!counterpart.bank || !item.bank || item.bank.code === counterpart.bank || item.bank_name === counterpart.bank),
+  );
   return bank ? { recipient_id: bank.recipient_id } : null;
 }
 
@@ -57,22 +62,20 @@ function Composer({ counterpart }: { counterpart: Counterpart }) {
   const to = useSendTo(counterpart);
   const again = activity.data ? againAmount(thread(activity.data, counterpart.key)) : null;
   const [usd, setUsd] = useState("");
-  const [note, setNote] = useState("");
   const [sent, setSent] = useState(false);
   const amount = Number(usd || 0);
   const available = balance.data ? Number(balance.data.usd) : null;
   const tooMuch = available != null && amount > available;
-  const draft = useMutation({ mutationFn: () => dollarApi.draftSend(to!, amount.toFixed(2)) });
+  const draft = useMutation({ mutationFn: () => draftNow(to!, amount.toFixed(2)) });
 
   if (draft.data && !sent) {
     return (
       <div className="composer">
         <Review
-          draft={draft.data}
+          drafted={draft.data}
           onDone={() => {
             setSent(true);
             setUsd("");
-            setNote("");
           }}
         />
         <button type="button" className="btn ghost block" onClick={() => draft.reset()}>
@@ -119,15 +122,6 @@ function Composer({ counterpart }: { counterpart: Counterpart }) {
             );
           }}
         />
-        <input
-          className="inp"
-          aria-label="What it's for"
-          autoComplete="off"
-          placeholder="What it's for"
-          value={note}
-          maxLength={80}
-          onChange={(event) => setNote(event.target.value)}
-        />
         <button
           type="button"
           className="btn ink lg"
@@ -147,8 +141,41 @@ function Composer({ counterpart }: { counterpart: Counterpart }) {
 }
 
 export function DollarThread({ who }: { who: string }) {
+  return (
+    <DollarWalletGate>
+      <ThreadScreen who={who} />
+    </DollarWalletGate>
+  );
+}
+
+// Someone never paid before, opened by link, is looked up by their fliq name.
+function useCounterpart(who: string) {
   const { people, isError, error } = usePeople();
-  const counterpart = people?.find((person) => person.key === who);
+  const known = people?.find((person) => person.key === who);
+  const handle = who.startsWith("person:") ? who.slice("person:".length) : null;
+  const lookup = useQuery({
+    queryKey: ["dollar", "person", handle],
+    queryFn: () => dollarApi.lookupPerson(handle!),
+    enabled: Boolean(people && !known && handle),
+    retry: false,
+  });
+  const found: Counterpart | undefined = lookup.data
+    ? {
+        key: who,
+        name: lookup.data.display_name || handle!,
+        kind: "person",
+        handle,
+        bank: null,
+        lastAt: lookup.data.member_since,
+        count: 0,
+      }
+    : undefined;
+  const missing = Boolean(people && !known && (!handle || lookup.isError));
+  return { counterpart: known ?? found, missing, isError, error };
+}
+
+function ThreadScreen({ who }: { who: string }) {
+  const { counterpart, missing, isError, error } = useCounterpart(who);
   return (
     <div className="page">
       <div className="head">
@@ -164,8 +191,8 @@ export function DollarThread({ who }: { who: string }) {
         </div>
       </div>
       <section className="card">
-        {isError && <div className="empty">{error.message}</div>}
-        {people && !counterpart && <div className="empty">We couldn&apos;t find this person.</div>}
+        {isError && error && <div className="empty">{error.message}</div>}
+        {missing && <div className="empty">We couldn&apos;t find this person.</div>}
         {counterpart && (
           <>
             <History who={who} />

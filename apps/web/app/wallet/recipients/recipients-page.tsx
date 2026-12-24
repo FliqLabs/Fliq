@@ -7,6 +7,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../../components/app/icons";
 import { Avatar, Chip, ConfirmModal, Notice, Spinner, useToast } from "../../components/app/ui";
 import { bankLogo } from "../../lib/assets";
+import { dollarAppOn } from "../../lib/dollar-flag";
 import { forgetNumber } from "../../lib/saved-accounts";
 import { walletApi, type Recipient } from "../../lib/wallet-api";
 import { keys, useRecentPeople, useRecipients } from "../../lib/wallet-queries";
@@ -96,16 +97,20 @@ export function RecipientsPage() {
         {people.data?.items.map((person) => (
           <section key={person.near_account} className="card pcard">
             <div className="top">
-              <Avatar name={person.display_name ?? person.near_account} photo={person.photo_url} badge="/landing/tokens/near.webp" />
+              <Avatar
+                name={person.display_name ?? person.near_account}
+                photo={person.photo_url}
+                badge={dollarAppOn ? undefined : "/landing/tokens/near.webp"}
+              />
               <div className="t">
                 <b>{person.display_name ?? person.near_account}</b>
-                <span>{person.near_account} · fliq account</span>
+                <span>{dollarAppOn ? `@${person.near_account.split(".")[0]}` : person.near_account} · fliq account</span>
               </div>
             </div>
             <dl className="kv" style={{ margin: "0 -18px", borderBottom: "1px solid var(--line)" }}>
               <div style={{ padding: "10px 18px" }}>
                 <dt>Account</dt>
-                <dd>{person.near_account}</dd>
+                <dd>{dollarAppOn ? `@${person.near_account.split(".")[0]}` : person.near_account}</dd>
               </div>
               <div style={{ padding: "10px 18px" }}>
                 <dt>Last paid</dt>

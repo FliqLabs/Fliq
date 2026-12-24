@@ -6,6 +6,7 @@ import { Icon } from "../../components/app/icons";
 import { BigMoney } from "../../components/app/ui";
 import { formatMoney } from "../../lib/money";
 import { DollarActivityRows } from "./activity-list";
+import { DollarWalletGate } from "./gate";
 import { PeopleRow } from "./people";
 import { useDollarActivity, useDollarBalance } from "./queries";
 
@@ -94,6 +95,14 @@ function TopActions() {
 }
 
 export function DollarHome() {
+  return (
+    <DollarWalletGate>
+      <HomeScreen />
+    </DollarWalletGate>
+  );
+}
+
+function HomeScreen() {
   return (
     <div className="page">
       <div className="head">

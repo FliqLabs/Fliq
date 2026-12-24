@@ -19,10 +19,18 @@ const WALLET: NavItem[] = [
   { href: "/wallet", label: "Home", icon: "home" },
   { href: "/wallet/send", label: "Send", icon: "send" },
   { href: "/wallet/add", label: "Add money", icon: "plus" },
-  ...(dollarAppOn ? [{ href: "/wallet/cash-out", label: "Cash out", icon: "bank" as const }] : []),
+  ...(dollarAppOn
+    ? [
+        { href: "/wallet/cash-out", label: "Cash out", icon: "bank" as const },
+        { href: "/wallet/plan", label: "fliq Plus", icon: "zap" as const },
+        { href: "/wallet/invite", label: "Invite friends", icon: "share" as const },
+        { href: "/wallet/earn", label: "Earn", icon: "refresh" as const },
+      ]
+    : []),
   { href: "/wallet/activity", label: "Activity", icon: "clock" },
   { href: "/wallet/recipients", label: "Recipients", icon: "users" },
-  { href: "/wallet/agents", label: "Agents", icon: "bot" },
+  // Agents spend from the old vault, which the dollar account does not have.
+  ...(dollarAppOn ? [] : [{ href: "/wallet/agents", label: "Agents", icon: "bot" as const }]),
 ];
 
 const DEVELOPER: NavItem[] = [
@@ -155,7 +163,7 @@ export function AppShell({ mode, children }: { mode: "wallet" | "developer"; chi
               <Avatar name={name} photo={me.data?.photo_url} />
               <div style={{ flex: 1 }}>
                 <b>{me.data?.display_name || "Signed in"}</b>
-                <span>{me.data?.near_account ?? " "}</span>
+                <span>{(dollarAppOn ? handle : me.data?.near_account) ?? " "}</span>
               </div>
               <button
                 type="button"

@@ -62,6 +62,14 @@ const protectedRoutes = new Set([
   "GET me/limits",
   "PUT me/limits",
   "DELETE me/limits/pending",
+  // The dollar account (issue #467), the same calls the iPhone makes.
+  "GET money/wallet",
+  "POST money/wallet",
+  "POST money/wallet/options",
+  "GET balance",
+  "POST topups/bank",
+  "POST sends/dollars",
+  "GET people/find",
 ]);
 
 const protectedPatterns: [string, RegExp][] = [
@@ -78,6 +86,11 @@ const protectedPatterns: [string, RegExp][] = [
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^requests\/[A-Za-z0-9_-]+$/],
   ["DELETE", /^sessions\/[A-Za-z0-9_-]+$/],
+  // The dollar account (issue #467).
+  ["GET", /^topups\/[A-Za-z0-9_-]+$/],
+  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
 ];
 
 // Payment request links are opened by people with no fliq account, so these need no session.
