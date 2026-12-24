@@ -12,6 +12,9 @@ export const RATE_DEADLINE_MS = 8_000;
 // hop, and the 1Click outage of 23 Dec 2026 took every rate down with it.
 // Fees are partly flat, so a rate only means something for a stated size. 100 tokens in 6-decimal units.
 const REFERENCE_UNITS = 100_000_000n;
+// A partner low on cash refuses $100 while still paying small orders (NGN took at most $36 on 24 Dec 2026). The rate
+// then comes from a $1 order, so the amount screen still shows one and a send learns its cap from the cash-out.
+const SMALL_UNITS = 1_000_000n;
 const TOKENS: readonly string[] = ["usdc", "usdt"];
 
 // The payout a public rate is for: Ghana's providers pay mobile money, everywhere else is priced for a bank account.
@@ -47,22 +50,27 @@ export function createRates(deps: QuoteDeps) {
     deadlineMs: number,
   ): Promise<Rate> {
     const now = deps.now();
-    const priced = quoteRoutes(
-      deps.adapters,
-      {
-        corridor: {
-          country: COUNTRY[currency],
-          currency: currency.toUpperCase() as FiatCurrency,
-          payoutType: referencePayoutType(currency),
+    const priceAt = (units: bigint) =>
+      quoteRoutes(
+        deps.adapters,
+        {
+          corridor: {
+            country: COUNTRY[currency],
+            currency: currency.toUpperCase() as FiatCurrency,
+            payoutType: referencePayoutType(currency),
+          },
+          source: { asset: token.toUpperCase() as Asset, chain: "solana" as Chain },
+          amount: { side: "send", units },
+          preference: "best_rate",
         },
-        source: { asset: token.toUpperCase() as Asset, chain: "solana" as Chain },
-        amount: { side: "send", units: REFERENCE_UNITS },
-        preference: "best_rate",
-      },
-      deps.routing,
-      deps.signals,
-      now,
-      deps.hop,
+        deps.routing,
+        deps.signals,
+        now,
+        deps.hop,
+      );
+    const priced = priceAt(REFERENCE_UNITS).then(
+      (answer) => (answer.routes.length > 0 ? answer : priceAt(SMALL_UNITS)),
+      () => priceAt(SMALL_UNITS),
     );
     const answer = await Promise.race([priced, deadline(deadlineMs)]);
     if (!answer) {
