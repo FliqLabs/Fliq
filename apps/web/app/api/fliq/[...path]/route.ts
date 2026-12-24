@@ -62,6 +62,9 @@ const protectedRoutes = new Set([
   "GET me/limits",
   "PUT me/limits",
   "DELETE me/limits/pending",
+  "GET balance",
+  "GET earn",
+  "POST earn/moves",
 ]);
 
 const protectedPatterns: [string, RegExp][] = [
@@ -73,6 +76,8 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^relays\/[A-Za-z0-9_-]+$/],
   ["GET", /^deposits\/[A-Za-z0-9_-]+$/],
   ["GET", /^sends\/[A-Za-z0-9_-]+$/],
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
+  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
   ["DELETE", /^recipients\/[A-Za-z0-9_-]+$/],
   ["PATCH", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
