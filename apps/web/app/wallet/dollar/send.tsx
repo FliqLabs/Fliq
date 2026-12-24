@@ -175,7 +175,7 @@ export function Review({ drafted, onDone }: { drafted: Drafted; onDone: (sent: S
   );
 }
 
-function Start({ onPick, onMode }: { onPick: (target: Target) => void; onMode: (mode: Mode) => void }) {
+function Start({ onPick }: { onPick: (target: Target) => void }) {
   const { people } = usePeople();
   const before = people?.slice(0, 5) ?? [];
   return (
@@ -199,20 +199,20 @@ function Start({ onPick, onMode }: { onPick: (target: Target) => void; onMode: (
         </div>
       )}
       <div className="tiles">
-        <button type="button" className="tile" onClick={() => onMode("bank")}>
+        <Link className="tile" href="/wallet/cash-out">
           <Icon name="bank" size={20} />
           <div>
-            <b>To a bank account</b>
-            <span>Pay anyone&apos;s bank in naira</span>
+            <b>To a bank or mobile money</b>
+            <span>Nigeria, Ghana, Kenya, Rwanda and more</span>
           </div>
-        </button>
-        <button type="button" className="tile" onClick={() => onMode("me")}>
+        </Link>
+        <Link className="tile" href="/wallet/cash-out">
           <Icon name="down" size={20} />
           <div>
             <b>Cash out to me</b>
-            <span>To my own bank</span>
+            <span>To my own account</span>
           </div>
-        </button>
+        </Link>
       </div>
     </div>
   );
@@ -251,7 +251,7 @@ export function DollarSend({ start, preset = null }: { start: Mode | null; prese
 
 function SendScreen({ start, preset }: { start: Mode | null; preset: Target | null }) {
   const balance = useDollarBalance();
-  const [mode, setMode] = useState<Mode | null>(start);
+  const [mode] = useState<Mode | null>(start);
   const [target, setTarget] = useState<Target | null>(preset);
   const [usd, setUsd] = useState("");
   const [sent, setSent] = useState<Sent | null>(null);
@@ -295,7 +295,7 @@ function SendScreen({ start, preset }: { start: Mode | null; preset: Target | nu
         </div>
       </div>
       <section className="card pad stack">
-        {!mode && !target && <Start onPick={setTarget} onMode={setMode} />}
+        {!mode && !target && <Start onPick={setTarget} />}
         {mode &&
           !target &&
           (mode === "person" ? <PersonPicker onPick={setTarget} /> : <BankPicker onPick={setTarget} />)}
