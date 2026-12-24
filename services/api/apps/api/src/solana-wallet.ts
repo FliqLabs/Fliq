@@ -19,6 +19,7 @@ import {
   stampPublicKey,
   type PasskeyAttestation,
   type Wallet,
+  type WalletOpening,
   type WalletService,
 } from "../../../packages/wallet/index.js";
 import { SIGN_TX_TYPE, SOL_SEND_TYPE } from "../../../packages/wallet/turnkey.js";
@@ -53,6 +54,11 @@ const HOME_CURRENCIES = ["NGN", "KES"] as const;
 export type HomeRate = (currency: (typeof HOME_CURRENCIES)[number]) => Promise<string>;
 
 export type SolanaWallets = ReturnType<typeof createSolanaWallets>;
+
+// A Google account's phone: its own P-256 key, and the Google id token whose nonce names that key.
+export type GoogleKey = { publicKey: string; idToken: string };
+// The name the security screen gives a key that arrived with Google sign-in.
+const GOOGLE_KEY_NAME = "Phone";
 
 // Who is paid: a fliq person, a saved bank account to cash out to, or any Solana wallet address.
 export type DraftInput = {
@@ -102,6 +108,8 @@ const SETTLE_AFTER_MS = 2 * 60_000;
 const expired = () => new ApiError(410, "send_expired", "This quote ran out. Get a new one.");
 const holdRef = (sendId: string) => `solana:${sendId}`;
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
+const wholeDollars = (units: bigint) => (units / 10n ** BigInt(USDC_DECIMALS)).toLocaleString("en-US");
+const PAYOUT_CAP_PROBES = 16;
 
 export function createSolanaWallets({
   config,
@@ -112,9 +120,9 @@ export function createSolanaWallets({
   plans,
   now = () => new Date(),
 }: SolanaWalletDeps) {
-  async function claimNew(userId: string, credential: unknown) {
-    const attestation = attestationFrom(credential);
-    const created = await call(() => wallets.createWallet({ userId, attestation }));
+  async function claimNew(opening: WalletOpening) {
+    const { userId } = opening;
+    const created = await call(() => wallets.createWallet(opening));
     return record((tx) =>
       tx.solanaWalletClaim.create({
         data: {
@@ -126,6 +134,39 @@ export function createSolanaWallets({
         },
       }),
     );
+  }
+
+  async function attach(tx: Db, opening: WalletOpening): Promise<SolanaWallet> {
+    const { userId } = opening;
+    const existing = await tx.solanaWallet.findUnique({ where: { userId } });
+    if (existing) return existing;
+    // A claim from an unfinished passkey signup holds a wallet that passkey owns, so a Google opening never reuses one.
+    const orphan =
+      "attestation" in opening
+        ? await tx.solanaWalletClaim.findFirst({
+            where: { userId, attachedAt: null },
+            orderBy: { createdAt: "desc" },
+          })
+        : null;
+    const claim = orphan ?? (await claimNew(opening));
+    await tx.solanaWalletClaim.update({ where: { id: claim.id }, data: { attachedAt: now() } });
+    return tx.solanaWallet.create({
+      data: {
+        id: newId("sow"),
+        userId,
+        subOrganizationId: claim.subOrganizationId,
+        walletId: claim.walletId,
+        address: claim.address,
+      },
+    });
+  }
+
+  async function activateKey(tx: Db, userId: string, publicKey: string): Promise<void> {
+    await tx.solanaDeviceKey.upsert({
+      where: { userId_publicKey: { userId, publicKey } },
+      create: { id: newId("sdk"), userId, publicKey, name: GOOGLE_KEY_NAME, state: "active" },
+      update: { state: "active", pendingBody: null },
+    });
   }
 
   async function openOne(unit: Unit, wallet: SolanaWallet): Promise<"ready" | "sent" | "skipped"> {
@@ -442,6 +483,33 @@ export function createSolanaWallets({
     );
   }
 
+  // Partners cap each order by the cash they hold, and Paycrest only answers yes or no, so the cap is found by halving
+  // in whole dollars.
+  async function largestPayout(
+    adapter: ProviderAdapter,
+    corridor: Corridor,
+    refused: bigint,
+  ): Promise<bigint | null> {
+    const dollar = 10n ** BigInt(USDC_DECIMALS);
+    const takes = (units: bigint) =>
+      call(() =>
+        adapter.quote({ quoteId: newId("q"), corridor, source: SOURCE, amount: { side: "send", units } }),
+      ).then(
+        () => true,
+        () => false,
+      );
+    let high = refused / dollar;
+    if (high * dollar === refused) high -= 1n;
+    if (high < 1n || !(await takes(dollar))) return null;
+    let low = 1n;
+    for (let probe = 0; probe < PAYOUT_CAP_PROBES && low < high; probe++) {
+      const middle = (low + high + 1n) / 2n;
+      if (await takes(middle * dollar)) low = middle;
+      else high = middle - 1n;
+    }
+    return low * dollar;
+  }
+
   // The country comes from the institution code; mobile money or bank from the provider's own list for that country.
   async function corridorOf(adapter: ProviderAdapter, institutionCode: string): Promise<Corridor> {
     const country = countryOfInstitution(institutionCode);
@@ -475,14 +543,21 @@ export function createSolanaWallets({
         source: SOURCE,
         amount: { side: "send", units },
       }),
-    ).catch((error) => {
-      if (error instanceof ProviderError && error.kind === "not_supported")
+    ).catch(async (error) => {
+      if (!(error instanceof ProviderError && error.kind === "not_supported")) throw error;
+      const most = await largestPayout(cashOut, corridor, units);
+      if (most === null)
         throw new ApiError(
           422,
           "no_route",
-          `No payout partner takes $${dollars(units)} to ${corridor.currency} right now. Try a smaller amount, or try later.`,
+          `No payout partner takes ${corridor.currency} right now. Try again later.`,
         );
-      throw error;
+      throw new ApiError(
+        422,
+        "no_route",
+        `The most a payout partner takes to ${corridor.currency} right now is $${wholeDollars(most)}.`,
+        { max_amount: most.toString() },
+      );
     });
     const order = await call(() =>
       cashOut.createOrder({
@@ -560,24 +635,36 @@ export function createSolanaWallets({
 
   return {
     // Runs inside the signup transaction, so a wallet Turnkey refuses to create fails the signup and it can be retried.
-    async provision(tx: Db, userId: string, credential: unknown): Promise<SolanaWallet> {
-      const existing = await tx.solanaWallet.findUnique({ where: { userId } });
-      if (existing) return existing;
-      const claim =
-        (await tx.solanaWalletClaim.findFirst({
-          where: { userId, attachedAt: null },
-          orderBy: { createdAt: "desc" },
-        })) ?? (await claimNew(userId, credential));
-      await tx.solanaWalletClaim.update({ where: { id: claim.id }, data: { attachedAt: now() } });
-      return tx.solanaWallet.create({
-        data: {
-          id: newId("sow"),
-          userId,
-          subOrganizationId: claim.subOrganizationId,
-          walletId: claim.walletId,
-          address: claim.address,
-        },
+    provision(tx: Db, userId: string, credential: unknown): Promise<SolanaWallet> {
+      return attach(tx, { userId, attestation: attestationFrom(credential) });
+    },
+
+    // A Google account has no passkey: the phone's own key is the wallet's root key, so it is active from the start
+    // and signs sends the way an approved iPhone key does. Runs inside the sign-in transaction, like provision.
+    async provisionWithGoogle(tx: Db, userId: string, key: GoogleKey): Promise<SolanaWallet> {
+      const wallet = await attach(tx, {
+        userId,
+        apiKey: { publicKey: key.publicKey },
+        oauth: { oidcToken: key.idToken },
       });
+      await activateKey(tx, userId, key.publicKey);
+      return wallet;
+    },
+
+    // A Google account on a new phone: Turnkey adds the phone's key once it has checked the id token itself. A key
+    // this user already has is left alone. Only for wallets a Google account opened, never a passkey's.
+    async addGoogleKey(tx: Db, userId: string, key: GoogleKey): Promise<void> {
+      const known = await tx.solanaDeviceKey.findUnique({
+        where: { userId_publicKey: { userId, publicKey: key.publicKey } },
+      });
+      if (known?.state === "active") return;
+      const passkeys = await tx.passkeyCredential.count({ where: { userId } });
+      if (passkeys > 0) return;
+      const wallet = await walletOf(tx, userId);
+      await call(() =>
+        wallets.addGoogleKey(toWallet(wallet), { oidcToken: key.idToken, publicKey: key.publicKey }),
+      );
+      await activateKey(tx, userId, key.publicKey);
     },
 
     // Opening a USDC account costs fliq's fee payer about 0.002 SOL, so it is never done at signup, where anyone could

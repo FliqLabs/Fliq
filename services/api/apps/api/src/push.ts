@@ -5,6 +5,8 @@ import type { Db, Unit } from "./db.js";
 import { OUTSIDE_FLIQ } from "./people.js";
 import { DEFAULT_NOTIFICATIONS, type NotificationSettings } from "./settings.js";
 import { units } from "./deposits.js";
+import { shortAddress } from "./activity.js";
+import { PLAN_SEND_KIND } from "./plans.js";
 
 export type PushKind =
   | "transfer_in"
@@ -213,6 +215,80 @@ export const depositMessage = (
   setting: "received",
 });
 
+// Dollar-rail copy. The balance is a dollar account here, never a vault.
+export const dollarSentMessage = (
+  userId: string,
+  refId: string,
+  units: bigint,
+  to: string,
+  insideFliq: boolean,
+): PushMessage => ({
+  userId,
+  kind: "transfer_out",
+  refId,
+  title: `Sent ${dollars(units)} to ${to}`,
+  body: insideFliq ? "It's in their fliq now." : "It's in their wallet now.",
+  setting: null,
+});
+
+export const dollarReceivedMessage = (
+  userId: string,
+  refId: string,
+  units: bigint,
+  from: string,
+): PushMessage => ({
+  userId,
+  kind: "transfer_in",
+  refId,
+  title: `You received ${dollars(units)}`,
+  body: `From ${from}`,
+  setting: "received",
+});
+
+export const plusMessage = (userId: string, refId: string): PushMessage => ({
+  userId,
+  kind: "transfer_out",
+  refId,
+  title: "You're on fliq Plus",
+  body: "50 covered sends and double points for 30 days.",
+  setting: null,
+});
+
+export const topUpMessage = (userId: string, refId: string, units: bigint): PushMessage => ({
+  userId,
+  kind: "deposit",
+  refId,
+  title: `${dollars(units)} added to your fliq`,
+  body: "From your bank",
+  setting: "received",
+});
+
+export function cashOutMessage(
+  userId: string,
+  cashOut: { id: string; state: string; amountUnits: bigint; amountOutMinor: bigint; currency: string },
+  name: string,
+): PushMessage | null {
+  const base = { userId, kind: "payout" as const, refId: cashOut.id };
+  const paid = local(cashOut.amountOutMinor, cashOut.currency);
+  if (cashOut.state === "settled")
+    return { ...base, title: `${paid} paid to ${name}`, body: "The bank has it.", setting: "payout_paid" };
+  if (cashOut.state === "refunded")
+    return {
+      ...base,
+      title: `Cash out refunded: ${dollars(cashOut.amountUnits)} is back in your fliq`,
+      body: `${paid} to ${name} could not be paid.`,
+      setting: "payout_refunded",
+    };
+  if (cashOut.state === "failed" || cashOut.state === "expired")
+    return {
+      ...base,
+      title: "Cash out didn't go through",
+      body: `${paid} to ${name} was not paid. Open fliq to try again.`,
+      setting: "payout_refunded",
+    };
+  return null;
+}
+
 // The partner ended a bank deposit with FAILED. Always sent: the user has to act on it. ERROR is not pushed, since
 // the partner retries after it.
 export const bankStoppedMessage = (userId: string, refId: string): PushMessage => ({
@@ -354,6 +430,22 @@ async function pending(tx: Db, since: Date, dataKey: Buffer): Promise<Pending[]>
     take: BATCH,
   });
 
+  const dollarSends = await tx.solanaSend.findMany({
+    where: { kind: { in: ["send", PLAN_SEND_KIND] }, state: "confirmed", updatedAt: { gt: since } },
+    orderBy: { updatedAt: "asc" },
+    take: BATCH,
+  });
+  const topUps = await tx.solanaTopUp.findMany({
+    where: { state: "delivered", updatedAt: { gt: since } },
+    orderBy: { updatedAt: "asc" },
+    take: BATCH,
+  });
+  const cashOuts = await tx.solanaCashOut.findMany({
+    where: { state: { in: PAYOUT_TERMINAL }, updatedAt: { gt: since } },
+    orderBy: { updatedAt: "asc" },
+    take: BATCH,
+  });
+
   const all: Pending[] = [
     ...keyChanges.map((row) => ({
       messageId: row.id,
@@ -395,6 +487,40 @@ async function pending(tx: Db, since: Date, dataKey: Buffer): Promise<Pending[]>
       messageId: `${row.id}:bank_stopped`,
       build: async () => bankStoppedMessage(row.userId, row.id),
     })),
+    ...dollarSends.flatMap((row) => {
+      if (row.kind === PLAN_SEND_KIND)
+        return [{ messageId: `${row.id}:out`, build: async () => plusMessage(row.userId, row.id) }];
+      return [
+        {
+          messageId: `${row.id}:in`,
+          build: async (db: Db) => {
+            const owner = await walletOwner(db, row.toAddress);
+            if (!owner) return null;
+            return dollarReceivedMessage(owner, row.id, row.units, await personName(db, row.userId));
+          },
+        },
+        {
+          messageId: `${row.id}:out`,
+          build: async (db: Db) => {
+            const owner = await walletOwner(db, row.toAddress);
+            const to = owner ? await personName(db, owner) : `wallet ${shortAddress(row.toAddress)}`;
+            return dollarSentMessage(row.userId, row.id, row.units, to, owner !== null);
+          },
+        },
+      ];
+    }),
+    ...topUps.map((row) => ({
+      messageId: row.id,
+      build: async () => topUpMessage(row.userId, row.id, row.usdUnits),
+    })),
+    ...cashOuts.map((row) => ({
+      messageId: `${row.id}:${row.state}`,
+      build: async (db: Db) => {
+        const recipient = await db.recipient.findUnique({ where: { id: row.recipientId } });
+        const name = recipient ? decrypt(recipient.nameCipher, dataKey) : "your bank";
+        return cashOutMessage(row.userId, row, name);
+      },
+    })),
     ...events.map((event) => ({
       messageId: event.id,
       build: async (db: Db) => {
@@ -417,6 +543,19 @@ async function pending(tx: Db, since: Date, dataKey: Buffer): Promise<Pending[]>
   ];
   const done = await seen(all.map((item) => item.messageId));
   return all.filter((item) => !done.has(item.messageId));
+}
+
+async function walletOwner(tx: Db, address: string): Promise<string | null> {
+  const wallet = await tx.solanaWallet.findUnique({ where: { address }, select: { userId: true } });
+  return wallet?.userId ?? null;
+}
+
+async function personName(tx: Db, userId: string): Promise<string> {
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { displayName: true, nearAccount: true },
+  });
+  return user?.displayName ?? (user?.nearAccount ? handle(user.nearAccount) : "someone");
 }
 
 async function wanted(tx: Db, message: PushMessage): Promise<boolean> {

@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+@custom-variant pinned (@media (min-width: 64rem) and (min-height: 700px) and (prefers-reduced-motion: no-preference));
+
 @theme inline {
   --color-app-bg: var(--bg);
   --color-app-panel: var(--panel);
@@ -26,6 +28,10 @@
   --color-canvas: #0b0b0b;
   --color-surface: #151515;
   --color-brand: #a594ff;
+  --color-ink: #0d0d12;
+  --color-night: #07060f;
+  --color-ink-soft: #5c5c68;
+  --color-accent: #5b4be0;
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
@@ -33,6 +39,8 @@
 @theme {
   --animate-float: fliq-float 8s ease-in-out infinite;
   --animate-breathe: fliq-breathe 7s ease-in-out infinite;
+  --animate-drift: fliq-drift 18s ease-in-out infinite alternate;
+  --animate-rise: fliq-rise 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 
   @keyframes fliq-float {
     0%,
@@ -41,6 +49,22 @@
     }
     50% {
       translate: 0 -8px;
+    }
+  }
+
+  @keyframes fliq-drift {
+    from {
+      transform: translate3d(-4%, -3%, 0) rotate(-6deg) scale(1);
+    }
+    to {
+      transform: translate3d(5%, 6%, 0) rotate(8deg) scale(1.12);
+    }
+  }
+
+  @keyframes fliq-rise {
+    from {
+      opacity: 0;
+      transform: translateY(18px);
     }
   }
 
@@ -59,6 +83,64 @@
 
 html {
   scroll-behavior: smooth;
+}
+
+html.lenis {
+  scroll-behavior: auto;
+}
+
+.glass {
+  --glass-tint: 255 255 255;
+  --glass-top: 0.66;
+  --glass-bottom: 0.48;
+  --glass-rim: rgb(255 255 255 / 0.95);
+  --glass-edge: rgb(60 45 150 / 0.14);
+  background: linear-gradient(
+    180deg,
+    rgb(var(--glass-tint) / var(--glass-top)),
+    rgb(var(--glass-tint) / var(--glass-bottom))
+  );
+  backdrop-filter: blur(18px) saturate(190%) brightness(1.04);
+  box-shadow:
+    0 0 0 1px var(--glass-edge),
+    0 18px 40px -18px rgb(40 25 130 / 0.38),
+    inset 0 1.5px 1px -0.5px var(--glass-rim),
+    inset 0 -1.5px 1px -0.5px var(--glass-rim),
+    inset 0 10px 16px -10px rgb(255 255 255 / 0.6),
+    inset 0 -10px 18px -12px rgb(113 88 255 / 0.28);
+  transition: box-shadow 0.3s;
+}
+
+.glass-thick {
+  --glass-top: 0.82;
+  --glass-bottom: 0.7;
+}
+
+[data-over="dark"] .glass {
+  --glass-tint: 40 38 56;
+  --glass-top: 0.5;
+  --glass-bottom: 0.38;
+  --glass-rim: rgb(255 255 255 / 0.4);
+  --glass-edge: rgb(255 255 255 / 0.1);
+  box-shadow:
+    0 0 0 1px var(--glass-edge),
+    0 18px 40px -18px rgb(0 0 0 / 0.7),
+    inset 0 1.5px 1px -0.5px var(--glass-rim),
+    inset 0 -1.5px 1px -0.5px rgb(255 255 255 / 0.18),
+    inset 0 10px 16px -10px rgb(255 255 255 / 0.16);
+}
+
+[data-over="dark"] .glass-thick {
+  --glass-top: 0.88;
+  --glass-bottom: 0.8;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass,
+  [data-over="dark"] .glass {
+    --glass-top: 0.96;
+    --glass-bottom: 0.96;
+  }
 }
 
 .auth-rate-trail {

@@ -1,9 +1,7 @@
 "use client";
 
-import Image from "next/image";
-import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { SiteHeader } from "../components/site-header";
+import { landingContainer, pageTitle, pill } from "../landing/styles";
 import { fliqApi } from "../lib/fliq-api";
 
 type DayStatus = "operational" | "degraded" | "outage" | "no_data";
@@ -41,50 +39,26 @@ type StatusReport = {
   incidents: StatusIncident[];
 };
 
-const providerColors: Record<string, string> = {
-  paycrest: "bg-blue-600",
-  busha: "bg-violet-600",
-  fonbnk: "bg-amber-500",
-  bitnob: "bg-blue-500",
-  transfi: "bg-blue-700",
+const dayStyles: Record<DayStatus, { bar: string; label: string }> = {
+  operational: { bar: "bg-[#1f9d55]", label: "Operational" },
+  degraded: { bar: "bg-[#f0a817]", label: "Degraded" },
+  outage: { bar: "bg-[#d93a3a]", label: "Outage" },
+  no_data: { bar: "bg-[#e6e6ec]", label: "No data" },
 };
 
-const providerSymbols: Record<string, string> = {
-  paycrest: "✦",
-  busha: "ϟ",
-  fonbnk: "◉",
-  bitnob: "•••",
-  transfi: "◎",
+const stateStyles: Record<ComponentState, { panel: string; dot: string; label: string }> = {
+  healthy: { panel: "bg-[#d9f3e2]", dot: "bg-[#1f9d55]", label: "Operational" },
+  degraded: { panel: "bg-[#fdecc4]", dot: "bg-[#c98500]", label: "Degraded" },
+  down: { panel: "bg-[#fbdada]", dot: "bg-[#d93a3a]", label: "Down" },
+  unknown: { panel: "bg-[#f5f5f8]", dot: "bg-[#8a8a96]", label: "Unknown" },
 };
 
-const barColors: Record<DayStatus, string> = {
-  operational: "bg-[#238344]",
-  degraded: "bg-[#f0a817]",
-  outage: "bg-[#e34b4b]",
-  no_data: "bg-[#454545]",
+const headlines: Record<ComponentState, string> = {
+  healthy: "All systems operational",
+  degraded: "Some systems degraded",
+  down: "System outage detected",
+  unknown: "System status unknown",
 };
-
-const stateColors: Record<ComponentState, string> = {
-  healthy: "text-[#22b45c]",
-  degraded: "text-[#f0a817]",
-  down: "text-[#ef5555]",
-  unknown: "text-[#858585]",
-};
-
-const stateLabels: Record<ComponentState, string> = {
-  healthy: "Operational",
-  degraded: "Degraded",
-  down: "Down",
-  unknown: "Unknown",
-};
-
-function normalized(value: string) {
-  return value.trim().toLowerCase();
-}
-
-function getDescription(component: StatusComponent) {
-  return component.kind === "provider" ? "Payout provider" : "Fliq service";
-}
 
 function getOverallState(components: StatusComponent[]): ComponentState {
   if (components.length === 0) return "unknown";
@@ -94,10 +68,7 @@ function getOverallState(components: StatusComponent[]): ComponentState {
 
   if (services.some((item) => item.state === "down")) return "down";
 
-  if (
-    providers.length > 0 &&
-    providers.every((item) => item.state === "down")
-  ) {
+  if (providers.length > 0 && providers.every((item) => item.state === "down")) {
     return "down";
   }
 
@@ -147,303 +118,174 @@ function formatIncidentDate(value: string) {
   }).format(date);
 }
 
-function SectionPanel({
-  title,
-  children,
-}: {
-  title: string;
-  children: React.ReactNode;
-}) {
+function HistoryBars({ days }: { days: StatusDay[] }) {
+  const ordered = [...days].sort((a, b) => a.date.localeCompare(b.date));
+  if (ordered.length === 0) return <p className="text-[15px] text-ink-soft">No history yet</p>;
+
   return (
-    <section className="rounded-[17px] border border-[#303030] bg-[#1a1a1a] px-[22px] pt-[21px]">
-      <h2 className="mb-[5px] text-[11px] font-semibold text-[#a5a5a5]">
-        {title}
-      </h2>
-      {children}
+    <div
+      role="img"
+      aria-label={`${ordered.length} days of uptime history`}
+      className="flex h-10 gap-px sm:gap-0.5"
+    >
+      {ordered.map((day) => (
+        <span
+          key={day.date}
+          title={`${day.date}: ${dayStyles[day.status].label}${
+            day.uptime_percent === null ? "" : ` · ${day.uptime_percent.toFixed(2)}% uptime`
+          } · ${day.checks} checks`}
+          className={`min-w-0 flex-1 rounded-[3px] transition-transform hover:scale-y-115 motion-reduce:transition-none ${dayStyles[day.status].bar}`}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ComponentRow({ component }: { component: StatusComponent }) {
+  const { dot, label } = stateStyles[component.state];
+
+  return (
+    <li className="grid grid-cols-[1fr_auto] items-center gap-x-8 gap-y-3 border-t border-black/[0.08] py-5 md:grid-cols-[200px_1fr_120px]">
+      <h3 className="text-[17px] font-medium tracking-[-0.02em]">{component.name}</h3>
+      <div className="order-last col-span-2 md:order-none md:col-span-1">
+        <HistoryBars days={component.days} />
+      </div>
+      <p className="flex items-center gap-2 text-[15px] md:justify-end">
+        <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+        {label}
+      </p>
+    </li>
+  );
+}
+
+function ComponentGroup({ title, components }: { title: string; components: StatusComponent[] }) {
+  return (
+    <section>
+      <h2 className="mb-5 text-[24px] font-medium tracking-[-0.035em]">{title}</h2>
+      {components.length > 0 ? (
+        <ul className="border-b border-black/[0.08]">
+          {components.map((component) => (
+            <ComponentRow key={component.id} component={component} />
+          ))}
+        </ul>
+      ) : (
+        <p className="text-[15px] text-ink-soft">Nothing to show right now.</p>
+      )}
     </section>
   );
 }
 
-function HistoryBars({ days }: { days: StatusDay[] }) {
-  const ordered = [...days].sort((a, b) => a.date.localeCompare(b.date));
+function Legend() {
+  return (
+    <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-ink-soft">
+      {Object.values(dayStyles).map(({ bar, label }) => (
+        <li key={label} className="flex items-center gap-2">
+          <span aria-hidden="true" className={`h-3.5 w-1.5 rounded-[3px] ${bar}`} />
+          {label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Incidents({ incidents }: { incidents: StatusIncident[] }) {
+  const newestFirst = [...incidents].sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at));
 
   return (
-    <div className="min-w-0">
-      {ordered.length > 0 ? (
-        <div
-          className="grid h-[24px] min-w-[350px] gap-[2px]"
-          style={{
-            gridTemplateColumns: `repeat(${ordered.length}, minmax(0, 1fr))`,
-          }}
-          role="img"
-          aria-label={`${ordered.length} days of uptime history`}
-        >
-          {ordered.map((day) => (
-            <span
-              key={day.date}
-              title={`${day.date}: ${day.status}${
-                day.uptime_percent === null
-                  ? ""
-                  : ` · ${day.uptime_percent.toFixed(2)}% uptime`
-              } · ${day.checks} checks`}
-              className={`rounded-[2px] ${barColors[day.status]}`}
-            />
+    <section className="grid gap-6 lg:grid-cols-[1fr_2fr] lg:gap-16">
+      <h2 className="text-[24px] font-medium tracking-[-0.035em]">Incidents</h2>
+      {newestFirst.length > 0 ? (
+        <ul className="border-b border-black/[0.08]">
+          {newestFirst.map((incident) => (
+            <li
+              key={incident.incident_id}
+              className="grid gap-x-8 gap-y-1 border-t border-black/[0.08] py-5 text-[15px] sm:grid-cols-[110px_1fr_auto]"
+            >
+              <p className="text-ink-soft">{formatIncidentDate(incident.started_at)}</p>
+              <div>
+                <h3 className="font-medium">{incident.title}</h3>
+                <p className="mt-0.5 text-ink-soft">{incident.summary}</p>
+              </div>
+              <p className={incident.state === "open" ? "text-[#7a5200]" : "text-[#0f6b35]"}>
+                {incident.state === "open" ? "Monitoring" : "Resolved"}
+              </p>
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        <p className="text-xs text-[#777]">No history available</p>
+        <p className="text-[15px] text-ink-soft">No incidents reported.</p>
       )}
-    </div>
+    </section>
   );
 }
 
-function ComponentRow({
-  component,
-}: {
-  component: StatusComponent;
-}) {
-  const name = normalized(component.name);
-  const isProvider = component.kind === "provider";
-  const symbol = providerSymbols[name];
+function overallSummary(components: StatusComponent[], overall: ComponentState) {
+  const isDegraded = (item: StatusComponent) => item.state === "degraded" || item.state === "down";
+  const services = components.some((item) => item.kind === "service" && isDegraded(item));
+  const providers = components.some((item) => item.kind === "provider" && isDegraded(item));
 
-  return (
-    <div className="grid min-h-[63px] grid-cols-[minmax(205px,225px)_minmax(0,1fr)_105px] items-center gap-4 border-b border-[#303030] py-[10px] last:border-b-0 max-md:grid-cols-[minmax(145px,175px)_minmax(0,1fr)] max-md:gap-3">
-      <div className="flex min-w-0 items-center gap-[14px]">
-        <div
-          className={`flex size-[29px] shrink-0 items-center justify-center rounded-full border border-white/10 text-[14px] text-white ${
-            isProvider
-              ? providerColors[name] ?? "bg-[#303030]"
-              : "bg-transparent text-[#bcbcbc]"
-          }`}
-        >
-          {isProvider ? symbol ?? component.name.slice(0, 1) : (
-            <span aria-hidden="true">
-              {name === "api" ? "➤" : name === "rate sampler" ? "↶" : "+"}
-            </span>
-          )}
-        </div>
-
-        <div className="min-w-0">
-          <p className="truncate text-[14px] leading-[19px] text-[#f1f1f1]">
-            {component.name}
-          </p>
-          <p className="mt-[2px] text-[11px] leading-[14px] text-[#929292]">
-            {getDescription(component)}
-          </p>
-        </div>
-      </div>
-
-      <div className="min-w-0 overflow-x-auto">
-        <HistoryBars days={component.days} />
-      </div>
-
-      <div
-        className={`hidden items-center justify-end gap-[7px] text-right text-[12px] md:flex ${stateColors[component.state]}`}
-      >
-        <span className="size-[6px] shrink-0 rounded-full bg-current" />
-        <span className="whitespace-nowrap">{stateLabels[component.state]}</span>
-      </div>
-
-      <div
-        className={`col-start-1 flex items-center gap-2 pl-[43px] text-[11px] md:hidden ${stateColors[component.state]}`}
-      >
-        <span className="size-[6px] rounded-full bg-current" />
-        {stateLabels[component.state]}
-      </div>
-    </div>
-  );
+  if (overall === "healthy") return "All services and providers are operating normally";
+  if (overall === "down") return "One or more systems are currently unavailable";
+  if (overall === "unknown") return "System health information is unavailable";
+  if (services && providers) return "Some fliq services and payout providers are degraded";
+  return services
+    ? "Some fliq services are experiencing degraded performance"
+    : "One or more payout providers are degraded";
 }
 
-function IncidentRow({ incident }: { incident: StatusIncident }) {
-  const open = incident.state === "open";
-
-  return (
-    <article className="grid grid-cols-[105px_minmax(0,1fr)_95px] gap-4 py-[7px] max-sm:grid-cols-[75px_minmax(0,1fr)] max-sm:gap-2">
-      <p className="pt-[2px] text-[12px] text-[#999]">
-        {formatIncidentDate(incident.started_at)}
-      </p>
-
-      <div className="min-w-0">
-        <h3 className="text-[13px] leading-5 text-[#ededed]">
-          {incident.title}
-        </h3>
-        <p className="text-[12px] leading-[18px] text-[#999]">
-          {incident.summary}
-        </p>
-      </div>
-
-      <p
-        className={`pt-[2px] text-right text-[12px] max-sm:col-start-2 max-sm:text-left ${
-          open ? "text-[#f0a817]" : "text-[#22b45c]"
-        }`}
-      >
-        {open ? "Monitoring" : "Resolved"}
-      </p>
-    </article>
-  );
-}
-
-function StatusFooter() {
-  return (
-    <footer className="mt-[64px] flex flex-wrap items-center justify-between gap-5 border-t border-[#303030] py-[25px] text-[12px] text-[#777]">
-      <div className="flex items-center gap-[9px]">
-        <Image src="/logo.png" width={19} height={19} alt="" />
-        <span>Entrypoint Labs · MIT licence</span>
-      </div>
-
-      <nav className="flex flex-wrap gap-5">
-        <Link href="/#rates" className="hover:text-white">Rates</Link>
-        <Link href="/#developers" className="hover:text-white">Docs</Link>
-        <Link href="/status" className="hover:text-white">Status</Link>
-        <Link href="/#trust" className="hover:text-white">Sample receipt</Link>
-        <Link href="https://github.com/FliqLabs/Fliq" className="hover:text-white">GitHub</Link>
-        <Link href="https://x.com" className="hover:text-white">X</Link>
-      </nav>
-    </footer>
-  );
-}
-
-export function StatusPageClient({ brandClassName }: { brandClassName?: string }) {
+export function StatusPageClient() {
   const { data, isPending, isError, error, refetch } = useQuery({
     queryKey: ["public-status"],
     queryFn: () => fliqApi<StatusReport>("status"),
     refetchInterval: 30_000,
     staleTime: 10_000,
   });
-
   const components = data?.components ?? [];
-  const services = components.filter((item) => item.kind === "service");
-  const providers = components.filter((item) => item.kind === "provider");
-
   const overall = getOverallState(components);
-  const degradedServices = services.filter(
-    (item) => item.state === "degraded",
-  ).length;
-  const degradedProviders = providers.filter(
-    (item) => item.state === "degraded" || item.state === "down",
-  ).length;
-
-  const summary =
-    overall === "healthy"
-      ? "All services and providers are operating normally"
-      : overall === "degraded"
-        ? degradedServices > 0 && degradedProviders > 0
-          ? "Some Fliq services and payout providers are degraded"
-          : degradedServices > 0
-            ? "Some Fliq services are experiencing degraded performance"
-            : "One or more payout providers are degraded"
-        : overall === "down"
-          ? "One or more systems are currently unavailable"
-          : "System health information is unavailable";
+  const headline = data
+    ? headlines[overall]
+    : isPending
+      ? "Checking system status"
+      : "Unable to check system status";
+  const detail = data
+    ? `${overallSummary(components, overall)}. Checked ${formatCheckedAt(data.updated_at)} WAT.`
+    : isPending
+      ? "Connecting to fliq monitoring…"
+      : error?.message;
 
   return (
-    <main className="min-h-screen bg-[#161616] text-white">
-      <div className="mx-auto w-full max-w-[1100px] px-5 pt-[120px] pb-8 sm:px-7 sm:pt-[125px]">
-        <SiteHeader activeHref="/status" brandClassName={brandClassName} />
-
-        <section className="mb-[22px] flex flex-wrap items-center justify-between gap-5">
-          <div>
-            <h1 className="text-[34px] font-semibold leading-[1.2] tracking-[-1.1px] text-[#f5f5f5] sm:text-[34px]">
-              {isPending ? "Checking system status" :
-                isError ? "Unable to check system status" :
-                  overall === "healthy" ? "All systems operational" :
-                    overall === "degraded" ? "Some systems degraded" :
-                      overall === "down" ? "System outage detected" : "System status unknown"}
-            </h1>
-
-            <p className="mt-[6px] text-[13px] text-[#999]">
-              {isPending
-                ? "Connecting to Fliq monitoring..."
-                : isError
-                  ? error instanceof Error ? error.message : "Please try again shortly."
-                  : data?.updated_at
-                    ? `Checked ${formatCheckedAt(data.updated_at)} WAT · ${summary}`
-                    : summary}
-            </p>
-          </div>
-
-          {!isPending && !isError && (
-            <span
-              className={`inline-flex items-center gap-[9px] rounded-full px-[13px] py-[8px] text-[12px] font-semibold ${
-                overall === "healthy"
-                  ? "bg-[#10351f] text-[#25b65d]"
-                  : overall === "degraded"
-                    ? "bg-[#382b0c] text-[#f0b323]"
-                    : overall === "unknown"
-                      ? "bg-[#292929] text-[#aaa]"
-                      : "bg-[#3b1717] text-[#ef6262]"
-              }`}
-            >
-              <span className="size-[7px] rounded-full bg-current" />
-              {overall === "healthy" ? "Operational" : stateLabels[overall]}
-            </span>
-          )}
-
+    <div className={`${landingContainer} pt-24 pb-28`}>
+      <section
+        aria-live="polite"
+        className={`flex min-h-[300px] flex-col justify-between gap-12 rounded-[32px] p-7 transition-colors sm:min-h-[380px] sm:rounded-[44px] sm:p-12 ${stateStyles[overall].panel}`}
+      >
+        <span aria-hidden="true" className={`size-5 rounded-full ${stateStyles[overall].dot}`} />
+        <div>
+          <h1 className={`${pageTitle} max-w-[860px]`}>{headline}</h1>
+          <p className="mt-5 text-[17px] leading-[1.55] tracking-[-0.01em]">{detail}</p>
           {isError && (
             <button
+              type="button"
               onClick={() => refetch()}
-              className="rounded-lg border border-[#444] px-4 py-2 text-sm text-white hover:bg-[#252525]"
+              className={`${pill.primary} mt-6 h-12 px-6 text-[15px]`}
             >
-              Retry
+              Try again
             </button>
           )}
-        </section>
+        </div>
+      </section>
 
-        {data && (
-          <div className="space-y-[13px]">
-            <SectionPanel title="FLIQ">
-              {services.length > 0 ? (
-                services.map((component) => (
-                  <ComponentRow key={component.id} component={component} />
-                ))
-              ) : (
-                <p className="py-6 text-sm text-[#888]">No infrastructure data available.</p>
-              )}
-            </SectionPanel>
-
-            <SectionPanel title="PROVIDERS">
-              {providers.length > 0 ? (
-                providers.map((component) => (
-                  <ComponentRow key={component.id} component={component} />
-                ))
-              ) : (
-                <p className="py-6 text-sm text-[#888]">No provider data available.</p>
-              )}
-            </SectionPanel>
-
-            <SectionPanel title="INCIDENTS">
-              {data.incidents?.length ? (
-                [...data.incidents]
-                  .sort(
-                    (a, b) =>
-                      new Date(b.started_at).getTime() -
-                      new Date(a.started_at).getTime(),
-                  )
-                  .map((incident) => (
-                    <IncidentRow key={incident.incident_id} incident={incident} />
-                  ))
-              ) : (
-                <p className="py-6 text-[12px] text-[#888]">
-                  No incidents reported.
-                </p>
-              )}
-            </SectionPanel>
-          </div>
-        )}
-
-        {isPending && (
-          <div className="space-y-3">
-            {[1, 2, 3].map((item) => (
-              <div
-                key={item}
-                className="h-[190px] animate-pulse rounded-[17px] border border-[#303030] bg-[#1a1a1a]"
-              />
-            ))}
-          </div>
-        )}
-
-        <StatusFooter />
-      </div>
-    </main>
+      {data && (
+        <div className="mt-20 space-y-20">
+          <ComponentGroup title="fliq" components={components.filter((item) => item.kind === "service")} />
+          <ComponentGroup
+            title="Payout providers"
+            components={components.filter((item) => item.kind === "provider")}
+          />
+          <Legend />
+          <Incidents incidents={data.incidents ?? []} />
+        </div>
+      )}
+    </div>
   );
 }

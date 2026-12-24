@@ -4,6 +4,13 @@ struct ErrorBody: Codable, Sendable, Equatable {
     struct Detail: Codable, Sendable, Equatable {
         let code: String
         let message: String
+        /// With no_route on a cash-out: the most a payout partner takes right now, in USDC base units.
+        var maxAmount: String? = nil
+
+        var partnerMost: TokenAmount? {
+            guard code == "no_route" else { return nil }
+            return maxAmount.flatMap(Int64.init).map(TokenAmount.init(baseUnits:))
+        }
     }
 
     let error: Detail

@@ -49,12 +49,19 @@ export type { LandedState } from "./solana";
 export { TurnkeyError, generateAgentKey, stampPublicKey } from "./turnkey";
 export type { ApiKey, OwnerActivityResult, PasskeyAttestation, SendStatus, StampedRequest } from "./turnkey";
 
+// What opens a new wallet: the passkey the phone just made, or a Google account's own phone key and id token.
+export type WalletOpening =
+  | { userId: string; attestation: PasskeyAttestation }
+  | { userId: string; apiKey: { publicKey: string }; oauth: { oidcToken: string } };
+
 export type Wallet = { subOrganizationId: string; walletId: string; address: string };
 
 export type PreparedTransfer = UnsignedSolanaTransaction;
 
 export interface WalletService {
-  createWallet(input: { userId: string; attestation: PasskeyAttestation }): Promise<Wallet>;
+  createWallet(input: WalletOpening): Promise<Wallet>;
+  // Adds a Google account's new phone key to its wallet. Turnkey checks the id token itself.
+  addGoogleKey(wallet: Wallet, input: { oidcToken: string; publicKey: string }): Promise<void>;
   getBalance(wallet: Wallet): Promise<bigint>;
   // fliq's fee payer pays the fee when a fee payer key is set. openAccount lets it open the recipient's USDC account.
   prepareUsdcTransfer(input: {
@@ -122,8 +129,15 @@ export type WalletConfig = {
   apiPublicKey: string;
   apiPrivateKey: string;
   solanaRpcUrl: string;
+  // A second RPC for sends only, used when the first one answers busy. Defaults to Solana's public endpoint.
+  solanaFallbackRpcUrl?: string | null;
   feePayerKey: string | null;
 };
+
+const PUBLIC_SOLANA_RPC = "https://api.mainnet-beta.solana.com";
+
+const GOOGLE_PROVIDER = "Google";
+const GOOGLE_KEY_NAME = "fliq phone";
 
 const REQUIRED = {
   organizationId: "TURNKEY_ORGANIZATION_ID",
@@ -142,6 +156,7 @@ export function walletConfigFrom(env: NodeJS.ProcessEnv, solanaWallets: boolean)
     apiPublicKey: env[REQUIRED.apiPublicKey]!.trim(),
     apiPrivateKey: env[REQUIRED.apiPrivateKey]!.trim(),
     solanaRpcUrl: env[REQUIRED.solanaRpcUrl]!.trim(),
+    solanaFallbackRpcUrl: env.SOLANA_FALLBACK_RPC_URL?.trim() || PUBLIC_SOLANA_RPC,
     feePayerKey: env.FLIQ_SOLANA_FEE_PAYER_KEY?.trim() || null,
   };
 }
@@ -159,6 +174,12 @@ export function createWalletService(
       now: deps.now,
     });
   const rpc = deps.rpc ?? createSolanaRpc(config.solanaRpcUrl, deps.fetch);
+  // Only when the main RPC is the real network: tests that hand in their own rpc keep sends on it alone.
+  const fallbackUrl = config.solanaFallbackRpcUrl;
+  const fallbackRpc =
+    !deps.rpc && fallbackUrl && fallbackUrl !== config.solanaRpcUrl
+      ? createSolanaRpc(fallbackUrl, deps.fetch)
+      : undefined;
   const now = deps.now ?? Date.now;
   let feePayer: Promise<FeePayer> | null = null;
   const payer = (): Promise<FeePayer> => {
@@ -168,9 +189,23 @@ export function createWalletService(
   };
 
   return {
-    async createWallet({ userId, attestation }) {
-      return turnkey.createSubOrganization({ name: userId, userName: userId, passkey: attestation });
+    async createWallet(opening) {
+      const { userId } = opening;
+      if ("attestation" in opening)
+        return turnkey.createSubOrganization({
+          name: userId,
+          userName: userId,
+          passkey: opening.attestation,
+        });
+      return turnkey.createSubOrganization({
+        name: userId,
+        userName: userId,
+        apiKey: { publicKey: opening.apiKey.publicKey, name: GOOGLE_KEY_NAME },
+        oauth: { providerName: GOOGLE_PROVIDER, oidcToken: opening.oauth.oidcToken },
+      });
     },
+    addGoogleKey: (wallet, { oidcToken, publicKey }) =>
+      turnkey.oauthLogin({ subOrganizationId: wallet.subOrganizationId, oidcToken, publicKey }),
     getBalance: (wallet) => usdcBalance(rpc, wallet.address),
     prepareUsdcTransfer: async ({ from, to, units, memo, openAccount, feeUnits }) => {
       if (feeUnits && !config.feePayerKey)
@@ -191,7 +226,7 @@ export function createWalletService(
       const signedTransaction = await turnkey.relaySolSign(stamped, wallet);
       return coSign(await payer(), { unsignedTransaction, signedTransaction });
     },
-    broadcast: (wire) => broadcast(rpc, wire),
+    broadcast: (wire) => broadcast(rpc, wire, fallbackRpc ? { fallback: fallbackRpc } : {}),
     signatureState: (signature, lastValidBlockHeight) => signatureState(rpc, signature, lastValidBlockHeight),
     isTokenAccount: (address) => isTokenAccount(rpc, address),
     sendSponsored: (wallet, stamped) => turnkey.relaySolSend(stamped, wallet.subOrganizationId),

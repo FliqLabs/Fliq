@@ -14,8 +14,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Fliq — Global crypto. Local money.",
-  description: "Move from stablecoins to local bank accounts and mobile money with Fliq.",
+  title: "fliq: one dollar balance on your phone",
+  description: "One dollar balance on your phone. Pay anyone by name, and pay banks and mobile money across Africa.",
 };
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

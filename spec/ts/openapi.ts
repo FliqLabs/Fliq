@@ -1800,6 +1800,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/google": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with a Google account and open a session
+         * @description The app signs the user in with Google on the phone and sends the ID token Google minted. The API checks its
+         *     signature against Google's published keys, the issuer, the audience (one of the configured client ids), the
+         *     expiry and that Google has verified the email, then signs in the user with that email, creating them on
+         *     first sign-in exactly as an email link does. Answers 503 route_unavailable until the server has client ids.
+         *
+         */
+        post: operations["signInWithGoogle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/refresh": {
         parameters: {
             query?: never;
@@ -2327,7 +2351,7 @@ export interface components {
         MoneySendStamp: {
             /** @description The X-Stamp-WebAuthn value the passkey produced over sign.body */
             stamp?: string;
-            /** @description An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key this user added with /money/device-keys. */
+            /** @description An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key this user added with /money/device-keys or sent with Google sign-in. */
             device_stamp?: string;
         };
         DeviceKeyRequest: {
@@ -2805,6 +2829,8 @@ export interface components {
         ErrorBody: {
             code: string;
             message: string;
+            /** @description Only with no_route on a dollar cash-out. The most a payout partner takes in one order right now, in USDC base units, rounded down to a whole dollar. Partners cap orders by the cash they hold, so it changes by the minute. */
+            max_amount?: string;
         };
         Error: {
             error: components["schemas"]["ErrorBody"];
@@ -2836,6 +2862,12 @@ export interface components {
         };
         EmailLinkToken: {
             token: string;
+        };
+        GoogleSignInRequest: {
+            /** @description The Google ID token (a JWT) the phone received from Google Sign-In. */
+            id_token: string;
+            /** @description This phone's own P-256 key, compressed, lowercase hex (66 chars). With it, a new account gets a dollar account this key signs for, and an account that has one gets the key added to it, so a send approved with device_stamp from this key is accepted. The ID token must have been requested with nonce = SHA-256 of this hex string (as UTF-8), else 400 invalid_request. Without it the sign-in only opens a session. */
+            public_key?: string;
         };
         RefreshRequest: {
             refresh_token: string;
@@ -6635,6 +6667,32 @@ export interface operations {
                 };
             };
             401: components["responses"]["Error"];
+        };
+    };
+    signInWithGoogle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoogleSignInRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Error"];
+            503: components["responses"]["Error"];
         };
     };
     refreshSession: {

@@ -1,10 +1,11 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createSign, generateKeyPairSync, randomBytes, type JsonWebKey } from "node:crypto";
 import { isoBase64URL, isoCBOR } from "@simplewebauthn/server/helpers";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { MockVault } from "../packages/chains/vault/index.js";
 import { MockProvisioner } from "../apps/api/src/accounts.js";
 import { buildApp } from "../apps/api/src/app.js";
 import type { EmailSender } from "../apps/api/src/auth/email-links.js";
+import { GoogleTokenVerifier, keyNonce } from "../apps/api/src/auth/google.js";
 import { loadConfig } from "../apps/api/src/config.js";
 import { createDatabase, unitOf } from "../apps/api/src/db.js";
 import { createHandlers } from "../apps/api/src/handlers.js";
@@ -21,13 +22,14 @@ import { ProviderError } from "../packages/providers/errors.js";
 import { createWebhookHandler } from "../apps/api/src/webhooks.js";
 import { encrypt, keyedHash } from "../packages/db/src/crypto.js";
 import { DEFAULT_ROUTING_CONFIG, NO_SIGNALS } from "../packages/domain/routing.js";
-import type { OrderStatus, ProviderAdapter } from "../packages/providers/types.js";
+import type { OrderStatus, ProviderAdapter, QuoteRequest } from "../packages/providers/types.js";
 import {
   usdcAccountOf,
   SolanaError,
   TurnkeyError,
   type StampedRequest,
   type Wallet,
+  type WalletOpening,
   type WalletService,
 } from "../packages/wallet/index.js";
 
@@ -138,6 +140,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   const relayed: StampedRequest[] = [];
   const ownerRelays: StampedRequest[] = [];
   const created: string[] = [];
+  const openings: WalletOpening[] = [];
+  const googleKeys: { wallet: Wallet; oidcToken: string; publicKey: string }[] = [];
   const opened: string[] = [];
   // Paycrest's deposit address has its USDC account already, unless a test removes it.
   const accounts = new Set<string>([PAYCREST_ADDRESS]);
@@ -157,14 +161,20 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   const tokenAccounts = new Set<string>();
   let landed: "confirmed" | "failed" | "pending" = "pending";
   const wallets: WalletService = {
-    createWallet: async ({ userId }) => {
+    createWallet: async (opening) => {
+      const { userId } = opening;
       created.push(userId);
+      openings.push(opening);
       const n = created.length;
       return {
         subOrganizationId: `org-new-${suffix}-${n}`,
         walletId: `w-${n}`,
         address: `new${suffix}${n}`.padEnd(32, "1"),
       };
+    },
+    addGoogleKey: async (wallet, key) => {
+      if (relayFails) throw new TurnkeyError("oidc token invalid", 401);
+      googleKeys.push({ wallet, ...key });
     },
     getBalance: async (wallet: Wallet) => balances.get(wallet.address) ?? 0n,
     prepareUsdcTransfer: async ({ from, openAccount }) => (
@@ -397,10 +407,39 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
   const solana = createSolanaWallets({ config, wallets, unit, cashOut: paycrest, now });
   const solanaTopUps = createSolanaTopUps({ config, onramp, bridge, now });
   const agentSigners = createAgentSigners({ config, wallets });
+  const GOOGLE_CLIENT = "123-web.apps.googleusercontent.com";
+  const googleKey = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const googleJwk = {
+    ...googleKey.publicKey.export({ format: "jwk" }),
+    kid: "g1",
+    alg: "RS256",
+  } as JsonWebKey;
+  const google = new GoogleTokenVerifier([GOOGLE_CLIENT], async () => ({ keys: [googleJwk] }));
+  // A Google id token as the phone would get it, with the nonce Turnkey ties to the phone's key.
+  function googleToken(email: string, publicKey?: string) {
+    const segment = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const body = `${segment({ alg: "RS256", kid: "g1", typ: "JWT" })}.${segment({
+      iss: "https://accounts.google.com",
+      aud: GOOGLE_CLIENT,
+      sub: `sub-${email}`,
+      exp: nowSeconds + 3600,
+      email,
+      email_verified: true,
+      ...(publicKey ? { nonce: keyNonce(publicKey) } : {}),
+    })}`;
+    const signature = createSign("RSA-SHA256").update(body).sign(googleKey.privateKey).toString("base64url");
+    return `${body}.${signature}`;
+  }
+  const deviceStamp = (key: string) =>
+    Buffer.from(
+      JSON.stringify({ publicKey: key, scheme: "SIGNATURE_SCHEME_TK_API_P256", signature: "30" }),
+    ).toString("base64url");
+
   const app = buildApp({
     config,
     unit,
-    handlers: createHandlers({ ...base, solana, solanaTopUps, agentSigners }),
+    handlers: createHandlers({ ...base, solana, solanaTopUps, agentSigners, google }),
     webhooks: createWebhookHandler({ unit, adapters: [paycrest], dataKey: config.dataKey }),
   });
   const appWithoutFlag = buildApp({ config, unit, handlers: createHandlers(base) });
@@ -544,15 +583,26 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       tx.solanaWallet.update({ where: { userId: payee.userId }, data: { usdcAccountReady: false } }),
     );
     try {
-      const without = await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "2" });
+      const without = await call(payer.access, "POST", "/sends/dollars", {
+        to: { person: payee.name },
+        usd: "2",
+      });
       expect(without.json().error.message, "Without fliq's fee payer the account cannot be opened").toBe(
         "They cannot receive dollars yet.",
       );
       paysFees = true;
-      const small = await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "0.50" });
-      expect(small.json().error.message).toBe("They have never held dollars, so the first send must be at least $1.");
+      const small = await call(payer.access, "POST", "/sends/dollars", {
+        to: { person: payee.name },
+        usd: "0.50",
+      });
+      expect(small.json().error.message).toBe(
+        "They have never held dollars, so the first send must be at least $1.",
+      );
       preparedOpen.length = 0;
-      const draft = await call(payer.access, "POST", "/sends/dollars", { to: { person: payee.name }, usd: "2" });
+      const draft = await call(payer.access, "POST", "/sends/dollars", {
+        to: { person: payee.name },
+        usd: "2",
+      });
       expect(draft.statusCode).toBe(201);
       expect(preparedOpen).toEqual([true]);
     } finally {
@@ -687,6 +737,151 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
       paysFees = false;
       landed = "pending";
     }
+  });
+
+  it("opens a dollar account for a Google sign-in with the phone's key, which then signs sends", async () => {
+    const email = `google-${suffix}@gmail.com`;
+    const publicKey = `02${"ef".repeat(32)}`;
+    const other = await holder("googleto", 0n);
+    paysFees = true;
+    try {
+      const mismatch = await app.inject({
+        method: "POST",
+        url: "/v1/auth/google",
+        payload: { id_token: googleToken(email, `03${"01".repeat(32)}`), public_key: publicKey },
+      });
+      expect(mismatch.statusCode, "A token made for another key opens nothing").toBe(400);
+      expect(mismatch.json()).toMatchObject({ error: { code: "invalid_request" } });
+      expect(openings.length).toBe(created.length);
+
+      const before = openings.length;
+      const signedIn = await app.inject({
+        method: "POST",
+        url: "/v1/auth/google",
+        payload: { id_token: googleToken(email, publicKey), public_key: publicKey },
+      });
+      expect(signedIn.statusCode).toBe(200);
+      const session = signedIn.json();
+      const userId = session.user.user_id as string;
+      userIds.push(userId);
+      expect(openings.length).toBe(before + 1);
+      expect(openings.at(-1)).toEqual({
+        userId,
+        apiKey: { publicKey },
+        oauth: { oidcToken: expect.stringMatching(/^eyJ/) },
+      });
+
+      const wallet = await call(session.access_token, "GET", "/money/wallet");
+      expect(wallet.statusCode, "The dollar account exists right after sign-in").toBe(200);
+      const row = await unit((tx) => tx.solanaWallet.findUnique({ where: { userId } }));
+      expect(row?.subOrganizationId).toBe(`org-new-${suffix}-${created.length}`);
+      const claim = await unit((tx) => tx.solanaWalletClaim.findFirst({ where: { userId } }));
+      expect(claim?.attachedAt).not.toBeNull();
+      const keys = await unit((tx) => tx.solanaDeviceKey.findMany({ where: { userId } }));
+      expect(keys).toHaveLength(1);
+      expect(keys[0]).toMatchObject({ publicKey, state: "active", pendingBody: null });
+
+      balances.set(row!.address, 50n * DOLLAR);
+      accounts.add(row!.address);
+      const draft = (
+        await call(session.access_token, "POST", "/sends/dollars", { to: { person: other.name }, usd: "2" })
+      ).json();
+      expect(draft.approval.credential_ids).toEqual([]);
+      const sent = await call(session.access_token, "POST", `/sends/${draft.send_id}/approve`, {
+        device_stamp: deviceStamp(publicKey),
+      });
+      expect(sent.json()).toEqual({ send_id: draft.send_id, state: "sending" });
+      expect(coSigned.at(-1)?.stamped).toEqual({
+        body: draft.approval.body,
+        stamp: { header: "X-Stamp", value: deviceStamp(publicKey) },
+      });
+
+      const again = await app.inject({
+        method: "POST",
+        url: "/v1/auth/google",
+        payload: { id_token: googleToken(email, publicKey), public_key: publicKey },
+      });
+      expect(again.statusCode).toBe(200);
+      expect(again.json().user.user_id).toBe(userId);
+      expect(openings.length, "A known key asks Turnkey for nothing").toBe(before + 1);
+      expect(googleKeys).toHaveLength(0);
+
+      const newPhone = `03${"12".repeat(32)}`;
+      const moved = await app.inject({
+        method: "POST",
+        url: "/v1/auth/google",
+        payload: { id_token: googleToken(email, newPhone), public_key: newPhone },
+      });
+      expect(moved.statusCode).toBe(200);
+      expect(googleKeys).toEqual([
+        {
+          wallet: {
+            subOrganizationId: row!.subOrganizationId,
+            walletId: row!.walletId,
+            address: row!.address,
+          },
+          oidcToken: expect.stringMatching(/^eyJ/),
+          publicKey: newPhone,
+        },
+      ]);
+      expect(openings.length).toBe(before + 1);
+      const moving = await call(session.access_token, "POST", "/sends/dollars", {
+        to: { person: other.name },
+        usd: "1",
+      });
+      const fromNewPhone = await call(
+        session.access_token,
+        "POST",
+        `/sends/${moving.json().send_id}/approve`,
+        {
+          device_stamp: deviceStamp(newPhone),
+        },
+      );
+      expect(fromNewPhone.statusCode).toBe(200);
+
+      relayFails = true;
+      const refused = await app.inject({
+        method: "POST",
+        url: "/v1/auth/google",
+        payload: { id_token: googleToken(email, `02${"77".repeat(32)}`), public_key: `02${"77".repeat(32)}` },
+      });
+      expect(refused.statusCode, "A key Turnkey refuses is not recorded").toBe(503);
+      expect(await unit((tx) => tx.solanaDeviceKey.count({ where: { userId } }))).toBe(2);
+    } finally {
+      paysFees = false;
+      relayFails = false;
+    }
+  });
+
+  it("signs a Google user in without a wallet when the phone sends no key, as before", async () => {
+    const email = `google-nokey-${suffix}@gmail.com`;
+    const before = openings.length;
+    const signedIn = await app.inject({
+      method: "POST",
+      url: "/v1/auth/google",
+      payload: { id_token: googleToken(email) },
+    });
+    expect(signedIn.statusCode).toBe(200);
+    const session = signedIn.json();
+    userIds.push(session.user.user_id);
+    expect(openings.length).toBe(before);
+    expect((await call(session.access_token, "GET", "/money/wallet")).statusCode).toBe(404);
+  });
+
+  it("adds no Google key to a passkey's wallet", async () => {
+    const user = await holder("pkgoogle", 0n);
+    const email = `pkgoogle-${suffix}@gmail.com`;
+    await unit((tx) => tx.user.update({ where: { id: user.userId }, data: { email } }));
+    const publicKey = `02${"99".repeat(32)}`;
+    const signedIn = await app.inject({
+      method: "POST",
+      url: "/v1/auth/google",
+      payload: { id_token: googleToken(email, publicKey), public_key: publicKey },
+    });
+    expect(signedIn.statusCode).toBe(200);
+    expect(signedIn.json().user.user_id).toBe(user.userId);
+    expect(googleKeys.some((key) => key.publicKey === publicKey)).toBe(false);
+    expect(await unit((tx) => tx.solanaDeviceKey.count({ where: { userId: user.userId } }))).toBe(0);
   });
 
   it("adds this iPhone's key with one passkey approval, then sends with Face ID alone", async () => {
@@ -1097,6 +1292,32 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     }
   });
 
+  it("names the most a payout partner takes when a cash-out is too big for every partner", async () => {
+    const user = await holder("capped", 100n);
+    const recipientId = await savedBank(user.userId);
+    const original = paycrest.quote;
+    const cap = 37n * DOLLAR + 500_000n;
+    paycrest.quote = async (request: QuoteRequest) => {
+      if (request.amount.side === "send" && request.amount.units > cap)
+        throw new ProviderError("paycrest", "quote", "not_supported", "no provider for this swap");
+      return original(request);
+    };
+    try {
+      const reply = await call(user.access, "POST", "/sends/dollars", {
+        to: { recipient_id: recipientId },
+        usd: "80",
+      });
+      expect(reply.statusCode).toBe(422);
+      expect(reply.json().error).toEqual({
+        code: "no_route",
+        message: "The most a payout partner takes to NGN right now is $37.",
+        max_amount: (37n * DOLLAR).toString(),
+      });
+    } finally {
+      paycrest.quote = original;
+    }
+  });
+
   it("keeps a Turnkey wallet whose signup failed and gives it to the same user on retry", async () => {
     const { userId } = await signedUp("orphan");
     const credential = {
@@ -1169,7 +1390,10 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
         (await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId } }))).usdcAccountReady,
       ).toBe(true);
       await solana.ensureReceiving(unit, userId);
-      expect(opened.filter((item) => item === address), "An open account is never paid for again").toHaveLength(1);
+      expect(
+        opened.filter((item) => item === address),
+        "An open account is never paid for again",
+      ).toHaveLength(1);
     } finally {
       feePayer = null;
       openFails = false;
@@ -1305,7 +1529,8 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     });
     expect(reply.statusCode, "A stale flag must not refuse a wallet Solana shows as open").toBe(201);
     expect(
-      (await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId: user.userId } }))).usdcAccountReady,
+      (await unit((tx) => tx.solanaWallet.findUniqueOrThrow({ where: { userId: user.userId } })))
+        .usdcAccountReady,
     ).toBe(true);
   });
 

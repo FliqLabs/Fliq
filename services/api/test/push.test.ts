@@ -5,6 +5,7 @@ import {
   apnsFromEnv,
   apnsJwt,
   apnsPayload,
+  cashOutMessage,
   depositMessage,
   dispatchPushes,
   dollars,
@@ -196,6 +197,40 @@ describe("dispatch", () => {
       vaultDeposit: { findMany: async () => [] },
       limitChange: { findMany: async () => [] },
       keyChange: { findMany: async () => [] },
+      solanaSend: {
+        findMany: async () => [
+          { id: "sos_1", kind: "send", userId: "u1", toAddress: "AdaWallet", units: 2_500_000n },
+          {
+            id: "sos_2",
+            kind: "send",
+            userId: "u1",
+            toAddress: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+            units: 1_000_000n,
+          },
+          { id: "sos_3", kind: "plan", userId: "u2", toAddress: "Treasury", units: 9_990_000n },
+        ],
+      },
+      solanaTopUp: { findMany: async () => [{ id: "stu_1", userId: "u2", usdUnits: 19_500_000n }] },
+      solanaCashOut: {
+        findMany: async () => [
+          {
+            id: "sco_1",
+            userId: "u2",
+            recipientId: "rcp_1",
+            state: "refunded",
+            amountUnits: 10_000_000n,
+            amountOutMinor: 1_400_000n,
+            currency: "ngn",
+          },
+        ],
+      },
+      solanaWallet: {
+        findUnique: async ({ where }: { where: { address: string } }) =>
+          where.address === "AdaWallet" ? { userId: "u2" } : null,
+      },
+      recipient: {
+        findUnique: async () => ({ id: "rcp_1", userId: "u2", nameCipher: encrypt("Ada Obi", dataKey) }),
+      },
       payoutEvent: { findMany: async () => [{ id: "pev_1", payoutId: "po_1", toState: "settled" }] },
       payout: {
         findUnique: async () => ({
@@ -210,6 +245,8 @@ describe("dispatch", () => {
       agent: { findUnique: async () => null },
       user: {
         findUnique: async ({ where }: { where: { id: string } }) => ({
+          displayName: where.id === "u1" ? "Frank" : null,
+          nearAccount: where.id === "u2" ? "ada.fliqaccount.near" : null,
           notificationSettings: where.id === "u1" ? { payout_paid: false } : null,
         }),
       },
@@ -236,10 +273,10 @@ describe("dispatch", () => {
     };
     const deps = { unit, send, dataKey, now: () => now, log: () => {} };
 
-    expect(await dispatchPushes(deps)).toBe(1);
+    expect(await dispatchPushes(deps)).toBe(5);
     expect(await dispatchPushes(deps)).toBe(0);
 
-    expect(sent.map((item) => item.token)).toEqual(["aa", "bb"]);
+    expect(sent.slice(0, 2).map((item) => item.token)).toEqual(["aa", "bb"]);
     expect(sent[0]?.payload).toMatchObject({
       kind: "transfer_in",
       ref_id: "tr_1",
@@ -252,9 +289,48 @@ describe("dispatch", () => {
     expect(tokens.map((token) => token.token)).toEqual(["aa"]);
   });
 
+  it("pushes dollar-rail sends, top-ups, cash-outs and fliq Plus with dollar-account wording", async () => {
+    const { unit } = world();
+    const alerts: { token: string; title: string; body: string }[] = [];
+    const send = async (target: PushTarget, payload: object) => {
+      const { aps } = payload as { aps: { alert: { title: string; body: string } } };
+      alerts.push({ token: target.token, ...aps.alert });
+      return { status: 200 };
+    };
+    await dispatchPushes({ unit, send, dataKey, now: () => now, log: () => {} });
+
+    const titles = alerts.map((alert) => `${alert.token} ${alert.title} / ${alert.body}`);
+    expect(titles).toContain("aa You received $2.50 / From Frank");
+    expect(titles).toContain("bb Sent $2.50 to @ada / It's in their fliq now.");
+    expect(titles).toContain("bb Sent $1.00 to wallet 7xKXtg...gAsU / It's in their wallet now.");
+    expect(titles).toContain("aa You're on fliq Plus / 50 covered sends and double points for 30 days.");
+    expect(titles).toContain("aa $19.50 added to your fliq / From your bank");
+    expect(titles).toContain(
+      "aa Cash out refunded: $10.00 is back in your fliq / ₦14,000 to Ada Obi could not be paid.",
+    );
+    const dollarRail = titles.filter((title) => !title.includes("$5.00"));
+    expect(dollarRail).toHaveLength(6);
+    expect(dollarRail.some((title) => title.includes("vault"))).toBe(false);
+  });
+
   it("claims nothing while APNs is not configured, so turning it on later still sends", async () => {
     const { unit } = world();
     expect(await dispatchPushes({ unit, send: null, dataKey, now: () => now, log: () => {} })).toBe(0);
+  });
+  it("tells the user when a dollar cash-out settles, and says nothing for states still in flight", () => {
+    const cashOut = {
+      id: "sco",
+      state: "settled",
+      amountUnits: 10_000_000n,
+      amountOutMinor: 1_400_000n,
+      currency: "ngn",
+    };
+    expect(cashOutMessage("u", cashOut, "Ada Obi")).toMatchObject({
+      title: "₦14,000 paid to Ada Obi",
+      body: "The bank has it.",
+      setting: "payout_paid",
+    });
+    expect(cashOutMessage("u", { ...cashOut, state: "paying_out" }, "Ada Obi")).toBeNull();
   });
   it("names the user's bank, not the chain, for money paid in from their bank", () => {
     expect(depositMessage("u", "dep", 1_950_000n, "usdc", "solana", false, true)).toMatchObject({

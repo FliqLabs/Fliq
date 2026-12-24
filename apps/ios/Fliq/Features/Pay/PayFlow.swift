@@ -113,6 +113,7 @@ final class PayFlow {
         unit = .dollars
         amountText = Self.text(amount)
         errorMessage = nil
+        partnerMost = nil
         isMax = false
     }
 
@@ -196,6 +197,7 @@ final class PayFlow {
     func enterAmount(_ typed: String) -> String {
         amountText = AmountTyping.clean(typed, previous: amountText)
         errorMessage = nil
+        partnerMost = nil
         isMax = false
         return amountText
     }
@@ -344,6 +346,11 @@ final class PayFlow {
                 guard amount > .zero else { throw error }
                 fill(amount)
                 draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
+            } catch where isMax && Self.partnerMost(error).map({ $0 > .zero && $0 < amount }) == true {
+                amount = Self.partnerMost(error) ?? amount
+                fill(amount)
+                isMax = true
+                draft = try await dollar.api.draftSend(to: .bank(recipientId: recipientId), usd: amount)
             }
             // The account was changed while this was drafting: Confirm must never show one account and pay another.
             guard self.verified == verified else { return false }
@@ -356,10 +363,25 @@ final class PayFlow {
             errorMessage = refusal.error.message
         } catch APIError.server(_, let detail) {
             errorMessage = detail.message
+            partnerMost = detail.partnerMost
         } catch {
             errorMessage = "No quote right now. Try again in a moment."
         }
         return false
+    }
+
+    /// The most a payout partner takes in one order right now, when the typed amount was more. Offered as one tap.
+    private(set) var partnerMost: TokenAmount?
+
+    func usePartnerMost() async -> Bool {
+        guard let most = partnerMost, most > .zero else { return false }
+        fill(most)
+        return await fetchQuote()
+    }
+
+    private static func partnerMost(_ error: any Error) -> TokenAmount? {
+        if case APIError.server(_, let detail) = error { return detail.partnerMost }
+        return nil
     }
 
     /// The balance doesn't cover the amount and its fee.

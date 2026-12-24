@@ -49,7 +49,7 @@ tags:
   - name: wallets
     description: Stablecoin wallets the user named, to send to again
   - name: auth
-    description: Passkey and email-link sign-in, sessions
+    description: Passkey, email-link and Google sign-in, sessions
   - name: accounts
     description: The signed-in user, their fliq name and profile
   - name: workspaces
@@ -2559,6 +2559,34 @@ paths:
                 $ref: "#/components/schemas/Session"
         "401":
           $ref: "#/components/responses/Error"
+  /auth/google:
+    post:
+      operationId: signInWithGoogle
+      summary: Sign in with a Google account and open a session
+      description: |
+        The app signs the user in with Google on the phone and sends the ID token Google minted. The API checks its
+        signature against Google's published keys, the issuer, the audience (one of the configured client ids), the
+        expiry and that Google has verified the email, then signs in the user with that email, creating them on
+        first sign-in exactly as an email link does. Answers 503 route_unavailable until the server has client ids.
+      tags: [auth]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleSignInRequest"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "401":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
   /auth/refresh:
     post:
       operationId: refreshSession
@@ -3460,7 +3488,7 @@ components:
           type: string
           description: >-
             An X-Stamp from an active device key over approval.body. Only for sign-only sends, and only from a key
-            this user added with /money/device-keys.
+            this user added with /money/device-keys or sent with Google sign-in.
     DeviceKeyRequest:
       type: object
       required: [public_key]
@@ -4367,6 +4395,13 @@ components:
           type: string
         message:
           type: string
+        max_amount:
+          type: string
+          pattern: "^[0-9]+$"
+          description: >-
+            Only with no_route on a dollar cash-out. The most a payout partner takes in one order right now, in USDC
+            base units, rounded down to a whole dollar. Partners cap orders by the cash they hold, so it changes by the
+            minute.
     Error:
       type: object
       required: [error]
@@ -4417,6 +4452,21 @@ components:
       properties:
         token:
           type: string
+    GoogleSignInRequest:
+      type: object
+      required: [id_token]
+      properties:
+        id_token:
+          type: string
+          description: The Google ID token (a JWT) the phone received from Google Sign-In.
+        public_key:
+          type: string
+          pattern: "^0[23][0-9a-f]{64}$"
+          description: >-
+            This phone's own P-256 key, compressed, lowercase hex (66 chars). With it, a new account gets a dollar
+            account this key signs for, and an account that has one gets the key added to it, so a send approved with
+            device_stamp from this key is accepted. The ID token must have been requested with nonce = SHA-256 of
+            this hex string (as UTF-8), else 400 invalid_request. Without it the sign-in only opens a session.
     RefreshRequest:
       type: object
       required: [refresh_token]

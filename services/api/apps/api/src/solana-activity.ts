@@ -6,12 +6,24 @@ import type { Db } from "./db.js";
 import { formatUnits } from "./deposits.js";
 import { REWARD_PARTY } from "./referrals.js";
 
+type Person = { name: string; nearAccount: string | null; photoUrl: string | null };
+
 const party = (name: string, institution: string | null = null): ActivityItem["party"] => ({
   name,
   near_account: null,
   institution,
   account_last4: null,
   photo_url: null,
+});
+
+const personOrElse = (who: Person | undefined, fallback: () => ActivityItem["party"]) =>
+  who ? person(who) : fallback();
+
+// A fliq person on the other side: the app threads payments by near_account and shows the photo.
+const person = (who: Person): ActivityItem["party"] => ({
+  ...party(who.name),
+  near_account: who.nearAccount,
+  photo_url: who.photoUrl,
 });
 
 const item = (
@@ -136,7 +148,7 @@ export async function solanaActivity(
         "transfer_out",
         SEND_STATUS[row.state] as ActivityItem["status"],
         row.createdAt,
-        party(names.byAddress.get(row.toAddress) ?? walletName(row.toAddress)),
+        personOrElse(names.byAddress.get(row.toAddress), () => party(walletName(row.toAddress))),
         row.units,
       ),
     ),
@@ -146,7 +158,7 @@ export async function solanaActivity(
         "transfer_in",
         row.state === "confirmed" ? "received" : "pending",
         row.createdAt,
-        party(names.byUser.get(row.userId) ?? "someone"),
+        personOrElse(names.byUser.get(row.userId), () => party("someone")),
         row.units,
       ),
     ),
@@ -215,16 +227,17 @@ async function namesFor(tx: Db, parties: ({ address: string } | { userId: string
   const wallets = await tx.solanaWallet.findMany({ where: { address: { in: addresses } } });
   const users = await tx.user.findMany({
     where: { id: { in: [...userIds, ...wallets.map((wallet) => wallet.userId)] } },
-    select: { id: true, displayName: true, nearAccount: true },
+    select: { id: true, displayName: true, nearAccount: true, photoUrl: true },
   });
-  const nameOf = (id: string) => {
+  const personOf = (id: string): Person | null => {
     const user = users.find((candidate) => candidate.id === id);
-    return user?.displayName ?? user?.nearAccount?.split(".")[0] ?? null;
+    const name = user?.displayName ?? user?.nearAccount?.split(".")[0] ?? null;
+    return name ? { name, nearAccount: user?.nearAccount ?? null, photoUrl: user?.photoUrl ?? null } : null;
   };
-  const byUser = new Map(userIds.flatMap((id) => (nameOf(id) ? [[id, nameOf(id) as string]] : [])));
+  const byUser = new Map(userIds.flatMap((id) => (personOf(id) ? [[id, personOf(id)!] as const] : [])));
   const byAddress = new Map(
     wallets.flatMap((wallet) =>
-      nameOf(wallet.userId) ? [[wallet.address, nameOf(wallet.userId) as string]] : [],
+      personOf(wallet.userId) ? [[wallet.address, personOf(wallet.userId)!] as const] : [],
     ),
   );
   return { byUser, byAddress };
