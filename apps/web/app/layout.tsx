@@ -14,7 +14,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "fliq: dollars in, local money out",
+  title: "fliq: one dollar balance on your phone",
   description: "One dollar balance on your phone. Pay anyone by name, and pay banks and mobile money across Africa.",
 };
 export default function RootLayout({ children }: LayoutProps<"/">) {
