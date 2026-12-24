@@ -77,7 +77,11 @@ const protectedRoutes = new Set([
   "POST earn/moves",
   "PUT referrals/inviter",
   "POST referrals/inviter/match",
+  // Cash out from the dollar balance (wallet/cash-out).
 ]);
+
+// Cash out from the dollar balance: every country it pays has a rate, including ones the rates pages don't list.
+for (const code of ["ngn", "kes", "ghs", "ugx", "tzs", "rwf", "zmw"]) publicRoutes.add(`GET rates/usdc/${code}`);
 
 const protectedPatterns: [string, RegExp][] = [
   ["GET", /^payouts\/[^/]+$/],
@@ -103,6 +107,9 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
   ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
   ["GET", /^referrals\/[a-z0-9_-]+$/],
+  // Cash out from the dollar balance (wallet/cash-out).
+  ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
+  ["GET", /^money\/cash-outs\/[A-Za-z0-9_-]+$/],
 ];
 
 // Payment request links are opened by people with no fliq account, so these need no session.
