@@ -38,7 +38,7 @@ final class SettingsUITests: XCTestCase {
         app.buttons["BackButton"].tap()
 
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Passkeys")).firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Face ID to send"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["Confirms each send"].waitForExistence(timeout: 3))
         snap("s3-security")
         app.buttons["BackButton"].tap()
 
