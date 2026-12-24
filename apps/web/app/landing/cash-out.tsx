@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Device } from "./device";
 import { ScrollTitle } from "./scroll-title";
+import { SoftGlow } from "./soft-glow";
 import { landingContainer, pill } from "./styles";
 
 const recording = {
@@ -28,8 +29,8 @@ const destinations = [
 function Glow() {
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
-      <div className="absolute top-[8%] left-[62%] h-[80%] w-[26%] animate-drift rounded-full bg-[#4a36e8]/55 blur-[120px] motion-reduce:animate-none" />
-      <div className="absolute top-[58%] left-[52%] h-[40%] w-[12%] rotate-[40deg] rounded-full bg-[#a594ff]/40 blur-[90px]" />
+      <SoftGlow className="top-0 left-[10%] h-full w-[130%] [--glow:rgb(74_54_232/0.36)] motion-reduce:animate-none lg:left-[50%] lg:w-[50%] lg:animate-drift lg:[--glow:rgb(74_54_232/0.55)]" />
+      <SoftGlow className="top-[50%] left-[20%] h-[50%] w-[90%] rotate-[40deg] [--glow:rgb(165_148_255/0.16)] lg:left-[45%] lg:w-[26%] lg:[--glow:rgb(165_148_255/0.28)]" />
       <div className="absolute inset-x-0 top-0 h-40 bg-linear-to-b from-night to-transparent" />
     </div>
   );

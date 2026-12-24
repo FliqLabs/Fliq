@@ -9,14 +9,24 @@ export function Device({ recording, className = "" }: { recording: Recording; cl
   const video = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
+    const player = video.current;
+    if (!player) return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let onScreen = false;
     const sync = () => {
-      if (motion.matches) video.current?.pause();
-      else video.current?.play().catch(() => undefined);
+      if (onScreen && !motion.matches) player.play().catch(() => undefined);
+      else player.pause();
     };
-    sync();
+    const observer = new IntersectionObserver(([entry]) => {
+      onScreen = entry.isIntersecting;
+      sync();
+    });
+    observer.observe(player);
     motion.addEventListener("change", sync);
-    return () => motion.removeEventListener("change", sync);
+    return () => {
+      observer.disconnect();
+      motion.removeEventListener("change", sync);
+    };
   }, []);
 
   return (

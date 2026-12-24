@@ -19,16 +19,22 @@ function sectionFor(event: MouseEvent) {
 export function SmoothScroll() {
   useEffect(() => {
     const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    // Lenis listens to touches in a way that makes phones wait for the page before they scroll.
+    const mouse = window.matchMedia("(hover: hover) and (pointer: fine)");
     let lenis: Lenis | undefined;
 
     const sync = () => {
       lenis?.destroy();
-      lenis = reducedMotion.matches ? undefined : new Lenis(settings);
+      lenis = mouse.matches && !reducedMotion.matches ? new Lenis(settings) : undefined;
     };
     const glideToSection = (event: MouseEvent) => {
       const section = sectionFor(event);
-      if (!lenis || !section) return;
+      if (!section || reducedMotion.matches) return;
       event.preventDefault();
+      if (!lenis) {
+        section.scrollIntoView({ behavior: "smooth" });
+        return;
+      }
       lenis.scrollTo(section, {
         duration: 2,
         easing: easeInOut,
@@ -39,11 +45,13 @@ export function SmoothScroll() {
 
     sync();
     reducedMotion.addEventListener("change", sync);
+    mouse.addEventListener("change", sync);
     // Capture runs before next/link, which would jump straight to the section.
     document.addEventListener("click", glideToSection, true);
     return () => {
       lenis?.destroy();
       reducedMotion.removeEventListener("change", sync);
+      mouse.removeEventListener("change", sync);
       document.removeEventListener("click", glideToSection, true);
     };
   }, []);
