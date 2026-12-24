@@ -247,4 +247,35 @@ describe.skipIf(!enabled)("invite friends", () => {
     expect(await off.qualify()).toEqual({ qualified: 0, expired: 0 });
     expect((await off.overview(unit, inviter.id)).enabled).toBe(false);
   });
+
+  it("runs a limited offer: open with its end date, then closed to new friends while earlier ones still earn", async () => {
+    clock = new Date("2026-12-25T10:00:00Z");
+    const offer = { name: "christmas", endsAt: new Date("2027-01-03T22:59:59Z") };
+    const inviter = await person();
+    const early = await person();
+    const late = await person({ createdAt: new Date("2027-01-03T23:30:00Z") });
+
+    const during = await referrals({ offer }).overview(unit, inviter.id);
+    expect(during).toMatchObject({ enabled: true, offer: { name: "christmas", ends_at: "2027-01-03T22:59:59.000Z" } });
+    expect(specProblems("ReferralOverview", during)).toEqual([]);
+    const joined = await referrals({ offer }).setInviter(unit, early.id, inviter.name);
+    expect(joined).toMatchObject({ open: true, offer: { name: "christmas" } });
+    expect(specProblems("ReferralJoined", joined)).toEqual([]);
+
+    clock = new Date("2027-01-04T00:00:00Z");
+    const after = await referrals({ offer }).overview(unit, inviter.id);
+    expect(after).toMatchObject({ enabled: false, offer: { name: "christmas" } });
+    expect(await referrals({ offer }).lookup(unit, inviter.name)).toMatchObject({ open: false });
+    await expect(referrals({ offer }).setInviter(unit, late.id, inviter.name)).rejects.toMatchObject({
+      status: 409,
+      message: "This invite offer has ended.",
+    });
+
+    // The friend who joined on Christmas Day moves five dollars after the offer ended: both still get their points.
+    const outsider = await person();
+    await send(early.id, outsider.address, 5n * DOLLAR);
+    await referrals({ offer }).qualify();
+    expect((await referral(early.id)).status).toBe("paid");
+    expect((await referrals({ offer }).overview(unit, inviter.id)).points).toBe(100);
+  });
 });

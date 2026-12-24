@@ -3588,6 +3588,19 @@ components:
             points:
               type: integer
               description: Points this friend earned the inviter
+    ReferralOffer:
+      type: object
+      description: >-
+        A limited invite offer. Invites take new friends until ends_at; after that enabled and open are false. The
+        apps dress the invite screens by name (christmas) and show any other name as a plain limited offer.
+      required: [name, ends_at]
+      properties:
+        name:
+          type: string
+          description: christmas, for the offer that ends on 3 January 2027
+        ends_at:
+          type: string
+          format: date-time
     ReferralOverview:
       type: object
       required:
@@ -3597,6 +3610,11 @@ components:
       properties:
         enabled:
           type: boolean
+          description: False when invites are off, and once a limited offer has ended
+        offer:
+          oneOf:
+            - $ref: "#/components/schemas/ReferralOffer"
+            - type: "null"
         code:
           type: [string, "null"]
           description: Null until the user has a fliq name
@@ -3672,6 +3690,13 @@ components:
           type: integer
         qualify_usd:
           type: string
+        offer:
+          oneOf:
+            - $ref: "#/components/schemas/ReferralOffer"
+            - type: "null"
+        open:
+          type: boolean
+          description: False once a limited offer has ended, so the invite page can say so
     PlanOverview:
       type: object
       required:

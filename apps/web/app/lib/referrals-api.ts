@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ApiError, fliqApi } from "./fliq-api";
 import { parseInviteCode } from "./invite-code";
+import type { ReferralOffer } from "./offer";
 
 // Shapes from spec/openapi.yaml: /referrals, /referrals/inviter, /referrals/inviter/match, /referrals/{code}.
 
@@ -23,7 +24,10 @@ export type ReferralFriend = ReferralPerson & {
 };
 
 export type ReferralOverview = {
+  /** False when invites are off, and once a limited offer has ended. */
   enabled: boolean;
+  /** A limited offer with its end time. Missing on replies from before the offer. */
+  offer?: ReferralOffer | null;
   code: string | null;
   link: string | null;
   inviter_usd: string;
@@ -49,6 +53,9 @@ export type ReferralJoined = {
   friend_usd: string;
   friend_points: number;
   qualify_usd: string;
+  offer?: ReferralOffer | null;
+  /** False once a limited offer has ended. Missing means open. */
+  open?: boolean;
 };
 
 export type ReferralMatch = { code: string | null };
@@ -112,6 +119,7 @@ export function inviterProblem(error: unknown) {
   if (error instanceof ApiError) {
     if (error.status === 400) return "That's your own name. Add the friend who invited you.";
     if (error.status === 404) return "No one on fliq has that name";
+    if (error.status === 409 && /offer has ended/i.test(error.message)) return "This invite offer has ended.";
     if (error.status === 409) return "Your account already has an inviter, or it's past its first week.";
   }
   return "We couldn't save that just now. You can add it later from Invite friends.";

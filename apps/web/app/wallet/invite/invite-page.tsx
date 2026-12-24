@@ -4,7 +4,9 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Icon } from "../../components/app/icons";
 import { Avatar, Chip, Drawer, Notice, PageState, Spinner, useCopy, useToast } from "../../components/app/ui";
+import { OfferChip, Snow, StringLights } from "../../components/festive";
 import { forgetInvite, points, rememberedInvite, wholeUsd } from "../../lib/invite-code";
+import { isChristmas } from "../../lib/offer";
 import {
   inviterProblem,
   referralKeys,
@@ -41,7 +43,7 @@ const PAGE = { maxWidth: 720 };
 
 const noSubscribe = () => () => {};
 
-function LinkCard({ overview }: { overview: ReferralOverview }) {
+function LinkCard({ overview, festive }: { overview: ReferralOverview; festive: boolean }) {
   const copy = useCopy();
   const link = overview.link!;
   const canShare = useSyncExternalStore(
@@ -61,7 +63,19 @@ function LinkCard({ overview }: { overview: ReferralOverview }) {
   }
 
   return (
-    <section className="card pad" style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+    <section
+      className="card pad"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 12,
+        flexWrap: "wrap",
+        position: "relative",
+        // Room for the string of lights along the top edge.
+        ...(festive ? { paddingTop: 34 } : {}),
+      }}
+    >
+      {festive && <StringLights />}
       <button
         type="button"
         onClick={() => void copy(link, "Link copied")}
@@ -290,6 +304,26 @@ export function InvitePage() {
   }
 
   const overview = referrals.data;
+  const offer = overview.offer ?? null;
+  if (!overview.enabled && offer) {
+    // The offer is over. What it earned stays on show, and friends who joined in time still count.
+    return (
+      <div className="page" style={PAGE}>
+        <div className="head">
+          <div>
+            <OfferChip offer={offer} ends="Ended" />
+            <h1 style={{ marginTop: 10 }}>The {isChristmas(offer) ? "Christmas" : "limited"} offer has ended</h1>
+            <p>
+              New friends can no longer join with your link. Friends who joined in time still earn you points when
+              they move {wholeUsd(overview.qualify_usd)} in their first {overview.window_days} days.
+            </p>
+          </div>
+        </div>
+        <Totals overview={overview} />
+        <Friends overview={overview} />
+      </div>
+    );
+  }
   if (!overview.enabled) {
     return (
       <div className="page" style={PAGE}>
@@ -308,17 +342,20 @@ export function InvitePage() {
     );
   }
 
+  const festive = isChristmas(offer);
   return (
-    <div className="page" style={PAGE}>
+    <div className="page" style={{ ...PAGE, ...(festive ? { position: "relative", isolation: "isolate" } : {}) }}>
+      {festive && <Snow count={22} themed />}
       <div className="head">
         <div>
-          <h1>Earn {points(overview.inviter_points)} for every friend</h1>
+          {offer && <OfferChip offer={offer} />}
+          <h1 style={offer ? { marginTop: 10 } : undefined}>Earn {points(overview.inviter_points)} for every friend</h1>
           <p>
             They get {points(overview.friend_points)} too, once they send or cash out {wholeUsd(overview.qualify_usd)}.
           </p>
         </div>
       </div>
-      {overview.link ? <LinkCard overview={overview} /> : <Notice>Claim your fliq name to get your invite link.</Notice>}
+      {overview.link ? <LinkCard overview={overview} festive={festive} /> : <Notice>Claim your fliq name to get your invite link.</Notice>}
       <HowItWorks overview={overview} />
       <Totals overview={overview} />
       {overview.inviter && (
