@@ -128,7 +128,7 @@ function Totals({ overview }: { overview: ReferralOverview }) {
     <section className="card" style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
       <div className="stat">
         <span>This month</span>
-        <b>{overview.this_month_points.toLocaleString("en-US")} pts</b>
+        <b>{overview.this_month_points.toLocaleString("en-US")}</b>
       </div>
       <div className="stat" style={{ borderLeft: "1px solid var(--line)" }}>
         <span>Your points</span>
