@@ -3,6 +3,8 @@ import Foundation
 /// `GET /referrals`: the user's invite code and link, what inviting has earned, and the friends they brought in.
 struct ReferralOverview: Codable, Sendable, Equatable {
     let enabled: Bool
+    /// The limited offer invites are running under, if any. `enabled` goes false once it has ended.
+    var offer: ReferralOffer?
     let code: String?
     let link: String?
     let inviterUsd: String
@@ -32,6 +34,32 @@ struct ReferralOverview: Codable, Sendable, Equatable {
         guard let amount = TokenAmount(decimalString: usd) else { return "$" + usd }
         let cents = amount.baseUnits % TokenAmount.base
         return cents == 0 ? "$\(amount.baseUnits / TokenAmount.base)" : "$" + Money.dollars(amount)
+    }
+}
+
+/// A limited invite offer (24 Dec 2026): invites take new friends until `endsAt`. The Christmas one ends on 3 January.
+struct ReferralOffer: Codable, Sendable, Equatable {
+    let name: String
+    let endsAt: Date
+
+    var isChristmas: Bool { name == "christmas" }
+    var title: String { isChristmas ? "Christmas offer" : "Limited offer" }
+
+    /// "Ends 3 Jan" while it is more than a week away, then a countdown in days, then "Ends today".
+    func endsLine(now: Date = .now, calendar: Calendar = .current) -> String {
+        guard endsAt > now else { return "Ended" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: endsAt)).day ?? 0
+        switch days {
+        case ...0: return "Ends today"
+        case 1: return "Ends tomorrow"
+        case 2...7: return "Ends in \(days) days"
+        default:
+            var style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+            style.calendar = calendar
+            style.locale = calendar.locale ?? .current
+            style.timeZone = calendar.timeZone
+            return "Ends \(endsAt.formatted(style))"
+        }
     }
 }
 

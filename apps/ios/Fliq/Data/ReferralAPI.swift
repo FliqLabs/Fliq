@@ -53,7 +53,7 @@ actor FixtureReferralAPI: ReferralAPI {
         let fixture: ReferralOverview = try FixtureClient(bundle: bundle).load("referrals.overview")
         guard let inviter else { return fixture }
         return ReferralOverview(
-            enabled: fixture.enabled, code: fixture.code, link: fixture.link, inviterUsd: fixture.inviterUsd,
+            enabled: fixture.enabled, offer: fixture.offer, code: fixture.code, link: fixture.link, inviterUsd: fixture.inviterUsd,
             friendUsd: fixture.friendUsd, inviterPoints: fixture.inviterPoints, friendPoints: fixture.friendPoints,
             qualifyUsd: fixture.qualifyUsd, windowDays: fixture.windowDays, invited: fixture.invited,
             qualified: fixture.qualified, earnedUsd: fixture.earnedUsd, thisMonthUsd: fixture.thisMonthUsd,

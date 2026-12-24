@@ -33,7 +33,10 @@ final class InviteModel {
     var shareMessage: String {
         guard let overview else { return "Join me on fliq." }
         let friend = PlanOverview.points(overview.friendPoints)
-        return "Join me on fliq, one dollar account for everything. Use my link and you start with \(friend)."
+        let line = "Join me on fliq, one dollar account for everything. Use my link and you start with \(friend)."
+        // A message is read later, so it carries the date the offer ends and not a countdown.
+        guard let offer = overview.offer else { return line }
+        return line + " \(offer.title), ends \(offer.endsAt.formatted(.dateTime.day().month(.wide)))."
     }
 
     /// The link as people read it, without the scheme.

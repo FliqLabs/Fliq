@@ -22,6 +22,11 @@ struct HomeView: View {
     @AppStorage("home.hidesBalance") private var hidesBalance = false
     /// Dollars, or a local currency at the live payout rate. Remembered on this iPhone.
     @AppStorage(DisplayCurrency.storageKey) private var shown: DisplayCurrency = .usd
+    /// The Christmas look: lights along the top of the panel, snow inside it, a hat on the photo.
+    @FestiveLook private var festive
+    @Environment(\.scenePhase) private var scenePhase
+    /// The header drops this far under the lights. The balance moves up by the same, so the panel keeps its height.
+    private var lightsDrop: CGFloat { festive ? 14 : 0 }
 
     private var isMoving: Bool { activity?.lines.contains { $0.outcome == .moving } ?? false }
 
@@ -91,14 +96,17 @@ struct HomeView: View {
     private var header: some View {
         HStack {
             Button(action: onMenu) {
-                if let photo = model.photoURL {
-                    PersonAvatar(name: model.me?.displayName ?? "f", photoURL: photo, size: 36)
-                } else {
-                    Circle()
-                        .fill(Theme.surfaceRaised)
-                        .frame(width: 36, height: 36)
-                        .overlay(Icon("person.fill", size: 18).foregroundStyle(Theme.textSecondary))
+                Group {
+                    if let photo = model.photoURL {
+                        PersonAvatar(name: model.me?.displayName ?? "f", photoURL: photo, size: 36)
+                    } else {
+                        Circle()
+                            .fill(Theme.surfaceRaised)
+                            .frame(width: 36, height: 36)
+                            .overlay(Icon("person.fill", size: 18).foregroundStyle(Theme.textSecondary))
+                    }
                 }
+                .santaHat(festive, avatar: 36)
             }
             .accessibilityLabel("Profile")
             Spacer()
@@ -119,7 +127,7 @@ struct HomeView: View {
             .accessibilityIdentifier("home.qr")
         }
         .padding(.horizontal, 24)
-        .padding(.top, 16)
+        .padding(.top, 16 + lightsDrop)
     }
 
     /// Money on its way, out or in, sits where the name is, and stays there while Home scrolls.
@@ -140,7 +148,7 @@ struct HomeView: View {
         }
         .animation(.snappy(duration: 0.35), value: environment.flight.trip?.id)
         .padding(.horizontal, 68)
-        .padding(.top, 13)
+        .padding(.top, 13 + lightsDrop)
     }
 
     static let hiddenAmount = "••••"
@@ -159,7 +167,7 @@ struct HomeView: View {
         let tint = Color.black.opacity(0.6)
         return VStack(spacing: 0) {
             header
-            balance.padding(.top, 64)
+            balance.padding(.top, 64 - lightsDrop)
             actions
                 .padding(.horizontal, 20)
                 .padding(.top, 52)
@@ -167,6 +175,9 @@ struct HomeView: View {
         .padding(.top, safeTop)
         .padding(.bottom, 52)
         .frame(maxWidth: .infinity)
+        .overlay(alignment: .top) {
+            if festive { FairyLights().padding(.top, max(0, safeTop - 6)) }
+        }
         .background {
             Color.clear.fliqGlass(shape, tint: tint)
                 .overlay {
@@ -179,6 +190,7 @@ struct HomeView: View {
                             .frame(width: 320, height: 320)
                             .blur(radius: 90)
                             .offset(x: -120, y: -140)
+                        if festive { Snowfall(isRunning: scenePhase == .active) }
                     }
                     .clipShape(shape)
                     .allowsHitTesting(false)
