@@ -10,8 +10,8 @@ struct ReceiptDocument: Equatable {
     enum Proof: Equatable {
         /// A public explorer page for the transaction, shown as a QR code.
         case explorer(URL, network: String)
-        /// The bank's own NIP session ID for a Naira payout.
-        case bank(String)
+        /// The receiving side's own reference: a NIP session ID from a Nigerian bank, a payout reference elsewhere.
+        case bank(String, name: String)
     }
 
     struct Item: Equatable {
@@ -76,10 +76,16 @@ extension ReceiptDocument {
             party: party,
             details: details,
             reference: reference,
-            proof: line.txHash.flatMap { NearNetwork.current.explorer(transaction: $0) }.map { .explorer($0, network: "NEAR") }
-                ?? line.bankReference.map(Proof.bank),
+            proof: line.txHash.flatMap(Self.ledgerExplorer).map { .explorer($0, network: "") }
+                ?? line.bankReference.map { .bank($0, name: line.bankReferenceName) },
             bankLogoKey: { if case .bank(_, let key) = line.badge { key } else { nil } }()
         )
+    }
+
+    /// Dollar-account history carries Solana signatures, older history NEAR hashes; each opens on its own explorer.
+    /// The network is never named on the receipt.
+    static func ledgerExplorer(_ hash: String) -> URL? {
+        hash.count > 60 ? URL(string: "https://solscan.io/tx/\(hash)") : NearNetwork.current.explorer(transaction: hash)
     }
 
     /// The receipt at the end of a cash-out.
@@ -94,7 +100,7 @@ extension ReceiptDocument {
             Item(label: "fliq reference", value: payout.payoutId, mono: true),
         ]
         // With a session ID the bank box below shows it; without one the table says it is not in yet.
-        if payout.bankReference == nil, payout.state == .settled { details.append(Item(label: "NIP session ID", value: "Not sent by the bank yet")) }
+        if payout.bankReference == nil, payout.state == .settled { details.append(Item(label: payout.currency.payoutReferenceName, value: "Not sent yet")) }
         self.init(
             kind: "CASH OUT",
             status: payout.state == .settled ? "Completed" : payout.state == .refunded ? "Refunded" : "In progress",
@@ -111,7 +117,7 @@ extension ReceiptDocument {
             ],
             details: details,
             reference: payout.payoutId,
-            proof: payout.bankReference.map(Proof.bank),
+            proof: payout.bankReference.map { .bank($0, name: payout.currency.payoutReferenceName) },
             bankLogoKey: (Institution.supported.first { $0.code == payout.account.bank } ?? BankDirectory.known(payout.account.bank))?.logoKey
         )
     }
@@ -332,8 +338,8 @@ struct ReceiptPage: View {
                         .padding(6).background(Color.white, in: RoundedRectangle(cornerRadius: 8))
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Check it on \(network)").font(.system(size: 13.5, weight: .semibold))
-                    Text("This payment is recorded on the \(network) blockchain. Scan the code or open the link to see it on a public explorer that fliq doesn't run.")
+                    Text(network.isEmpty ? "Check it on a public explorer" : "Check it on \(network)").font(.system(size: 13.5, weight: .semibold))
+                    Text("This payment is recorded on \(network.isEmpty ? "a public" : "the \(network)") blockchain. Scan the code or open the link to see it on a public explorer that fliq doesn't run.")
                         .font(.system(size: 10.5)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
                     Text(url.host().map { $0 + url.path() } ?? url.absoluteString)
                         .font(.system(size: 9.5, weight: .medium, design: .monospaced)).foregroundStyle(brand)
@@ -343,13 +349,15 @@ struct ReceiptPage: View {
             .padding(22)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(brand.opacity(0.07), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        case .bank(let session):
+        case .bank(let session, let name):
             HStack(alignment: .top, spacing: 16) {
                 Image(systemName: "checkmark").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 30, height: 30).background(good, in: Circle())
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Check it with the bank").font(.system(size: 13.5, weight: .semibold))
-                    Text("The NIP session ID is the bank's own reference for this transfer. The receiving bank can confirm it.")
+                    Text(name == Currency.ngn.payoutReferenceName
+                        ? "The NIP session ID is the bank's own reference for this transfer. The receiving bank can confirm it."
+                        : "The payout reference is the receiving side's own record of this transfer. Their bank or mobile money can confirm it.")
                         .font(.system(size: 10.5)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
                     Text(session).font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(good)
                 }

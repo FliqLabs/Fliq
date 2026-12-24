@@ -36,8 +36,9 @@ struct ActivityLine: Identifiable {
     let payoutId: String?
     /// The NEAR transaction, when the API knows it, so a receipt can link to it.
     var txHash: String?
-    /// The bank's NIP session ID for a cash-out, when this phone has it.
+    /// The receiving side's own reference for a cash-out, when this phone has it.
     var bankReference: String?
+    var bankReferenceName = Currency.ngn.payoutReferenceName
     /// Money coming to the person, and how many dollars of it, for the pill at the top of Home.
     var isIncoming = false
     var usd: TokenAmount?
@@ -85,6 +86,7 @@ extension ActivityLine {
         steps = Self.payoutSteps(outcome, at: date, seconds: payout.seconds, bank: bank?.name, provider: provider)
         payoutId = payout.payoutId
         bankReference = payout.bankReference
+        bankReferenceName = payout.currency.payoutReferenceName
     }
 
     private init(item: ActivityItem, institutions: [String: Institution]) {

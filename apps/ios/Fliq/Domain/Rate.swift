@@ -7,6 +7,9 @@ enum Token: String, Codable, Sendable {
 enum Currency: String, Codable, CaseIterable, Sendable {
     case ngn, kes, ghs, ugx, tzs, rwf, zmw
 
+    /// What a payout's own reference is called: Nigerian banks give a NIP session ID.
+    var payoutReferenceName: String { self == .ngn ? "NIP session ID" : "Payout reference" }
+
     /// The currencies the API watches for rate alerts.
     static let alertable: [Currency] = [.ngn, .kes]
 
