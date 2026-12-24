@@ -23,7 +23,7 @@ struct PaidView: View {
                     DetailRow("Rate after fees", "$1 = " + Money.rate(payout.rate, payout.currency))
                     DetailRow("Paid out by", payout.provider.displayName, isLast: payout.bankReference == nil)
                     if let reference = payout.bankReference {
-                        DetailRow(label: "NIP session", isLast: true) {
+                        DetailRow(label: payout.currency == .ngn ? "NIP session" : "Reference", isLast: true) {
                             Text(reference).font(.system(size: 13, design: .monospaced))
                         }
                     }

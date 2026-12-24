@@ -18,7 +18,7 @@ final class ReceiptTests: XCTestCase {
         return ActivityLine(.history(item), institutions: [:])
     }
 
-    func testATransferReceiptLinksToTheTransactionOnNEAR() throws {
+    func testATransferReceiptLinksToTheTransactionWithoutNamingTheChain() throws {
         let document = ReceiptDocument(line: try transfer())
 
         XCTAssertEqual(document.kind, "TRANSFER")
@@ -29,7 +29,7 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(document.reference, "tr_01jbd9a2c4e6")
         XCTAssertTrue(document.details.contains { $0.label == "Transaction" && $0.value == "8xQ3kfV9n2LmP4rT7yW1zA5bC6dE8fG9hJ2kL3mN4pQ" })
         guard case .explorer(let url, let network) = document.proof else { return XCTFail("A transfer with a hash links to it") }
-        XCTAssertEqual(network, "NEAR")
+        XCTAssertEqual(network, "", "Receipts never name the chain")
         XCTAssertTrue(url.absoluteString.hasSuffix("/txns/8xQ3kfV9n2LmP4rT7yW1zA5bC6dE8fG9hJ2kL3mN4pQ"))
     }
 
@@ -41,7 +41,7 @@ final class ReceiptTests: XCTestCase {
         XCTAssertEqual(document.reference, payout.payoutId)
         XCTAssertEqual(document.party.first?.value, payout.accountName)
         if let session = payout.bankReference {
-            XCTAssertEqual(document.proof, .bank(session))
+            XCTAssertEqual(document.proof, .bank(session, name: payout.currency.payoutReferenceName))
         }
     }
 

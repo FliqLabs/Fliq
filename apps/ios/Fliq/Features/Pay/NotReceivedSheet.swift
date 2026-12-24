@@ -29,7 +29,7 @@ struct NotReceivedSheet: View {
                 if let reference = payout.bankReference {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("Give \(payout.institutionName) this NIP Session ID")
+                            Text("Give \(payout.institutionName) this \(payout.currency.payoutReferenceName)")
                                 .font(.system(size: 13))
                                 .foregroundStyle(Theme.textSecondary)
                             Text(reference).font(.system(size: 15, design: .monospaced))

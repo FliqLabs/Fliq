@@ -40,17 +40,6 @@ struct QuoteView: View {
                     }
                     .padding(.top, 32)
 
-                    // The hop to the provider's network has been taking up to hours, so nobody is promised seconds. It
-                    // steps aside for a problem, so there is always room to read it.
-                    if flow.errorMessage == nil {
-                        Text("Banks are slow right now, so it can take up to an hour. We'll tell you the moment it lands.")
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.textTertiary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.horizontal, 24)
-                            .padding(.top, 16)
-                    }
                 }
                 .padding(.bottom, 16)
             }
