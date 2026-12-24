@@ -73,6 +73,8 @@ const protectedRoutes = new Set([
   "GET plan",
   "POST plan/plus",
   "GET referrals",
+  "GET earn",
+  "POST earn/moves",
 ]);
 
 const protectedPatterns: [string, RegExp][] = [
@@ -85,6 +87,10 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^deposits\/[A-Za-z0-9_-]+$/],
   ["GET", /^sends\/[A-Za-z0-9_-]+$/],
   ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
+<<<<<<< HEAD
+=======
+  ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
+>>>>>>> feat/web-earn
   ["DELETE", /^recipients\/[A-Za-z0-9_-]+$/],
   ["PATCH", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
