@@ -9,10 +9,24 @@ type Props = {
   friendPoints: string;
   qualifyUSD: string;
   appURL: string;
+  /** Tells the API this phone opened the invite, so fliq fills the inviter in after a fresh install. */
+  tapURL: string;
 };
 
-export function InviteClient({ code, who, photoURL, friendPoints, qualifyUSD, appURL }: Props) {
+// Fire and forget: no body and no headers, so the browser sends it cross-origin without asking the API first.
+function recordTap(url: string) {
+  try {
+    if (navigator.sendBeacon?.(url)) return;
+    void fetch(url, { method: "POST", mode: "no-cors", keepalive: true }).catch(() => {});
+  } catch {
+    // The invite still works by hand without it.
+  }
+}
+
+export function InviteClient({ code, who, photoURL, friendPoints, qualifyUSD, appURL, tapURL }: Props) {
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => recordTap(tapURL), [tapURL]);
 
   useEffect(() => {
     if (!copied) return;

@@ -7,6 +7,7 @@ import {
   JOIN_WINDOW_MS,
   POINTS_KIND,
   createReferrals,
+  memoryClicks,
   referralConfigFrom,
 } from "../apps/api/src/referrals.js";
 
@@ -208,6 +209,28 @@ describe.skipIf(!enabled)("invite friends", () => {
     const statuses = await Promise.all(friends.map(async (friend) => (await referral(friend.id)).status));
     expect(statuses.sort()).toEqual(["paid", "paid", "refused"]);
     for (const friend of friends) expect(await pointsOf(friend.id)).toHaveLength(1);
+  });
+
+  it("fills the inviter in for a friend who tapped the link before installing", async () => {
+    const inviter = await person();
+    const friend = await person();
+    const clicks = memoryClicks(() => clock);
+    const withClicks = () =>
+      createReferrals({ unit, config, referrals: plan, plans, clicks, now: () => clock });
+    await withClicks().recordClick(unit, inviter.name, "2c0f:2a80:10:a1b2::5");
+    // A different network sees nothing; the same /64 after an address change gets the code, once.
+    expect(await withClicks().matchClick(unit, friend.id, "102.89.33.10")).toEqual({ code: null });
+    expect(await withClicks().matchClick(unit, friend.id, "2c0f:2a80:10:a1b2::9")).toEqual({
+      code: inviter.name,
+    });
+    expect(await withClicks().matchClick(unit, friend.id, "2c0f:2a80:10:a1b2::9")).toEqual({ code: null });
+    await expect(withClicks().recordClick(unit, "nobody-has-this", "102.89.33.10")).rejects.toThrow();
+    // Your own tap, or an account that already has an inviter, fills nothing in.
+    await withClicks().recordClick(unit, inviter.name, "102.89.33.11");
+    expect(await withClicks().matchClick(unit, inviter.id, "102.89.33.11")).toEqual({ code: null });
+    await referrals().setInviter(unit, friend.id, inviter.name);
+    await withClicks().recordClick(unit, inviter.name, "102.89.33.12");
+    expect(await withClicks().matchClick(unit, friend.id, "102.89.33.12")).toEqual({ code: null });
   });
 
   it("does nothing while invites are off", async () => {

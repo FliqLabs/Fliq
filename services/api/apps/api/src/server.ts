@@ -19,7 +19,7 @@ import { buildApp } from "./app.js";
 import { createEmailSender } from "./auth/email-links.js";
 import { flag, loadConfig } from "./config.js";
 import { createPlans, planConfigFrom } from "./plans.js";
-import { createReferrals, referralConfigFrom } from "./referrals.js";
+import { createReferrals, referralConfigFrom, type InviteClicks } from "./referrals.js";
 import { createVaultAutopay } from "./vault-autopay.js";
 import { createDatabase, unitOf } from "./db.js";
 import { createDeposits, startDepositWatch } from "./deposits.js";
@@ -410,7 +410,22 @@ if (vaultAutopay && flag(process.env.FLIQ_VAULT_AUTOPAY)) {
   ).unref();
 }
 // FLIQ_REFERRALS: invite friends. Both sides get points once the friend moves their first dollars.
-const referrals = createReferrals({ unit, config, referrals: referralConfigFrom(process.env), plans });
+// Invite taps live in Redis so every API replica sees them and a deploy keeps them; without Redis, in this process.
+const inviteClicks: InviteClicks | undefined = redis
+  ? {
+      put: async (key, code, ttlSeconds) => {
+        await withReconnect(redis, () => redis.set(key, code, "EX", ttlSeconds));
+      },
+      take: (key) => withReconnect(redis, () => redis.getdel(key)),
+    }
+  : undefined;
+const referrals = createReferrals({
+  unit,
+  config,
+  referrals: referralConfigFrom(process.env),
+  plans,
+  ...(inviteClicks ? { clicks: inviteClicks } : {}),
+});
 if (flag(process.env.FLIQ_REFERRALS)) {
   let running = false;
   const sweep = async () => {

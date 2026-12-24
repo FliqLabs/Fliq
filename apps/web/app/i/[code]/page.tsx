@@ -93,6 +93,7 @@ async function Invite({ params }: PageProps) {
       friendPoints={points(invite.friend_points)}
       qualifyUSD={whole(invite.qualify_usd)}
       appURL={APP_URL}
+      tapURL={`${API_BASE}/referrals/clicks/${encodeURIComponent(code.toLowerCase())}`}
     />
   );
 }

@@ -328,6 +328,14 @@ export function createHandlers({
               body<{ code?: unknown }>(request).code,
             ),
           }),
+          recordReferralClick: async (request: FastifyRequest) => {
+            await referrals.recordClick(unit, (request.params as { code: string }).code, request.ip);
+            return { status: 204, body: undefined };
+          },
+          matchReferralClick: async (request: FastifyRequest) => ({
+            status: 200,
+            body: await referrals.matchClick(unit, auth(request).userId, request.ip),
+          }),
           lookupReferralCode: async (request: FastifyRequest) => ({
             status: 200,
             body: await referrals.lookup(unit, (request.params as { code: string }).code),

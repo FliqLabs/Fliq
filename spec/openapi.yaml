@@ -2388,6 +2388,45 @@ paths:
           $ref: "#/components/responses/Error"
         "409":
           $ref: "#/components/responses/Error"
+  /referrals/inviter/match:
+    post:
+      operationId: matchReferralClick
+      summary: The inviter from an invite link tapped on this phone's network before the app was installed
+      description: >-
+        For the invite step of sign-up. The invite page records a tap (recordReferralClick); a new user on the same
+        network within two hours gets that code back, once. code is null when there is no tap, the account already
+        has an inviter, it is past the first week, or the code is the user's own. The app fills the field in and the
+        user still confirms with setReferralInviter.
+      tags: [referrals]
+      responses:
+        "200":
+          description: The code to fill in, or null
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReferralMatch"
+  /referrals/clicks/{code}:
+    post:
+      operationId: recordReferralClick
+      summary: The invite page saw a tap on this code
+      description: >-
+        Public, no body, sent by the invite page with navigator.sendBeacon. Keeps a keyed hash of the caller's
+        network (never the address) with the code for two hours, so matchReferralClick can fill the inviter in after
+        a fresh install. 404 for a code no one has.
+      tags: [referrals]
+      security: []
+      parameters:
+        - name: code
+          in: path
+          required: true
+          description: A fliq name such as frank
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Recorded
+        "404":
+          $ref: "#/components/responses/Error"
   /referrals/{code}:
     get:
       operationId: lookupReferralCode
@@ -3613,6 +3652,13 @@ components:
         code:
           type: string
           description: The inviter's fliq name, as typed or taken from their link
+    ReferralMatch:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: [string, "null"]
+          description: The inviter's fliq name to fill in, or null when nothing matched
     ReferralJoined:
       type: object
       required: [inviter, friend_usd, qualify_usd, friend_points]

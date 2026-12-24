@@ -1638,6 +1638,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/referrals/inviter/match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The inviter from an invite link tapped on this phone's network before the app was installed
+         * @description For the invite step of sign-up. The invite page records a tap (recordReferralClick); a new user on the same network within two hours gets that code back, once. code is null when there is no tap, the account already has an inviter, it is past the first week, or the code is the user's own. The app fills the field in and the user still confirms with setReferralInviter.
+         */
+        post: operations["matchReferralClick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/referrals/clicks/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The invite page saw a tap on this code
+         * @description Public, no body, sent by the invite page with navigator.sendBeacon. Keeps a keyed hash of the caller's network (never the address) with the code for two hours, so matchReferralClick can fill the inviter in after a fresh install. 404 for a code no one has.
+         */
+        post: operations["recordReferralClick"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/referrals/{code}": {
         parameters: {
             query?: never;
@@ -2420,6 +2460,10 @@ export interface components {
         ReferralInviterRequest: {
             /** @description The inviter's fliq name, as typed or taken from their link */
             code: string;
+        };
+        ReferralMatch: {
+            /** @description The inviter's fliq name to fill in, or null when nothing matched */
+            code: string | null;
         };
         ReferralJoined: {
             inviter: components["schemas"]["ReferralPerson"];
@@ -6461,6 +6505,48 @@ export interface operations {
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+        };
+    };
+    matchReferralClick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The code to fill in, or null */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferralMatch"];
+                };
+            };
+        };
+    };
+    recordReferralClick: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A fliq name such as frank */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            404: components["responses"]["Error"];
         };
     };
     lookupReferralCode: {

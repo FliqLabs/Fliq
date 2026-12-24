@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { isIPv6 } from "node:net";
 import { Prisma, type Referral } from "@prisma/client";
 import { USDC_DECIMALS } from "../../../packages/wallet/index.js";
 import type { Config } from "./config.js";
@@ -47,6 +49,40 @@ const QUALIFYING_KINDS = ["send", "cash_out", "earn_in"] as const;
 export const REWARD_PARTY = "fliq referral reward";
 export const POINTS_KIND = { inviter: "referral_inviter", friend: "referral_friend" } as const;
 
+// Taps on an invite link, so a friend who installs fliq afterwards finds the inviter already filled in. The key is a
+// keyed hash of the phone's network (the whole IPv4 address, or the IPv6 /64, which stays put while the phone
+// rotates its privacy address), never the address itself, and it is gone after CLICK_TTL_SECONDS. The friend still
+// sees who it is and taps Continue, so a shared network that matches the wrong tap costs nothing.
+export const CLICK_TTL_SECONDS = 2 * 60 * 60;
+export type InviteClicks = {
+  put(key: string, code: string, ttlSeconds: number): Promise<void>;
+  take(key: string): Promise<string | null>;
+};
+
+export function memoryClicks(now: () => Date = () => new Date()): InviteClicks {
+  const rows = new Map<string, { code: string; until: number }>();
+  return {
+    async put(key, code, ttlSeconds) {
+      rows.set(key, { code, until: now().getTime() + ttlSeconds * 1000 });
+    },
+    async take(key) {
+      const row = rows.get(key);
+      rows.delete(key);
+      return row && row.until > now().getTime() ? row.code : null;
+    },
+  };
+}
+
+export function networkOf(ip: string): string {
+  const bare = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+  if (!isIPv6(bare)) return bare;
+  const [head = "", tail = ""] = bare.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const full = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return full.slice(0, 4).map((part) => part.toLowerCase().replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
 const dollars = (units: bigint) => formatUnits(units, USDC_DECIMALS);
 const isUniqueViolation = (error: unknown) =>
   error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
@@ -56,6 +92,7 @@ export type ReferralDeps = {
   config: Config;
   referrals: ReferralConfig;
   plans: Pick<Plans, "award" | "balance">;
+  clicks?: InviteClicks;
   now?: () => Date;
 };
 
@@ -63,6 +100,9 @@ export function createReferrals(deps: ReferralDeps) {
   const { unit, config, referrals: plan, plans } = deps;
   const now = deps.now ?? (() => new Date());
   const windowMs = plan.windowDays * DAY_MS;
+  const clicks = deps.clicks ?? memoryClicks(now);
+  const clickKey = (ip: string) =>
+    "invite-click:" + createHmac("sha256", config.accessSecret).update(networkOf(ip)).digest("hex");
 
   const label = (nearAccount: string) => nearAccount.split(".")[0] ?? nearAccount;
   const linkFor = (code: string) => `${plan.linkBase}/i/${code}`;
@@ -153,6 +193,28 @@ export function createReferrals(deps: ReferralDeps) {
         const user = await byCode(tx, code);
         return { ...person(user), ...rewardTerms() };
       });
+    },
+
+    // The invite page saw a tap on this code. Unknown codes are refused so the store only holds real ones.
+    async recordClick(unitOfWork: Unit, code: unknown, ip: string) {
+      if (!plan.enabled) return;
+      const inviter = await unitOfWork((tx) => byCode(tx, code));
+      if (inviter.nearAccount) await clicks.put(clickKey(ip), label(inviter.nearAccount), CLICK_TTL_SECONDS);
+    },
+
+    // A new user on the invite step: the code from a tap on this network in the last two hours, if any. Taken once,
+    // and only while this user may still say who invited them.
+    async matchClick(unitOfWork: Unit, userId: string, ip: string) {
+      if (!plan.enabled) return { code: null };
+      const allowed = await unitOfWork(async (tx) => {
+        const me = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+        const mine = await tx.referral.findUnique({ where: { userId } });
+        return { me, open: !mine && now().getTime() - me.createdAt.getTime() < JOIN_WINDOW_MS };
+      });
+      if (!allowed.open) return { code: null };
+      const code = await clicks.take(clickKey(ip));
+      const own = allowed.me.nearAccount ? label(allowed.me.nearAccount) : null;
+      return { code: code && code !== own ? code : null };
     },
 
     // A new user says who invited them. Once, and only soon after making the account.
