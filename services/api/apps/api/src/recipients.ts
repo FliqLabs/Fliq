@@ -6,7 +6,7 @@ import type { Config } from "./config.js";
 import type { Db, Unit } from "./db.js";
 import { ApiError, invalidRequest, notFound } from "./errors.js";
 import { findInstitution, institutionsIn } from "../../../packages/providers/institutions/translate.js";
-import { COUNTRY_CODE, FEATURED_CODES, institutionName, logoKeyFor } from "./institutions.js";
+import { COUNTRY_CODE, FEATURED_CODES, institutionCountry, institutionName, logoKeyFor } from "./institutions.js";
 
 export interface AccountLookup {
   bank: string;
@@ -138,9 +138,9 @@ function view(
     },
     account_last4: decrypt(recipient.accountCipher, config.dataKey).slice(-4),
     // So an app paying it later pays in the right currency. Nigerian unless the institution says otherwise.
-    country: (findInstitution(recipient.institutionCode)?.country ?? "NG").toLowerCase(),
+    country: institutionCountry(recipient.institutionCode, findInstitution(recipient.institutionCode)?.country).toLowerCase(),
     bank_name: institutionName(recipient.institutionCode),
-    currency: CURRENCY[findInstitution(recipient.institutionCode)?.country ?? "NG"],
+    currency: CURRENCY[institutionCountry(recipient.institutionCode, findInstitution(recipient.institutionCode)?.country)],
     created_at: recipient.createdAt.toISOString(),
     own: recipient.own,
     default: recipient.isDefault,

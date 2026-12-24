@@ -2323,7 +2323,7 @@ export interface components {
             receive: {
                 amount: string;
                 /** @enum {string} */
-                currency: "USD" | "NGN" | "KES" | "USDC" | "USDT";
+                currency: "USD" | "NGN" | "KES" | "GHS" | "UGX" | "TZS" | "RWF" | "ZMW" | "USDC" | "USDT";
             };
             /** @description For a send to another network, the crossing to follow with GET /sends/{sendId}. Null otherwise. */
             crossing_id?: string | null;
@@ -2640,7 +2640,7 @@ export interface components {
             /** @enum {string} */
             token: "usdc" | "usdt";
             /** @enum {string} */
-            currency: "ngn" | "kes" | "ghs" | "idr" | "php";
+            currency: "ngn" | "kes" | "ghs" | "ugx" | "tzs" | "rwf" | "zmw" | "idr" | "php";
             /** @description Token amount as a decimal string, never a float. With mode receive it is the local amount the recipient gets. */
             amount: string;
             /**
@@ -3345,7 +3345,7 @@ export interface components {
         /** @enum {string} */
         WorkspaceUseCase: "wallet" | "payroll" | "marketplace" | "agent" | "other";
         /** @enum {string} */
-        PayoutCountry: "ng" | "ke" | "gh" | "id" | "ph";
+        PayoutCountry: "ng" | "ke" | "gh" | "ug" | "tz" | "rw" | "zm" | "id" | "ph";
         WorkspaceRequest: {
             name: string;
             use_case: components["schemas"]["WorkspaceUseCase"];
@@ -3498,7 +3498,7 @@ export interface components {
              * @default ng
              * @enum {string}
              */
-            country: "ng" | "ke" | "gh" | "id" | "ph";
+            country: "ng" | "ke" | "gh" | "ug" | "tz" | "rw" | "zm" | "id" | "ph";
             /** @description Only needed when the bank cannot return a name for the account. Then name_verified is false. */
             account_name?: string;
         };
@@ -3570,7 +3570,7 @@ export interface components {
              * @description Where the account is, so it is paid in its own currency
              * @enum {string}
              */
-            country?: "ng" | "ke" | "gh" | "id" | "ph";
+            country?: "ng" | "ke" | "gh" | "ug" | "tz" | "rw" | "zm" | "id" | "ph";
             /** Format: date-time */
             created_at: string;
             /** @description The user's own account */
@@ -3583,7 +3583,7 @@ export interface components {
              * @description The currency the account is paid in
              * @enum {string}
              */
-            currency?: "NGN" | "KES" | "GHS" | "IDR" | "PHP";
+            currency?: "NGN" | "KES" | "GHS" | "UGX" | "TZS" | "RWF" | "ZMW" | "IDR" | "PHP";
         };
         RecipientList: {
             items: components["schemas"]["Recipient"][];
@@ -3990,7 +3990,7 @@ export interface components {
         DepositToken: components["schemas"]["DepositTokenId"];
         DepositChain: components["schemas"]["DepositChainId"];
         Token: "usdc" | "usdt";
-        Currency: "ngn" | "kes" | "ghs" | "idr" | "php";
+        Currency: "ngn" | "kes" | "ghs" | "ugx" | "tzs" | "rwf" | "zmw" | "idr" | "php";
     };
     requestBodies: never;
     headers: never;
@@ -4192,7 +4192,7 @@ export interface operations {
     listInstitutions: {
         parameters: {
             query?: {
-                country?: "ng" | "ke" | "gh" | "id" | "ph";
+                country?: "ng" | "ke" | "gh" | "ug" | "tz" | "rw" | "zm" | "id" | "ph";
             };
             header?: never;
             path?: never;
