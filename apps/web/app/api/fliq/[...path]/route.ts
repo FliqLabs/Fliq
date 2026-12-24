@@ -75,6 +75,8 @@ const protectedRoutes = new Set([
   "GET referrals",
   "GET earn",
   "POST earn/moves",
+  "PUT referrals/inviter",
+  "POST referrals/inviter/match",
 ]);
 
 const protectedPatterns: [string, RegExp][] = [
@@ -87,7 +89,6 @@ const protectedPatterns: [string, RegExp][] = [
   ["GET", /^deposits\/[A-Za-z0-9_-]+$/],
   ["GET", /^sends\/[A-Za-z0-9_-]+$/],
   ["POST", /^sends\/[A-Za-z0-9_-]+\/approve$/],
-<<<<<<< HEAD
 =======
   ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
 >>>>>>> feat/web-earn
@@ -96,10 +97,12 @@ const protectedPatterns: [string, RegExp][] = [
   ["DELETE", /^agents\/[A-Za-z0-9._-]+$/],
   ["DELETE", /^requests\/[A-Za-z0-9_-]+$/],
   ["DELETE", /^sessions\/[A-Za-z0-9_-]+$/],
+<<<<<<< HEAD
   // The dollar account (issue #467).
   ["GET", /^topups\/[A-Za-z0-9_-]+$/],
   ["GET", /^money\/sends\/[A-Za-z0-9_-]+$/],
   ["POST", /^sends\/[A-Za-z0-9_-]+\/renew$/],
+  ["GET", /^referrals\/[a-z0-9_-]+$/],
 ];
 
 // Payment request links are opened by people with no fliq account, so these need no session.
