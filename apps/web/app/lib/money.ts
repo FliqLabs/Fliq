@@ -90,6 +90,11 @@ export function formatMoney(value: number | string, currency: CurrencyCode) {
   return symbolOf(currency) + grouped(value, decimalsOf(currency));
 }
 
+/** For a currency outside CURRENCIES, such as the cash-out ones: "USh 120,000", "GH₵12.50". */
+export function formatAmount(value: number | string, symbol: string, decimals: number) {
+  return symbol + grouped(value, decimals);
+}
+
 export function formatUsd(value: number | string) {
   return formatMoney(value, "USD");
 }
