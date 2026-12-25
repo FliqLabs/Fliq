@@ -168,6 +168,15 @@ export function startBroadcast(deps: BroadcastDeps, intervalMs = 60_000): () => 
     `broadcast ${deps.broadcast.id} is on until ${deps.broadcast.until.toISOString()}` +
       (deps.broadcast.only ? `, for ${deps.broadcast.only.length} named people only` : ", for every iPhone"),
   );
+  // How many phones the full send reaches, so a test run to named people also says what the real one would do.
+  void deps
+    .unit((tx) => tx.pushToken.findMany({ where: { platform: "ios" }, select: { userId: true } }))
+    .then((rows) =>
+      deps.log(
+        `broadcast ${deps.broadcast?.id}: ${rows.length} iPhones of ${new Set(rows.map((row) => row.userId)).size} people are registered for push`,
+      ),
+    )
+    .catch(() => {});
   let inFlight: Promise<void> | null = null;
   let stopped = false;
   const tick = () => {
