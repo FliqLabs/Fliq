@@ -144,7 +144,7 @@ export async function signAndRelay(user: User, build: Parameters<typeof submitDe
   const result = await serial(() => relayWith(account, key, build, onSubmitted));
   // Signed with this browser's own key: put the passkey's key on the account too, once, so the passkey alone can send
   // from any browser or iPhone. Queued after this payment, best effort, never shown.
-  if (stored) void linkPasskeyKey(user);
+  if (key === stored) void linkPasskeyKey(user);
   return result;
 }
 
