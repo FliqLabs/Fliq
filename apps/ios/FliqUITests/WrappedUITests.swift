@@ -28,8 +28,14 @@ final class WrappedUITests: XCTestCase {
         sleep(2)
         snap("w03-slide")
 
-        // The fixture year has ten slides: eight more taps on the right reach the last one.
+        // A hold stops the story and lifting the finger does not count as a tap: the slide stays.
         let next = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.45))
+        let dayOne = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "It started on")).firstMatch
+        XCTAssertTrue(dayOne.exists)
+        next.press(forDuration: 1.5)
+        XCTAssertTrue(dayOne.exists)
+
+        // The fixture year has ten slides: eight more taps on the right reach the last one.
         for step in 0..<8 {
             next.tap()
             sleep(2)
