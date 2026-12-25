@@ -1,6 +1,6 @@
 "use client";
 
-import { derivePasskeyKey, loadNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
+import { derivePasskeyKey, loadNearKey, recoverNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
 import { addFullAccessKey, rawPublicKey, submitDelegate, type DelegateAction } from "./near-delegate";
 import { findSigningKey } from "./signing-key";
 import { walletApi, type User } from "./wallet-api";
@@ -101,6 +101,14 @@ export async function hasDeviceKey(user: User) {
   return Boolean(await loadNearKey(user.user_id).catch(() => null));
 }
 
+/** Makes the key in the user's recovery code this browser's key, once the account confirms it is one of its own. */
+export async function restoreDeviceKey(user: User, recoveryCode: string) {
+  const key = await recoverNearKey(recoveryCode);
+  if (!user.near_account || !(await isFullAccessKey(user.near_account, key.publicKey)))
+    throw new Error("This recovery code belongs to another account.");
+  await saveNearKey({ ...key, userId: user.user_id });
+}
+
 /**
  * Shows the passkey prompt when this browser has no key, and returns the key the passkey makes. It is a passkey
  * sign-in, the same one the send screen uses, so its PRF secret never leaves the browser. Null for an account with no
@@ -136,7 +144,7 @@ export async function signAndRelay(user: User, build: Parameters<typeof submitDe
   const result = await serial(() => relayWith(account, key, build, onSubmitted));
   // Signed with this browser's own key: put the passkey's key on the account too, once, so the passkey alone can send
   // from any browser or iPhone. Queued after this payment, best effort, never shown.
-  if (stored) void linkPasskeyKey(user);
+  if (key === stored) void linkPasskeyKey(user);
   return result;
 }
 
