@@ -90,7 +90,7 @@ const DEPOSIT_STATUS: Record<string, ActivityItem["status"]> = {
   expired: "expired",
   failed: "failed",
 };
-const REFUND_BACK = "Refund back in your vault";
+export const REFUND_BACK = "Refund back in your vault";
 // The iPhone app matches this name to draw a bank deposit with the Nigerian flag.
 const FROM_BANK = "From your bank";
 

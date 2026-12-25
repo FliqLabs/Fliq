@@ -4,6 +4,7 @@ import type { RelayerClient } from "../../../packages/chains/near/index.js";
 import { getRelay, relayDelegate } from "./relay.js";
 import { cancelPendingLimit, limitsOf, setDailyLimit } from "./limits.js";
 import { listActivity, listNotifications, parseFilter } from "./activity.js";
+import { createWrappedRank, wrappedFor } from "./wrapped.js";
 import {
   connectAgent,
   listAgents,
@@ -222,6 +223,8 @@ export function createHandlers({
 }: HandlerDeps): Record<string, Handler> {
   const rates = createRates(quotes);
   const paidNairaRate = createPaidApiHandler({ config, unit, vault, rate: rates, now });
+  // fliq Wrapped ranks a user among everyone; the counts behind it are kept here between requests.
+  const wrappedRank = createWrappedRank();
   const agentDeps = { config, vault, provisioner, rate: rates, now };
   const agentPayoutDeps = { config, vault, quotes, payouts: { ...payouts, quotes } };
   // Set by the agent signature check: the owner's user and the agent that signed.
@@ -759,6 +762,10 @@ export function createHandlers({
         ),
       };
     },
+    getWrapped: async (request) => ({
+      status: 200,
+      body: await unit((tx) => wrappedFor(tx, config, auth(request).userId, now(), wrappedRank)),
+    }),
     listNotifications: async (request) => ({
       status: 200,
       body: await unit((tx) =>
