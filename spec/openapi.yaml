@@ -1237,6 +1237,25 @@ paths:
                 $ref: "#/components/schemas/ActivityList"
         "400":
           $ref: "#/components/responses/Error"
+  /wrapped:
+    get:
+      operationId: getWrapped
+      summary: The user's year on fliq, for the fliq Wrapped story
+      description: >-
+        Worked out from the user's own rows on Activity, so the two never disagree. A move is a cash-out, a top-up or
+        a transfer that finished (paid, received or sent) inside the year; money fliq itself paid the user, an old
+        balance moved over, an invite reward or a failed cash-out coming back, is not a move. The season is December, for that year, and January, for
+        the year before. The year, its days, months and weekdays are counted in Lagos time (UTC+1). Outside the
+        season, or with no move in the year, available is false and every field is still sent, as zeros, nulls and
+        early_bird.
+      tags: [activity]
+      responses:
+        "200":
+          description: The year in numbers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Wrapped"
   /notifications:
     get:
       operationId: listNotifications
@@ -4641,6 +4660,130 @@ components:
             $ref: "#/components/schemas/ActivityItem"
         next_cursor:
           type: [string, "null"]
+    WrappedCashOuts:
+      type: object
+      required: [count, usd, local]
+      properties:
+        count:
+          type: integer
+        usd:
+          type: string
+          description: Dollars cashed out in the year, 2 decimals
+        local:
+          type: object
+          required: [amount, currency]
+          description: The currency most dollars were cashed out to, and what arrived in that currency only
+          properties:
+            amount:
+              type: string
+              description: 2 decimals
+            currency:
+              type: string
+              description: For example NGN
+    WrappedPerson:
+      type: object
+      required: [name, fliq_name, photo_url, moves, usd]
+      properties:
+        name:
+          type: string
+          description: The name Activity shows for them
+        fliq_name:
+          type: string
+          description: Their fliq name, without the part after the first dot
+        photo_url:
+          type: [string, "null"]
+        moves:
+          type: integer
+          description: Transfers between the two, both directions
+        usd:
+          type: string
+          description: Dollars moved between the two, both directions, 2 decimals
+    Wrapped:
+      type: object
+      required:
+        [year, available, joined_at, first_move_at, moves, days_active, usd_in, usd_out, usd_moved, cash_outs,
+         person, people, months, top_month, busiest_weekday, friends, points, kind, rank_percent]
+      properties:
+        year:
+          type: integer
+          description: The year being wrapped. In December it is this year, in January the year before. In any other month it is the current year and available is false
+        available:
+          type: boolean
+          description: True only in the season (December and January) and when the user has at least one finished move in the year. When false every other field is still sent, as zeros, nulls and early_bird
+        joined_at:
+          type: string
+          format: date-time
+          description: When the user made their account
+        first_move_at:
+          type: [string, "null"]
+          format: date-time
+          description: The earliest finished move in the year
+        moves:
+          type: integer
+          description: Finished moves in the year
+        days_active:
+          type: integer
+          description: Different calendar days, in Lagos time, with a finished move
+        usd_in:
+          type: string
+          description: Dollars from top-ups and transfers received, 2 decimals, rounded down
+        usd_out:
+          type: string
+          description: Dollars cashed out and sent, 2 decimals, rounded down
+        usd_moved:
+          type: string
+          description: In plus out, added before rounding down to 2 decimals
+        cash_outs:
+          oneOf:
+            - $ref: "#/components/schemas/WrappedCashOuts"
+            - type: "null"
+          description: Null when nothing was cashed out
+        person:
+          oneOf:
+            - $ref: "#/components/schemas/WrappedPerson"
+            - type: "null"
+          description: The fliq person this user moved money with most, both directions. Ranked by moves, then by dollars, then by name. Null when there was nobody
+        people:
+          type: integer
+          description: How many different fliq people the user moved money with
+        months:
+          type: array
+          minItems: 12
+          maxItems: 12
+          description: Finished moves in each month, January first
+          items:
+            type: integer
+        top_month:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 12
+          description: The month with the most moves, 1 for January. On a tie the later month
+        busiest_weekday:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 7
+          description: The weekday with the most moves, 1 for Monday, 7 for Sunday. On a tie the earlier weekday
+        friends:
+          type: integer
+          description: Friends who joined with this user's invite in the year
+        points:
+          type: integer
+          description: Points the user was given in the year
+        kind:
+          type: string
+          enum: [plug, banker, connector, regular, early_bird]
+          description: >-
+            The first that fits. plug: 3 or more friends invited. banker: 3 or more cash-outs, and at least as many as
+            sends to fliq people. connector: 3 or more moves with fliq people. regular: active on 8 or more days.
+            Otherwise early_bird.
+        rank_percent:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 100
+          description: >-
+            Top N percent among everyone who started a money move in the year (a confirmed send, a settled cash-out or
+            a delivered top-up from the dollar wallet). Null when the user started none, or when fewer than 10 people
+            did.
     Notification:
       type: object
       required: [notification_id, kind, title, body, at, activity_id]

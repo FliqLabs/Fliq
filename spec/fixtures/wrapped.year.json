@@ -1,0 +1,31 @@
+{
+  "year": 2026,
+  "available": true,
+  "joined_at": "2026-11-02T09:14:00.000Z",
+  "first_move_at": "2026-11-04T18:20:00.000Z",
+  "moves": 47,
+  "days_active": 23,
+  "usd_in": "1240.50",
+  "usd_out": "1180.25",
+  "usd_moved": "2420.75",
+  "cash_outs": {
+    "count": 12,
+    "usd": "640.00",
+    "local": { "amount": "1004800.00", "currency": "NGN" }
+  },
+  "person": {
+    "name": "Tobi",
+    "fliq_name": "tobi",
+    "photo_url": null,
+    "moves": 9,
+    "usd": "310.00"
+  },
+  "people": 6,
+  "months": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 29],
+  "top_month": 12,
+  "busiest_weekday": 5,
+  "friends": 2,
+  "points": 200,
+  "kind": "connector",
+  "rank_percent": 8
+}
