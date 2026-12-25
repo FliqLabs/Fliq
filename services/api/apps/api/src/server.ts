@@ -51,6 +51,8 @@ import { createWalletService, walletConfigFrom } from "../../../packages/wallet/
 import { payoutRefresher, startPayoutWatch } from "./payout-watch.js";
 import { apnsFromEnv, createApnsSender, startPushDispatch } from "./push.js";
 import { startNotificationJobs } from "./notification-jobs.js";
+import { broadcastFrom, startBroadcast } from "./broadcast.js";
+import { fullName } from "./people.js";
 import { startLiveActivityDispatch } from "./live-activities.js";
 import { usageRecorder } from "./usage.js";
 import { httpsTransport } from "../../../packages/webhooks/transport.js";
@@ -504,6 +506,8 @@ const app = buildApp({
 warn = (message) => app.log.warn(message);
 let stopNotificationJobs = async () => {};
 app.addHook("onClose", async () => stopNotificationJobs());
+let stopBroadcast = async () => {};
+app.addHook("onClose", async () => stopBroadcast());
 await app.listen({ port: config.port, host: "0.0.0.0" });
 startHealthChecks(unit, probes, Number(process.env.HEALTH_CHECK_INTERVAL_MS ?? 60_000));
 startRateSampler(rateBoard, Number(process.env.RATE_SAMPLE_INTERVAL_MS ?? 60_000));
@@ -534,6 +538,14 @@ stopNotificationJobs = startNotificationJobs({
   unit,
   vault,
   send: apnsSender,
+  now: () => new Date(),
+  log: (message) => app.log.warn(message),
+});
+stopBroadcast = startBroadcast({
+  unit,
+  send: apnsSender,
+  broadcast: broadcastFrom(process.env, (message) => app.log.warn(message)),
+  account: (name) => fullName(name, config),
   now: () => new Date(),
   log: (message) => app.log.warn(message),
 });
