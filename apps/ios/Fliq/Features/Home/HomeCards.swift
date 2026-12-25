@@ -14,7 +14,7 @@ struct HomeCards: View {
     @AppStorage("home.hidesBalance") private var hidesBalance = false
     @State private var page = 0
 
-    enum Page: Int, CaseIterable { case oldBalance, move, verify, cashOut, getPaid, earn, invite, plus, month }
+    enum Page: Int, CaseIterable { case wrapped, oldBalance, move, verify, cashOut, getPaid, earn, invite, plus, month }
 
     enum Sheet: String, Identifiable {
         case oldBalance, move, verify
@@ -22,6 +22,8 @@ struct HomeCards: View {
     }
 
     @State private var sheet: Sheet?
+    /// fliq Wrapped opens over the whole screen, like a story.
+    @State private var showsWrapped = false
 
     static let height: CGFloat = 104
     static let dwell: Duration = .seconds(6)
@@ -29,6 +31,8 @@ struct HomeCards: View {
     private var pages: [Page] {
         Page.allCases.filter { page in
             switch page {
+            // First in the row while the season is on and there is a year to show.
+            case .wrapped: environment.wrapped?.available == true
             case .oldBalance: environment.rail == .dollar && environment.oldVault.balance >= OldBalance.smallest
             case .move: environment.dollarAPI != nil && environment.rail == .vault
             case .verify: environment.rail == .dollar && environment.kyc == .required
@@ -74,6 +78,12 @@ struct HomeCards: View {
             await environment.refreshEarn()
             await environment.refreshReferrals()
             await environment.refreshPlan()
+            await environment.refreshWrapped()
+        }
+        .fullScreenCover(isPresented: $showsWrapped) {
+            if let wrapped = environment.wrapped {
+                WrappedView(story: WrappedStory(wrapped, account: wrappedAccount))
+            }
         }
         .sheet(item: $sheet) { sheet in
             Group {
@@ -90,6 +100,10 @@ struct HomeCards: View {
             .presentationCornerRadius(32)
             .presentationBackground(Theme.sheet)
         }
+        // The year arrives a moment after Home does. When it does, its card comes to the front.
+        .onChange(of: environment.wrapped?.available) { _, isOn in
+            if isOn == true { withAnimation(.smooth(duration: 0.5)) { page = Page.wrapped.rawValue } }
+        }
         .onAppear { showFirst(of: pages) }
         .onChange(of: pages) { _, now in showFirst(of: now) }
     }
@@ -99,10 +113,24 @@ struct HomeCards: View {
         if !now.contains(where: { $0.rawValue == page }) { page = now.first?.rawValue ?? Page.cashOut.rawValue }
     }
 
+    /// The name on the receipts: the fliq name, or the person's own name before they have one.
+    private var wrappedAccount: String {
+        if let name = environment.profile.name { return FliqName.display(name) }
+        return environment.profile.displayName ?? "fliq"
+    }
+
     @ViewBuilder
     private func card(_ page: Page) -> some View {
         let isShown = page.rawValue == self.page
         switch page {
+        case .wrapped:
+            if let wrapped = environment.wrapped {
+                tappable(page, action: { showsWrapped = true }) {
+                    HomeCard(title: "Your \(String(wrapped.year)) on fliq", detail: "See the receipt for your year") {
+                        WrappedArt(year: wrapped.year, isRunning: isShown)
+                    }
+                }
+            }
         case .cashOut:
             tappable(page, action: onSend) {
                 HomeCard(title: "Pay any Nigerian bank", detail: rate.map { "$1 = \(Money.rate($0.rate, $0.currency)) right now" } ?? "Just paste the account number") {
