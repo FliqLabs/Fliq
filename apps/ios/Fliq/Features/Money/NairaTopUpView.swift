@@ -153,7 +153,9 @@ struct NairaTopUpView: View {
         case .delivered: ("\(DollarWords.dollars(topUp.usd)) added", "It is in your balance now.")
         case .refunded: (
             "Your naira was sent back",
-            "It went back to the account you paid from. Top-ups are only accepted from a bank account in your own name, for the exact amount shown. Try again from one of yours."
+            topUp.wrongPayer
+                ? MoneyTiming.wrongPayer
+                : "It went back to the account you paid from. Top-ups are only accepted from a bank account in your own name, for the exact amount shown. Try again from one of yours."
         )
         case .expired: ("This account expired", "Nothing was paid in. Start again when you are ready.")
         default: ("This top-up didn't go through", "If you paid, it will be sent back to your bank account.")

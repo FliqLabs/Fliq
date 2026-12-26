@@ -15,7 +15,7 @@ struct DollarThreadView: View {
     private var amount: TokenAmount? { TokenAmount(decimalString: text).flatMap { $0 > .zero ? $0 : nil } }
     private var tooMuch: Bool { amount.map { $0 > model.available } ?? false }
     private var arrives: String {
-        if case .bank = person.recipient { return DollarConfirmView.underAMinute }
+        if case .bank = person.recipient { return DollarConfirmView.toABank }
         return DollarConfirmView.rightAway
     }
 

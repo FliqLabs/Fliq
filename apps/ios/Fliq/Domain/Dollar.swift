@@ -159,6 +159,26 @@ struct BankTopUp: Codable, Sendable, Equatable {
     let accountName: String
     let payBy: Date
     var state: State?
+    /// "review": the bank partner has the naira and is checking the payment before it sends the dollars.
+    var hold: String? = nil
+    /// Why the naira was sent back, when the partner says so: payer_mismatch or payer_unverified.
+    var refundReason: String? = nil
+
+    /// Received and held: it ends with the dollars landing or the naira going back, and can take days.
+    var isBeingChecked: Bool { hold == "review" && state == .paidIn }
+
+    /// Sent back because the transfer did not come from a bank account in the person's own name.
+    var wrongPayer: Bool { refundReason == "payer_mismatch" || refundReason == "payer_unverified" }
+}
+
+/// How long money takes, said the same way on every screen. Measured on live transfers in December 2026: the bank
+/// partner lands a deposit about a minute after the naira reaches it, and pays a cash-out in under two minutes.
+enum MoneyTiming {
+    static let usual = "Usually within 2 minutes"
+    static let deposit = "Most deposits are in your balance within 2 minutes of your transfer."
+    static let checkedOutcome = "It will arrive in your balance or go back to the bank account you paid from. Don't pay again."
+    static let wrongPayer = "It came from a bank account that is not in your name. Pay from an account in your own name, the one on your ID."
+    static let sentBack = "It could not be completed, so it went back to the bank account you paid from."
 }
 
 protocol DollarAPI: Sendable {

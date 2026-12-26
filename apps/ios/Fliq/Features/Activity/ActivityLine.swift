@@ -20,6 +20,11 @@ struct ActivityLine: Identifiable {
         let done: Bool
     }
 
+    /// A bank deposit the bank partner has received and is checking before it sends the dollars.
+    var isBeingChecked = false
+    /// A bank deposit the bank partner sent back to the account it came from.
+    var isSentBackToBank = false
+
     let id: String
     let date: Date
     let badge: Badge
@@ -104,9 +109,15 @@ extension ActivityLine {
             amount = item.kind == .payout && outcome == .refunded ? item.usd.map { "$" + $0 } ?? item.headline : item.headline
         }
         self.outcome = outcome
-        let status = Self.status(outcome, kind: item.kind)
+        let checking = item.isBankDeposit && outcome == .moving && item.reason == "under_review"
+        let sentBack = item.isBankDeposit && item.status == "refunded"
+        let status = checking ? ("Being checked", Theme.warning)
+            : sentBack ? ("Sent back to your bank", Theme.textSecondary)
+            : Self.status(outcome, kind: item.kind)
         statusText = status.0
         statusColor = status.1
+        isBeingChecked = checking
+        isSentBackToBank = sentBack
         payoutId = item.kind == .payout ? item.refId : nil
         txHash = item.txHash
         isIncoming = item.kind == .deposit || item.kind == .transferIn
@@ -129,6 +140,15 @@ extension ActivityLine {
                 dollars = nil
                 steps = [Step(title: DepositFailure.notReceived, detail: "Nothing arrived before this address closed. If you sent money, contact us and we'll sort it out.", done: false)]
                 facts = [("Status", statusText), ("Network", chain), ("Reference", item.refId)]
+            } else if sentBack {
+                dollars = nil
+                let wrongPayer = item.reason == "payer_mismatch" || item.reason == "payer_unverified"
+                steps = [sent, Step(title: "Sent back to your bank", detail: wrongPayer ? MoneyTiming.wrongPayer : MoneyTiming.sentBack, done: true)]
+                facts = [("Status", statusText), ("You sent", item.token ?? ""), ("Network", chain), ("Reference", item.refId)]
+            } else if checking {
+                dollars = item.token
+                steps = [sent, Step(title: "Being checked by our banking partner", detail: MoneyTiming.checkedOutcome, done: false)]
+                facts = [("Status", statusText), ("You sent", item.token ?? ""), ("You get", item.usd.map { "$" + $0 } ?? ""), ("Network", chain), ("Reference", item.refId)]
             } else if notReceived, item.status == "refunded" {
                 dollars = nil
                 steps = [sent, Step(title: "Sent back to you", detail: "Your money is safe. Add it back to your balance from Home.", done: true)]
@@ -139,8 +159,12 @@ extension ActivityLine {
                 facts = [("Status", statusText), ("You sent", item.token ?? ""), ("Network", chain), ("Reference", item.refId)]
             } else {
                 dollars = item.token
-                steps = [sent, Step(title: "Delivered to your balance", detail: Self.time(date.addingTimeInterval(Double(item.seconds ?? 0))), done: outcome == .done)]
-                facts = [("Status", statusText), ("You sent", item.token ?? ""), ("Delivered", item.usd.map { "$" + $0 } ?? ""), ("Network", chain), ("Reference", item.refId)]
+                // A time is shown only for what has happened: a deposit still on its way says how long it usually takes.
+                let landing = outcome == .done
+                    ? Step(title: "Delivered to your balance", detail: Self.time(date.addingTimeInterval(Double(item.seconds ?? 0))), done: true)
+                    : Step(title: "Arriving in your balance", detail: item.isBankDeposit ? MoneyTiming.usual : "On its way", done: false)
+                steps = [sent, landing]
+                facts = [("Status", statusText), ("You sent", item.token ?? ""), (outcome == .done ? "Delivered" : "You get", item.usd.map { "$" + $0 } ?? ""), ("Network", chain), ("Reference", item.refId)]
             }
         case .transferIn, .transferOut:
             let incoming = item.kind == .transferIn
@@ -234,7 +258,7 @@ extension ActivityLine {
         case .refunded: return [left, Step(title: "The bank payment didn't go through", detail: "\(provider) couldn't pay. Nothing reached the account.", done: false), Step(title: "Back in your balance", detail: "Refunded in full", done: true)]
         case .failed: return [left, Step(title: "\(provider) couldn't pay", detail: landed, done: false)]
         case .refused: return [Step(title: "Refused", detail: "Nothing left your balance", done: false)]
-        case .moving: return [left, Step(title: "Paying out with \(provider)", detail: "Usually under a minute", done: false)]
+        case .moving: return [left, Step(title: "Paying out with \(provider)", detail: MoneyTiming.usual, done: false)]
         }
     }
 

@@ -124,7 +124,7 @@ struct DollarBankSendView: View {
         }
         .fliqScreen(title)
         .sheet(item: $draft) { draft in
-            DollarConfirmView(model: model, draft: draft, arrives: DollarConfirmView.underAMinute) {
+            DollarConfirmView(model: model, draft: draft, arrives: DollarConfirmView.toABank) {
                 self.draft = nil
                 dismiss()
             }
