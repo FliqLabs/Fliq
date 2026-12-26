@@ -46,6 +46,9 @@ export type ActivityItem = {
     | "not_saved_account"
     | "provider_failed"
     | "expired"
+    | "under_review"
+    | "payer_mismatch"
+    | "payer_unverified"
     | null;
   ref_id: string;
 };

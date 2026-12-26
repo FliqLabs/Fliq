@@ -22,6 +22,10 @@ export type BankTopUp = {
   account_name: string;
   pay_by: string;
   state?: TopUpState;
+  // "review": the bank partner has the naira and is checking the payment before it sends the dollars.
+  hold?: "review" | null;
+  // Why the naira was sent back, when the partner says so: payer_mismatch or payer_unverified.
+  refund_reason?: string | null;
 };
 export type TopUpIdentity = { full_name: string; birth_date: string; bvn?: string; nin?: string };
 export type Person = { handle: string; display_name: string | null; photo_url: string | null };
