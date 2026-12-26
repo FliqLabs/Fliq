@@ -46,6 +46,8 @@ function BankDetails({ first }: { first: BankTopUp }) {
   const state = topUp.state;
   const landed = state === "delivered";
   const received = state === "paid_in";
+  const checking = received && topUp.hold === "review";
+  const wrongPayer = topUp.refund_reason === "payer_mismatch" || topUp.refund_reason === "payer_unverified";
   const returned = state === "refunding" || state === "refunded";
   const now = useNow(!landed && !received && !returned);
   const closed = state === "expired" || state === "failed" || (state === "created" && now >= Date.parse(topUp.pay_by));
@@ -61,9 +63,22 @@ function BankDetails({ first }: { first: BankTopUp }) {
     const [title, detail] = landed
       ? ["Added to your balance", `${dollars(topUp.usd)} is ready to spend.`]
       : received
-        ? ["Your naira arrived", "The dollars land in your balance in a few minutes. You can leave this screen."]
+        ? checking
+          ? [
+              "We're checking your payment",
+              "Your naira arrived. Our banking partner is checking this payment before the dollars are sent. It can take a few minutes, and sometimes a few days. It will arrive in your balance or go back to the bank account you paid from. Don't pay again.",
+            ]
+          : [
+              "Your naira arrived",
+              "Most deposits are in your balance within 2 minutes of your transfer. You can leave this screen.",
+            ]
         : returned
-          ? ["Sent back to your bank", "It didn't go through, so the naira goes back to the account it came from."]
+          ? [
+              "Sent back to your bank",
+              wrongPayer
+                ? "It came from a bank account that is not in your name, so the naira goes back to it. Pay from an account in your own name, the one on your ID."
+                : "It didn't go through, so the naira goes back to the account it came from.",
+            ]
           : [
               "This account has closed",
               "Don't send money to it. Start again for a new account. If you already sent money, keep your bank receipt and contact support.",

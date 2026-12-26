@@ -17,6 +17,12 @@ const REASONS: Record<NonNullable<ActivityItem["reason"]>, string> = {
   not_saved_account: "The agent can only pay saved recipients.",
   provider_failed: "The provider could not pay out, so the money went back to your vault.",
   expired: "The rate ran out before the payout started. Nothing moved.",
+  under_review:
+    "Our banking partner has your naira and is checking this payment. It will arrive in your balance or go back to the bank account you paid from. Don't pay again.",
+  payer_mismatch:
+    "Sent back to your bank. It came from a bank account that is not in your name. Pay from an account in your own name, the one on your ID.",
+  payer_unverified:
+    "Sent back to your bank. It came from a bank account that is not in your name. Pay from an account in your own name, the one on your ID.",
 };
 
 export function reasonText(item: ActivityItem) {
@@ -227,7 +233,7 @@ export function ReceiptDrawer({ item, onClose }: { item: ActivityItem; onClose: 
           )}
           {item.usd && (
             <div>
-              <dt>{isIncoming(item) ? "Landed" : "Amount"}</dt>
+              <dt>{!isIncoming(item) ? "Amount" : item.status === "received" ? "Landed" : item.status === "pending" ? "You get" : "Amount"}</dt>
               <dd>{formatUsd(item.usd)} USDC</dd>
             </div>
           )}

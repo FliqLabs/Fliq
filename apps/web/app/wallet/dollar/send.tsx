@@ -148,7 +148,7 @@ export function Review({ drafted, onDone }: { drafted: Drafted; onDone: (sent: S
         </div>
         <div>
           <dt>Arrives</dt>
-          <dd>{toBank ? "Usually under a minute" : "Right away"}</dd>
+          <dd>{toBank ? "Usually within 2 minutes" : "Right away"}</dd>
         </div>
       </dl>
       {/* A bank send's fee is the payout partner's, which Plus does not cover, so the hint is for people only. */}
@@ -275,7 +275,7 @@ function SendScreen({ start, preset }: { start: Mode | null; preset: Target | nu
             {sent === "sending"
               ? "It shows in Activity the moment it lands."
               : "recipient_id" in (target?.to ?? {})
-                ? "The bank usually shows it in under a minute."
+                ? "The bank usually shows it within 2 minutes."
                 : "It's already in their balance."}
           </p>
           <Link className="btn ink lg" href="/wallet">
