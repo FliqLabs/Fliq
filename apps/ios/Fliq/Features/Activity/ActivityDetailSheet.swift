@@ -137,10 +137,10 @@ struct ActivityDetailSheet: View {
     private var header: String {
         switch line.outcome {
         case .done: line.category == "Deposit" ? "Deposit completed" : line.category == "Cash out" ? "Cash out completed" : "Transfer completed"
-        case .moving: "In progress"
+        case .moving: line.isBeingChecked ? "Being checked" : "In progress"
         case .refunded: "Refunded to your balance"
         case .refused: "Refused by fliq"
-        case .failed: "Didn't go through"
+        case .failed: line.isSentBackToBank ? "Sent back to your bank" : "Didn't go through"
         }
     }
 

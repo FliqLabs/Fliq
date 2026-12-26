@@ -65,7 +65,7 @@ struct DollarConfirmView: View {
                 .padding(.top, 48)
             Text(result.state == .failed ? "It didn't go through" : "Sent")
                 .font(.system(size: 22, weight: .semibold))
-            Text(result.state == .failed ? "Nothing left your balance." : arrives == DollarConfirmView.rightAway ? "It's already in their balance." : "The bank usually shows it in under a minute.")
+            Text(result.state == .failed ? "Nothing left your balance." : arrives == DollarConfirmView.rightAway ? "It's already in their balance." : "The bank usually shows it within 2 minutes.")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -75,7 +75,7 @@ struct DollarConfirmView: View {
     }
 
     static let rightAway = "Right away"
-    static let underAMinute = "Usually under a minute"
+    static let toABank = MoneyTiming.usual
 
     private var fee: String {
         (TokenAmount(decimalString: draft.feeUsd) ?? .zero) > .zero ? DollarWords.dollars(draft.feeUsd) : "Free"

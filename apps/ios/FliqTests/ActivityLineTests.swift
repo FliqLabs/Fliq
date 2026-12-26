@@ -71,6 +71,81 @@ final class ActivityLineTests: XCTestCase {
         XCTAssertEqual(try line(status: "received").statusText, "Received")
     }
 
+    /// Nothing is called delivered, and no delivery time is shown, until the dollars are in the balance.
+    func testABankDepositOnItsWaySaysHowLongItUsuallyTakes() throws {
+        let line = try line(status: "pending", party: ActivityItem.bankPartyName)
+
+        XCTAssertEqual(line.statusText, "Arriving")
+        XCTAssertEqual(line.steps.map(\.title), ["Paid from your bank", "Arriving in your balance"])
+        XCTAssertEqual(line.steps.last?.detail, "Usually within 2 minutes")
+        XCTAssertEqual(line.steps.last?.done, false)
+        XCTAssertTrue(line.facts.contains { $0 == ("You get", "$0.58") })
+        XCTAssertFalse(line.facts.contains { $0.0 == "Delivered" })
+    }
+
+    func testABankDepositThatLandedSaysDelivered() throws {
+        let line = try line(status: "received", party: ActivityItem.bankPartyName)
+
+        XCTAssertEqual(line.steps.last?.title, "Delivered to your balance")
+        XCTAssertEqual(line.steps.last?.done, true)
+        XCTAssertTrue(line.facts.contains { $0 == ("Delivered", "$0.58") })
+    }
+
+    /// The bank partner has the naira and is checking it. It can take days, so no time is promised.
+    func testABankDepositBeingCheckedSaysSoAndSaysNotToPayAgain() throws {
+        let line = try line(status: "pending", reason: "under_review", party: ActivityItem.bankPartyName)
+
+        XCTAssertTrue(line.isBeingChecked)
+        XCTAssertEqual(line.statusText, "Being checked")
+        XCTAssertEqual(line.outcome, .moving)
+        XCTAssertEqual(line.steps.map(\.title), ["Paid from your bank", "Being checked by our banking partner"])
+        XCTAssertEqual(line.steps.last?.detail, MoneyTiming.checkedOutcome)
+        XCTAssertTrue(line.steps.last?.detail.contains("Don't pay again") == true)
+        XCTAssertFalse(line.steps.contains { $0.detail == MoneyTiming.usual }, "A check has no usual time")
+        XCTAssertFalse(line.facts.contains { $0.0 == "Delivered" })
+    }
+
+    func testABankDepositSentBackForTheWrongPayerSaysWhy() throws {
+        let line = try line(status: "refunded", reason: "payer_mismatch", party: ActivityItem.bankPartyName)
+
+        XCTAssertTrue(line.isSentBackToBank)
+        XCTAssertEqual(line.statusText, "Sent back to your bank")
+        XCTAssertNotEqual(line.outcome, .moving)
+        XCTAssertNil(line.dollars)
+        XCTAssertEqual(line.steps.last?.title, "Sent back to your bank")
+        XCTAssertEqual(line.steps.last?.detail, MoneyTiming.wrongPayer)
+        XCTAssertFalse(line.facts.contains { $0.0 == "Delivered" })
+    }
+
+    func testABankDepositSentBackWithoutAReasonSaysWhereItWent() throws {
+        let line = try line(status: "refunded", party: ActivityItem.bankPartyName)
+        XCTAssertEqual(line.steps.last?.detail, MoneyTiming.sentBack)
+    }
+
+    func testACashOutOnItsWaySaysHowLongItUsuallyTakes() throws {
+        let line = try line(kind: "payout", status: "pending", party: "Faiz")
+        XCTAssertEqual(line.steps.last?.detail, "Usually within 2 minutes")
+    }
+
+    func testATopUpReadsTheHoldAndWhyItWasSentBack() throws {
+        func topUp(_ extra: String) throws -> BankTopUp {
+            let json = """
+            { "topup_id": "stu_made_up", "naira": "3000.00", "usd": "2.01", "bank_name": "A Bank", "account_number": "0000000000",
+              "account_name": "A NAME", "pay_by": "2026-12-26T21:00:00Z"\(extra) }
+            """
+            return try FliqJSON.decoder().decode(BankTopUp.self, from: Data(json.utf8))
+        }
+
+        let held = try topUp(#", "state": "paid_in", "hold": "review""#)
+        XCTAssertTrue(held.isBeingChecked)
+        XCTAssertFalse(try topUp(#", "state": "paid_in", "hold": null"#).isBeingChecked)
+        XCTAssertFalse(try topUp("").isBeingChecked, "An older server sends neither field")
+
+        let back = try topUp(#", "state": "refunded", "refund_reason": "payer_mismatch""#)
+        XCTAssertTrue(back.wrongPayer)
+        XCTAssertFalse(try topUp(#", "state": "refunded""#).wrongPayer)
+    }
+
     func testARefundedCashOutStillSaysRefunded() throws {
         let line = try line(kind: "payout", status: "refunded")
         XCTAssertEqual(line.statusText, "Refunded")

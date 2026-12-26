@@ -15,6 +15,8 @@ struct TopUpPayingView: View {
     /// Paycrest's exact figure, kobo included: a transfer short by even 14 kobo is sent back.
     private var exact: Decimal { Decimal(string: topUp.naira, locale: Locale(identifier: "en_US_POSIX")) ?? 0 }
     private var received: Bool { topUp.state == .paidIn }
+    /// The bank partner has the naira and is looking at the payment before it sends the dollars.
+    private var checking: Bool { topUp.isBeingChecked }
     /// Moves every second, so the account leaves the screen the moment its time is up.
     @State private var now = Date()
     /// Paycrest stops watching the account at payBy: the number is never shown or copied after that.
@@ -26,6 +28,8 @@ struct TopUpPayingView: View {
                 header
                 if closed {
                     closedCard
+                } else if checking {
+                    checkingCard
                 } else {
                     if !received { payFromCard }
                     accountCard
@@ -65,6 +69,35 @@ struct TopUpPayingView: View {
         }
     }
 
+    /// Both ways it can end, and the one thing not to do, said before anyone has to ask.
+    private var checkingCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "clock.badge.checkmark")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Theme.warning)
+                Text("Your naira arrived")
+                    .font(.system(size: 17, weight: .semibold))
+            }
+            Text("Our banking partner is checking this payment before the dollars are sent. It is a routine check. It can take a few minutes, and sometimes a few days.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text(MoneyTiming.checkedOutcome)
+                .font(.system(size: 14, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
+            Text("We'll notify you the moment it moves.")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.textTertiary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.warning.opacity(0.1), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Theme.warning.opacity(0.25)))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("topup.checking")
+    }
+
     private var closedCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("This account has closed")
@@ -81,7 +114,7 @@ struct TopUpPayingView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(received ? "Payment received" : closed ? "Time ran out for" : sent ? "Watching for your transfer of" : "Send exactly")
+            Text(checking ? "We're checking your payment of" : received ? "Payment received" : closed ? "Time ran out for" : sent ? "Watching for your transfer of" : "Send exactly")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
             HStack(alignment: .center, spacing: 12) {
@@ -241,9 +274,14 @@ private struct TopUpProgress: View {
                 state: received ? .done : .active
             )
             line(done: received)
-            step("Naira received", detail: "Turning it into dollars", state: received ? .active : .waiting)
+            step("Naira received", detail: "Turning it into dollars, about a minute", state: received ? .active : .waiting)
             line(done: false)
-            step("Dollars in your balance", detail: "Seconds after that", state: .waiting)
+            step("Dollars in your balance", detail: "About a minute after your naira arrives", state: .waiting)
+            Text(MoneyTiming.deposit)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 12)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
