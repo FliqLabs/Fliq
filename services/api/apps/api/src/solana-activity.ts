@@ -52,6 +52,15 @@ const item = (
   ...extra,
 });
 
+// Why a bank top-up is not in the balance: the bank partner is checking it, or sent it back because of who paid.
+function topUpReason(row: { state: string; refundReason: string | null }): string | null {
+  if (row.state === "reviewing") return "under_review";
+  const sentBack = row.state === "refunding" || row.state === "refunded";
+  if (sentBack && (row.refundReason === "payer_mismatch" || row.refundReason === "payer_unverified"))
+    return row.refundReason;
+  return null;
+}
+
 // A draft nobody approved, and a top-up nobody paid, are not money, so neither is listed (see #360).
 const SEND_STATUS: Record<string, ActivityItem["status"]> = {
   approving: "pending",
@@ -71,6 +80,7 @@ const CASH_OUT_STATUS: Record<string, ActivityItem["status"]> = {
   expired: "expired",
 };
 const TOP_UP_STATUS: Record<string, ActivityItem["status"]> = {
+  reviewing: "pending",
   paid_in: "pending",
   bridging: "pending",
   bridge_failed: "pending",
@@ -215,6 +225,7 @@ export async function solanaActivity(
         {
           provider: row.provider,
           local: { amount: formatUnits(row.nairaMinor, 2), currency: "NGN" },
+          reason: topUpReason(row),
         },
       ),
     ),

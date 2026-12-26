@@ -263,6 +263,33 @@ export const topUpMessage = (userId: string, refId: string, units: bigint): Push
   setting: "received",
 });
 
+// A deposit that is not coming straight through is said by fliq, not left as a balance that stays the same.
+export const topUpHeldMessage = (userId: string, refId: string, units: bigint): PushMessage => ({
+  userId,
+  kind: "deposit",
+  refId,
+  title: "We're checking your deposit",
+  body: `Our banking partner is checking ${dollars(units)}. It will arrive or go back to your bank. No need to pay again.`,
+  setting: "received",
+});
+
+export const topUpSentBackMessage = (
+  userId: string,
+  refId: string,
+  units: bigint,
+  reason: string | null,
+): PushMessage => ({
+  userId,
+  kind: "deposit",
+  refId,
+  title: `Your ${dollars(units)} deposit was sent back to your bank`,
+  body:
+    reason === "payer_mismatch" || reason === "payer_unverified"
+      ? "It has to come from a bank account in your own name, the name on your ID."
+      : "It could not be completed. Your money goes back to the bank account it came from.",
+  setting: "received",
+});
+
 export function cashOutMessage(
   userId: string,
   cashOut: { id: string; state: string; amountUnits: bigint; amountOutMinor: bigint; currency: string },
@@ -436,7 +463,7 @@ async function pending(tx: Db, since: Date, dataKey: Buffer): Promise<Pending[]>
     take: BATCH,
   });
   const topUps = await tx.solanaTopUp.findMany({
-    where: { state: "delivered", updatedAt: { gt: since } },
+    where: { state: { in: ["delivered", "reviewing", "refunded"] }, updatedAt: { gt: since } },
     orderBy: { updatedAt: "asc" },
     take: BATCH,
   });
@@ -509,9 +536,15 @@ async function pending(tx: Db, since: Date, dataKey: Buffer): Promise<Pending[]>
         },
       ];
     }),
+    // A delivered top-up keeps the bare id it always had, so none is pushed twice.
     ...topUps.map((row) => ({
-      messageId: row.id,
-      build: async () => topUpMessage(row.userId, row.id, row.usdUnits),
+      messageId: row.state === "delivered" ? row.id : `${row.id}:${row.state}`,
+      build: async () =>
+        row.state === "reviewing"
+          ? topUpHeldMessage(row.userId, row.id, row.usdUnits)
+          : row.state === "refunded"
+            ? topUpSentBackMessage(row.userId, row.id, row.usdUnits, row.refundReason)
+            : topUpMessage(row.userId, row.id, row.usdUnits),
     })),
     ...cashOuts.map((row) => ({
       messageId: `${row.id}:${row.state}`,

@@ -1716,6 +1716,101 @@ describe.skipIf(!enabled)("dollar wallets on Solana", () => {
     expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json().state).toBe("refunded");
   });
 
+  it("shows a top-up as paid only once Paycrest has the naira, and one it holds for review as being checked", async () => {
+    const user = await bridgeable("held");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    const topUp = (await call(user.access, "POST", "/topups/bank", { naira: "13763.20" })).json();
+    const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+    let paycrestSays: Record<string, unknown> = { status: "awaiting_deposit" };
+    const asked: string[] = [];
+    const readOrder = async (providerOrderId: string) => {
+      asked.push(providerOrderId);
+      return providerOrderId === orderId ? { providerOrderId, ...paycrestSays } : null;
+    };
+    const told: { topUpId: string; state: string; reason?: string }[] = [];
+    const poll = (scope: "all" | "moving") =>
+      solanaTopUps.pollOpen(unit, readOrder as never, scope, (change) => told.push(change));
+    const mine = async () =>
+      ((await call(user.access, "GET", "/activity")).json().items as { ref_id: string }[]).filter(
+        (item) => item.ref_id === topUp.topup_id,
+      );
+    const seen = async () => (await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json();
+
+    await poll("moving");
+    expect((await stored(topUp.topup_id)).state, "nobody has paid yet").toBe("created");
+    expect(await mine(), "an unpaid top-up is not money, so it is not listed").toEqual([]);
+
+    paycrestSays = { status: "deposit_received", held: true };
+    await poll("moving");
+    expect((await stored(topUp.topup_id)).state).toBe("reviewing");
+    expect((await stored(topUp.topup_id)).heldAt).not.toBeNull();
+    expect(await seen(), "older apps still read it as on its way").toMatchObject({
+      state: "paid_in",
+      hold: "review",
+    });
+    expect(await mine()).toEqual([expect.objectContaining({ status: "pending", reason: "under_review" })]);
+    await poll("moving");
+    await poll("all");
+    expect(told, "a hold is told once").toEqual([
+      expect.objectContaining({ topUpId: topUp.topup_id, state: "reviewing" }),
+    ]);
+
+    asked.length = 0;
+    await poll("moving");
+    expect(asked, "a review can take days: the quick pass leaves it to the slow one").not.toContain(orderId);
+    await poll("all");
+    expect(asked).toContain(orderId);
+
+    paycrestSays = { status: "paid" };
+    await poll("all");
+    expect(["delivered", "bridging"]).toContain((await stored(topUp.topup_id)).state);
+    expect((await seen()).hold).toBeNull();
+    expect((await mine())[0]).toMatchObject({ reason: null });
+  });
+
+  it("puts a top-up already counted as paid back to being checked, and says why Paycrest sent one back", async () => {
+    const user = await bridgeable("heldlate");
+    await savedBank(user.userId);
+    await call(user.access, "PUT", "/kyc", {
+      full_name: "Tobi Adebayo",
+      birth_date: "1990-01-01",
+      bvn: "12345678901",
+    });
+    const topUp = (await call(user.access, "POST", "/topups/bank", { naira: "13763.20" })).json();
+    const orderId = `onramp-${suffix}-${onrampOrders.length}`;
+    let paycrestSays: Record<string, unknown> = { status: "processing" };
+    const readOrder = async (providerOrderId: string) =>
+      providerOrderId === orderId ? { providerOrderId, ...paycrestSays } : null;
+    const told: { state: string; reason?: string }[] = [];
+    const poll = () => solanaTopUps.pollOpen(unit, readOrder as never, "all", (change) => told.push(change));
+
+    await poll();
+    expect((await stored(topUp.topup_id)).state).toBe("paid_in");
+    paycrestSays = { status: "deposit_received", held: true };
+    await poll();
+    expect((await stored(topUp.topup_id)).state).toBe("reviewing");
+
+    paycrestSays = { status: "refunded", reason: "payer_mismatch" };
+    await poll();
+    expect(await stored(topUp.topup_id)).toMatchObject({ state: "refunded", refundReason: "payer_mismatch" });
+    expect((await call(user.access, "GET", `/topups/${topUp.topup_id}`)).json()).toMatchObject({
+      state: "refunded",
+      hold: null,
+      refund_reason: "payer_mismatch",
+    });
+    const activity = (await call(user.access, "GET", "/activity")).json().items as { ref_id: string }[];
+    expect(activity.find((item) => item.ref_id === topUp.topup_id)).toMatchObject({
+      status: "refunded",
+      reason: "payer_mismatch",
+    });
+    expect(told.at(-1)).toMatchObject({ state: "refunded", reason: "payer_mismatch" });
+  });
+
   it("sends top-up refunds only to an account the user marked as theirs", async () => {
     const user = await bridgeable("ownonly");
     await call(user.access, "PUT", "/kyc", {

@@ -40,7 +40,7 @@ import { alertConfigFromEnv, createAlerts } from "./alerts.js";
 import { createOps, opsConfigFromEnv } from "./ops.js";
 import { createSends, startSendWatch } from "./sends.js";
 import { createSolanaWallets } from "./solana-wallet.js";
-import { createSolanaTopUps } from "./solana-topups.js";
+import { createSolanaTopUps, type TopUpChange } from "./solana-topups.js";
 import { createTopUpBridge } from "./topup-bridge.js";
 import { createBaseHop, createIris } from "../../../packages/chains/base/index.js";
 import { createAgentSigners } from "./solana-agents.js";
@@ -335,6 +335,8 @@ const earn =
         ...(process.env.JUPITER_API_KEY?.trim() ? { jupiterApiKey: process.env.JUPITER_API_KEY.trim() } : {}),
       })
     : undefined;
+// Set once the follow pass exists: a Paycrest webhook calls it so the next ask happens now.
+let followNow: () => void = () => undefined;
 if (solana && solanaTopUps) {
   // Each step runs on its own, so one failing (a busy Solana RPC) never holds up the others, and failures are logged.
   const step = async (name: string, work: () => Promise<unknown>) =>
@@ -347,19 +349,86 @@ if (solana && solanaTopUps) {
           `[solana] ${wallets.orphans} Turnkey wallets created but not attached to a user for over 10 minutes`,
         );
     });
-    if (cashOutAdapter)
-      await step("poll", () =>
-        solanaTopUps.pollOpen(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId })),
-      );
-    if (cashOutAdapter)
-      await step("cash-outs", () =>
-        solana.pollCashOuts(unit, (providerOrderId) => cashOutAdapter.getOrder({ providerOrderId })),
-      );
+    // The slow pass also asks about top-ups Paycrest is holding for review, which can take days.
+    if (cashOutAdapter) await step("poll", () => follow("all"));
+    await step("slow", checkSlow);
     await step("sends", () => solana.settleSends(unit));
     await step("delivered", () => solanaTopUps.matchDeliveredAmounts(unit));
     await step("expire", () => solanaTopUps.expireUnpaid(unit));
     await step("bridge", async () => topUpBridge?.advance(unit));
     await step("fee payer", checkFeePayer);
+  };
+  // Paycrest's part of a bank top-up or a cash-out takes about a minute. Asking once a minute added up to another
+  // minute before the app heard, and made the same transfer take two minutes one time and five the next. Money that
+  // is moving is asked about every few seconds; one pass at a time, so a slow Paycrest never stacks passes up.
+  let following: Promise<void> | null = null;
+  const follow = (scope: "all" | "moving"): Promise<void> => {
+    if (!cashOutAdapter) return Promise.resolve();
+    // The slow pass is never dropped for a quick one already running: it goes right after it.
+    if (following) return scope === "all" ? following.then(() => follow("all")) : following;
+    const readOrder = (providerOrderId: string) => cashOutAdapter.getOrder({ providerOrderId });
+    following = (async () => {
+      await solanaTopUps.pollOpen(unit, readOrder, scope, topUpChanged);
+      await solana.pollCashOuts(unit, readOrder, scope === "moving" ? 15 * 60_000 : undefined);
+      // A top-up Paycrest paid to the hop is burned, and its burn followed, in the same pass.
+      await topUpBridge?.advance(unit);
+    })().finally(() => {
+      following = null;
+    });
+    return following;
+  };
+  followNow = () => void follow("moving").catch(() => undefined);
+  const usd = (units: bigint) => "$" + (Number(units) / 1e6).toFixed(2);
+  const topUpChanged = (change: TopUpChange) => {
+    console.log(
+      "[topup] " + change.topUpId + " " + change.state + (change.reason ? " (" + change.reason + ")" : ""),
+    );
+    if (change.state === "reviewing")
+      alert(
+        "[topup] " +
+          change.topUpId +
+          ": Paycrest is holding a " +
+          usd(change.usdUnits) +
+          " bank deposit for review. It lands or goes back to the payer's bank; a review can take days." +
+          " Chase support@paycrest.io with the order.",
+      );
+    if (change.state === "refunded")
+      alert(
+        "[topup] " +
+          change.topUpId +
+          ": Paycrest sent a " +
+          usd(change.usdUnits) +
+          " bank deposit back (" +
+          (change.reason ?? "no reason given") +
+          ").",
+      );
+  };
+  // Money still not there after SLOW_AFTER_MS is told to a person once, so fliq hears before the user asks.
+  const SLOW_AFTER_MS = 5 * 60_000;
+  const toldSlow = new Set<string>();
+  const checkSlow = async () => {
+    for (const row of await solanaTopUps.slow(unit, SLOW_AFTER_MS)) {
+      if (toldSlow.has(row.topUpId)) continue;
+      toldSlow.add(row.topUpId);
+      alert(
+        "[topup] " +
+          row.topUpId +
+          ": Paycrest has had the naira for over 5 minutes and has not delivered " +
+          usd(row.usdUnits) +
+          ".",
+      );
+    }
+    for (const row of await solana.slowCashOuts(unit, SLOW_AFTER_MS)) {
+      if (toldSlow.has(row.id)) continue;
+      toldSlow.add(row.id);
+      alert(
+        "[cash-out] " +
+          row.id +
+          ": sent to Paycrest over 5 minutes ago and not paid out yet (" +
+          row.state +
+          ").",
+      );
+    }
   };
   // fliq's fee payer pays every network fee and every new USDC account. Empty, no send can land, so it is watched.
   // One alert every six hours at most while it stays low.
@@ -380,6 +449,13 @@ if (solana && solanaTopUps) {
     alert(`[solana] fee payer ${address} is low: ${(lamports / 1e9).toFixed(4)} SOL. Top it up.`);
   };
   setInterval(() => void sweep(), Number(process.env.SOLANA_SWEEP_INTERVAL_MS ?? 60_000)).unref();
+  setInterval(
+    () =>
+      void follow("moving").catch((error: Error) =>
+        console.error("[solana] follow failed: " + error.message),
+      ),
+    Number(process.env.SOLANA_FOLLOW_INTERVAL_MS ?? 5_000),
+  ).unref();
 }
 // FLIQ_VAULT_AUTOPAY: pays each old vault holder's balance to their new wallet from the treasury. Off by default.
 const vaultAutopay =
@@ -493,10 +569,10 @@ const app = buildApp({
   handlers,
   logger: true,
   limiter: createLimiter(process.env.REDIS_URL),
-  // A top-up Paycrest just paid to the hop is burned now, not at the next sweep, so the hop holds it for seconds.
+  // A Paycrest webhook is applied as it comes, and brings the next ask forward so nothing waits for the pass.
   webhooks: async (provider, webhook) => {
     const reply = await receiveWebhook(provider, webhook);
-    if (topUpBridge && provider === "paycrest") void topUpBridge.advance(unit).catch(() => undefined);
+    if (provider === "paycrest") followNow();
     return reply;
   },
   bankWebhook: (depositId, token, rawBody) => deposits.bankWebhook(unit, depositId, token, rawBody),

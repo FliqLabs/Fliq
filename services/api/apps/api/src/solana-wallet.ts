@@ -686,21 +686,42 @@ export function createSolanaWallets({
       }
     },
 
+    // Cash-outs the user approved more than afterMs ago that the bank has still not been paid for. Normal is under
+    // two minutes; only the last two hours are looked at, so a restart does not repeat old news.
+    async slowCashOuts(unit: Unit, afterMs: number): Promise<{ id: string; state: string }[]> {
+      return unit((tx) =>
+        tx.solanaCashOut.findMany({
+          where: {
+            state: { in: ["funding", "with_provider", "paying_out"] },
+            createdAt: {
+              lt: new Date(now().getTime() - afterMs),
+              gt: new Date(now().getTime() - 2 * 60 * 60_000),
+            },
+          },
+          select: { id: true, state: true },
+        }),
+      );
+    },
+
     // Marks wallets whose USDC account now exists, opens the rest through fliq's fee payer, and counts the claims
     // of signups that never finished.
-    // Paycrest's webhook is not the only way to hear about a cash-out: without it a paid cash-out would stay "on its
-    // way" for good. Every sweep asks Paycrest about cash-outs still open from the last two days.
+    // Asking Paycrest is how fliq hears about a cash-out; without it a paid cash-out would stay "on its way" for
+    // good. The sweep asks about every cash-out still open from the last two days; the pass every few seconds passes
+    // a short window, so only cash-outs that should be landing right now are asked about that often.
     async pollCashOuts(
       unit: Unit,
       readOrder: (providerOrderId: string) => Promise<OrderSnapshot | null>,
+      windowMs: number = CASH_OUT_POLL_MS,
     ): Promise<number> {
       const open = await unit((tx) =>
         tx.solanaCashOut.findMany({
           where: {
             provider: "paycrest",
             state: { in: ["funding", "with_provider", "paying_out", "refunding"] },
-            createdAt: { gt: new Date(now().getTime() - CASH_OUT_POLL_MS) },
+            createdAt: { gt: new Date(now().getTime() - windowMs) },
           },
+          orderBy: { createdAt: "desc" },
+          take: 40,
           select: { providerOrderId: true },
         }),
       );

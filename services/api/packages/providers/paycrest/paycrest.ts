@@ -34,9 +34,17 @@ const CURRENCY_BY_COUNTRY: Partial<Record<Country, FiatCurrency>> = {
 
 // payment_order.compliance_hold is on-ramp only, so it is left out and alerts if it ever arrives.
 const WEBHOOK_EVENTS: ReadonlySet<string> = new Set(
-  ["deposited", "pending", "validated", "settling", "settled", "refunding", "refunded", "expired"].map(
-    (status) => `payment_order.${status}`,
-  ),
+  [
+    "deposited",
+    "pending",
+    "validated",
+    "settling",
+    "settled",
+    "refunding",
+    "refunded",
+    "expired",
+    "compliance_hold",
+  ].map((status) => `payment_order.${status}`),
 );
 
 // /rates returns no quote id or expiry, so the route carries our own short validity.
@@ -91,9 +99,49 @@ export function createPaycrestAdapter(options: PaycrestOptions): ProviderAdapter
     return network;
   }
 
+  // An on-ramp order runs its own course (docs.paycrest.io/concepts/transaction-lifecycle, read 26 Dec 2026). It is
+  // pending while it waits for the customer's naira, fulfilling once the naira is in, and only settled means the USDC
+  // is at the recipient's address: settling is still about a minute short of that. Read as an off-ramp, every unpaid
+  // top-up looked paid and every paid one looked delivered a minute early.
+  function onrampStatus(status: string, text: (key: string) => string | undefined): OrderStatus | null {
+    const reason = text("refundReason");
+    switch (status) {
+      case "initiated":
+      case "pending":
+        // A deposit held for review stays pending and never expires; only statusDetail tells it from an unpaid order.
+        return text("statusDetail") === "under_review"
+          ? { status: "deposit_received", held: true }
+          : { status: "awaiting_deposit" };
+      case "deposited":
+      case "fulfilling":
+      case "fulfilled":
+        return { status: "deposit_received" };
+      case "validated":
+      case "settling":
+        return { status: "processing" };
+      case "settled":
+        return { status: "paid" };
+      case "refunding":
+        return reason ? { status: "refunding", reason } : { status: "refunding" };
+      case "refunded":
+        return reason ? { status: "refunded", reason } : { status: "refunded" };
+      case "expired":
+        return { status: "failed", code: "deposit_expired", retryable: true };
+      default:
+        return null;
+    }
+  }
+
   function toStatus(status: string, order: JsonObject): OrderStatus | null {
     const text = (key: string) =>
       typeof order[key] === "string" && order[key] !== "" ? (order[key] as string) : undefined;
+    // Only an on-ramp is ever held: the event is not a status, and the order under it still reads pending.
+    if (status === "compliance_hold") return { status: "deposit_received", held: true };
+    // Orders and webhook bodies both name their direction; a body without it is still an on-ramp when naira is
+    // what comes in.
+    const source = order.source as { type?: unknown } | null | undefined;
+    if (order.direction === "onramp" || (order.direction === undefined && source?.type === "fiat"))
+      return onrampStatus(status, text);
     switch (status) {
       case "initiated":
         return { status: "awaiting_deposit" };
