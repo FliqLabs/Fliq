@@ -1192,6 +1192,9 @@ model SolanaTopUp {
   bridgeBurnedAt  DateTime? @map("bridge_burned_at") @db.Timestamptz(6)
   bridgeError     String?   @map("bridge_error") @db.Text
   mintSignature   String?   @map("mint_signature") @db.Text
+  // When Paycrest began checking the deposit (state reviewing), and why it sent the naira back, in its own word.
+  heldAt          DateTime? @map("held_at") @db.Timestamptz(6)
+  refundReason    String?   @map("refund_reason") @db.Text
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 

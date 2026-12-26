@@ -2331,8 +2331,18 @@ export interface components {
             account_name: string;
             /** Format: date-time */
             pay_by: string;
-            /** @enum {string} */
+            /**
+             * @description created waits for the bank transfer. paid_in is the naira received by the bank partner; the dollars follow in about a minute. delivered is the dollars in the wallet, never earlier.
+             * @enum {string}
+             */
             state?: "created" | "paid_in" | "delivered" | "refunding" | "refunded" | "expired" | "failed";
+            /**
+             * @description review: the bank partner has the naira and is checking the payment before it sends the dollars. It ends in delivered or refunded and can take days; the user must not pay again. state reads paid_in meanwhile.
+             * @enum {string|null}
+             */
+            hold?: "review" | null;
+            /** @description Why the bank partner sent the naira back, on refunding and refunded. payer_mismatch and payer_unverified mean the transfer did not come from a bank account in the user's own name. */
+            refund_reason?: string | null;
         };
         PersonMatch: {
             /** @description The fliq name, without the account suffix */
@@ -2985,10 +2995,10 @@ export interface components {
             token: string | null;
             seconds: number | null;
             /**
-             * @description bank_stopped is a bank deposit the bank partner ended with FAILED. ERROR is not stopped, the partner retries after it.
+             * @description bank_stopped is a bank deposit the bank partner ended with FAILED. ERROR is not stopped, the partner retries after it. under_review is a pending bank deposit the partner has received and is checking. payer_mismatch and payer_unverified are a refunded bank deposit that did not come from an account in the user's own name.
              * @enum {string|null}
              */
-            reason: "over_daily_cap" | "over_per_payout_cap" | "corridor_not_allowed" | "not_saved_account" | "provider_failed" | "expired" | "bank_stopped" | "not_started" | null;
+            reason: "over_daily_cap" | "over_per_payout_cap" | "corridor_not_allowed" | "not_saved_account" | "provider_failed" | "expired" | "bank_stopped" | "not_started" | "under_review" | "payer_mismatch" | "payer_unverified" | null;
             /** @description The payout, deposit, transfer or refusal behind the row */
             ref_id: string;
             /** @description The NEAR transaction behind the row, so a receipt can link to it on an explorer. Set for transfers. */

@@ -95,7 +95,7 @@ describeAdapterContract("paycrest", () => {
     unknownReference: "po_missing",
     validWebhook: signed(WEBHOOK_SETTLED_V2),
     expectedWebhookStatus: "paid",
-    unmappableWebhook: signed({ ...WEBHOOK_SETTLED_V2, event: "payment_order.compliance_hold" }),
+    unmappableWebhook: signed({ ...WEBHOOK_SETTLED_V2, event: "payment_order.cancelled" }),
     pii: [RECIPIENT.accountNumber, RECIPIENT.accountName],
   };
 });
@@ -204,6 +204,79 @@ describe("paycrest adapter", () => {
       ]);
       expect((await adapter.getOrder({ providerOrderId: ORDER.id }))?.status).toBe(normalized);
     }
+  });
+
+  // The live order of 26 Dec 2026 that read "paid from your bank" for a top-up Paycrest was only checking, and the
+  // ones that read paid before anyone had paid: an on-ramp is pending until the naira is in.
+  describe("an on-ramp order", () => {
+    const read = async (order: Record<string, unknown>) => {
+      const { adapter } = setup([
+        {
+          method: "GET",
+          path: `/v2/sender/orders/${ORDER.id}`,
+          status: 200,
+          body: { status: "success", data: { ...ORDER, direction: "onramp", ...order } },
+        },
+      ]);
+      return adapter.getOrder({ providerOrderId: ORDER.id });
+    };
+
+    it("is still waiting for the naira while it is pending", async () => {
+      expect((await read({ status: "pending" }))?.status).toBe("awaiting_deposit");
+    });
+
+    it("is paid in once the naira is confirmed and delivered only when settled", async () => {
+      const expectations: Record<string, string> = {
+        fulfilling: "deposit_received",
+        fulfilled: "deposit_received",
+        validated: "processing",
+        settling: "processing",
+        settled: "paid",
+        expired: "failed",
+      };
+      for (const [status, normalized] of Object.entries(expectations))
+        expect((await read({ status }))?.status).toBe(normalized);
+    });
+
+    it("is held when Paycrest has the naira under review", async () => {
+      expect(await read({ status: "pending", statusDetail: "under_review" })).toMatchObject({
+        status: "deposit_received",
+        held: true,
+      });
+    });
+
+    it("reads a webhook the same way, and the hold event as a hold", () => {
+      const { adapter } = setup();
+      const onramp = (event: string, status: string) =>
+        adapter.parseWebhook(
+          signed({
+            ...WEBHOOK_SETTLED_V2,
+            event,
+            data: { ...WEBHOOK_SETTLED_V2.data, direction: "onramp", status },
+          }),
+        ).order;
+      expect(onramp("payment_order.pending", "pending").status).toBe("awaiting_deposit");
+      expect(onramp("payment_order.settling", "settling").status).toBe("processing");
+      expect(onramp("payment_order.settled", "settled").status).toBe("paid");
+      expect(onramp("payment_order.compliance_hold", "pending")).toMatchObject({
+        status: "deposit_received",
+        held: true,
+      });
+    });
+
+    it("carries the reason Paycrest sent the naira back", async () => {
+      expect(await read({ status: "refunding", refundReason: "payer_mismatch" })).toMatchObject({
+        status: "refunding",
+        reason: "payer_mismatch",
+      });
+      expect(await read({ status: "refunded", refundReason: "payer_mismatch" })).toMatchObject({
+        status: "refunded",
+        reason: "payer_mismatch",
+      });
+      expect(await read({ status: "refunded" })).toEqual(
+        expect.not.objectContaining({ reason: expect.anything() }),
+      );
+    });
   });
 
   it("alerts instead of guessing on a cancelled order", async () => {

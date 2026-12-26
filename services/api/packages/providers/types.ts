@@ -103,11 +103,13 @@ export type CreatedOrder = { providerOrderId: string; reference: string; funding
 
 export type OrderStatus =
   | { status: "awaiting_deposit" }
-  | { status: "deposit_received" }
+  // held: the provider has the money and is checking it before it goes on (Paycrest calls it a compliance review).
+  | { status: "deposit_received"; held?: true }
   | { status: "processing" }
   | { status: "paid"; fiatReference?: string }
-  | { status: "refunding" }
-  | { status: "refunded"; refundTxHash?: string }
+  // reason: why the provider sent the money back, in its own word (Paycrest: payer_mismatch, payer_unverified).
+  | { status: "refunding"; reason?: string }
+  | { status: "refunded"; refundTxHash?: string; reason?: string }
   | { status: "failed"; code: string; retryable: boolean };
 
 export type OrderSnapshot = { providerOrderId: string; reference?: string } & OrderStatus;

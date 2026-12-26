@@ -28,9 +28,28 @@ export const MAX_TOPUP_NAIRA_MINOR = 500_000_000n;
 export const MIN_TOPUP_NAIRA_MINOR = 200_000n;
 const ELEVEN_DIGITS = /^[0-9]{11}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const ORDER = ["created", "paid_in", "bridging", "delivered"];
+// reviewing: Paycrest has the naira and is checking it before it sends the dollars.
+const ORDER = ["created", "reviewing", "paid_in", "bridging", "delivered"];
 const FINAL = ["delivered", "refunded", "expired", "failed", "bridge_failed"];
 const POLL_WINDOW_MS = 6 * 60 * 60_000;
+// Paycrest: "A review can take several days" and "A held order does not expire". A held top-up is followed for
+// this long, or its dollars would land (or its naira go back) with nobody told.
+const REVIEW_WINDOW_MS = 45 * 24 * 60 * 60_000;
+// A top-up nobody has paid yet is asked about every few seconds only while its bank details are likely still open.
+const WAITING_FAST_MS = 10 * 60_000;
+const MOVING_FAST_MS = 15 * 60_000;
+const EXPIRE_GRACE_MS = 30 * 60_000;
+// One pass asks Paycrest about this many top-ups at most, newest first, so a pass stays short.
+const POLL_BATCH = 40;
+
+// What changed on a top-up, for the people who have to hear about it.
+export type TopUpChange = {
+  topUpId: string;
+  userId: string;
+  state: string;
+  usdUnits: bigint;
+  reason?: string;
+};
 const UNAVAILABLE = "Adding money from a bank is not available right now.";
 
 export function createSolanaTopUps(deps: {
@@ -210,41 +229,99 @@ export function createSolanaTopUps(deps: {
     async get(unit: Unit, userId: string, topUpId: string) {
       const row = await unit((tx) => tx.solanaTopUp.findFirst({ where: { id: topUpId, userId } }));
       if (!row) throw notFound("No such top-up.");
-      return { ...topUpView(row), state: PUBLIC_STATE[row.state] ?? row.state };
+      return {
+        ...topUpView(row),
+        state: PUBLIC_STATE[row.state] ?? row.state,
+        hold: row.state === "reviewing" ? "review" : null,
+        refund_reason: REFUND_STATES.includes(row.state) ? (row.refundReason ?? null) : null,
+      };
     },
 
     // A top-up still open after its pay-by time with no naira seen expires; nothing was paid in.
-    // Paycrest's webhook is not the only way to hear about a top-up: one that never arrives would leave the dollars
-    // on the hop. Every sweep asks Paycrest about top-ups still open from the last six hours.
+    // Asking Paycrest is how fliq hears about a top-up; its webhook only makes the next ask come sooner. "all" is the
+    // slow sweep: every top-up still open, held ones included. "moving" is the pass every few seconds: top-ups whose
+    // money is on its way, and ones just made whose owner is probably paying right now.
     async pollOpen(
       unit: Unit,
       readOrder: (providerOrderId: string) => Promise<OrderSnapshot | null>,
+      scope: "all" | "moving" = "all",
+      onChange: (change: TopUpChange) => void = () => undefined,
     ): Promise<number> {
+      const at = now().getTime();
       const open = await unit((tx) =>
         tx.solanaTopUp.findMany({
           where: {
             provider: "paycrest",
-            state: { in: ["created", "paid_in", "refunding"] },
-            createdAt: { gt: new Date(now().getTime() - POLL_WINDOW_MS) },
+            OR: [
+              ...(scope === "moving"
+                ? [
+                    // Paid in lasts about a minute; one that has sat longer is left to the slow sweep.
+                    { state: "paid_in", updatedAt: { gt: new Date(at - MOVING_FAST_MS) } },
+                    { state: "created", createdAt: { gt: new Date(at - WAITING_FAST_MS) } },
+                  ]
+                : [
+                    {
+                      state: { in: ["created", "paid_in", "refunding"] },
+                      createdAt: { gt: new Date(at - POLL_WINDOW_MS) },
+                    },
+                    { state: "reviewing", createdAt: { gt: new Date(at - REVIEW_WINDOW_MS) } },
+                  ]),
+            ],
           },
-          select: { providerOrderId: true },
+          orderBy: { createdAt: "desc" },
+          take: POLL_BATCH,
+          select: { id: true, userId: true, usdUnits: true, providerOrderId: true },
         }),
       );
       let advanced = 0;
       for (const row of open) {
         const order = await readOrder(row.providerOrderId).catch(() => null);
         if (!order) continue;
+        const held = order.status === "deposit_received" && order.held;
         const outcome = await unit((tx) =>
           applyTopUpStatus(tx, {
             provider: "paycrest",
-            eventId: `poll:${order.providerOrderId}:${order.status}`,
+            eventId: `poll:${order.providerOrderId}:${order.status}${held ? ":held" : ""}`,
             providerOrderId: order.providerOrderId,
             order,
           }),
         );
-        if (outcome === "advanced") advanced++;
+        if (outcome !== "advanced") continue;
+        advanced++;
+        const state = topUpTarget(order);
+        const reason = "reason" in order ? order.reason : undefined;
+        if (state)
+          onChange({
+            topUpId: row.id,
+            userId: row.userId,
+            state,
+            usdUnits: row.usdUnits,
+            ...(reason ? { reason } : {}),
+          });
       }
       return advanced;
+    },
+
+    // Top-ups whose naira Paycrest has had for longer than it normally takes (about a minute) and has not delivered.
+    async slow(unit: Unit, afterMs: number): Promise<TopUpChange[]> {
+      const rows = await unit((tx) =>
+        tx.solanaTopUp.findMany({
+          where: {
+            state: "paid_in",
+            updatedAt: {
+              lt: new Date(now().getTime() - afterMs),
+              gt: new Date(now().getTime() - POLL_WINDOW_MS),
+            },
+          },
+          select: { id: true, userId: true, usdUnits: true, state: true },
+        }),
+      );
+      return rows.map((row) => ({
+        topUpId: row.id,
+        userId: row.userId,
+        state: row.state,
+        usdUnits: row.usdUnits,
+      }));
     },
 
     // Paid top-ups not yet burned, whose hop amount may be above what Paycrest delivered.
@@ -265,10 +342,13 @@ export function createSolanaTopUps(deps: {
       return fixed;
     },
 
+    // Paycrest closes an unpaid order itself a few minutes after its pay-by time, and that is what normally expires
+    // a top-up. This is the backstop for one Paycrest never closes; it waits well past pay-by, because naira sent
+    // in the last minute can still be on its way to Paycrest.
     async expireUnpaid(unit: Unit): Promise<number> {
       const { count } = await unit((tx) =>
         tx.solanaTopUp.updateMany({
-          where: { state: "created", payBy: { lt: now() } },
+          where: { state: "created", payBy: { lt: new Date(now().getTime() - EXPIRE_GRACE_MS) } },
           data: { state: "expired" },
         }),
       );
@@ -309,7 +389,11 @@ export async function applyTopUpStatus(
   if (FINAL.includes(row.state)) return "ignored";
   // Once Paycrest has paid the hop, the money is ours to deliver; a later refund or failure event changes nothing.
   if (row.state === "bridging") return "ignored";
-  if (ORDER.includes(target) && ORDER.indexOf(target) <= ORDER.indexOf(row.state)) return "ignored";
+  // A hold is news whenever it comes: a top-up already counted as paid in goes back to being checked.
+  const heldAfterPaidIn = target === "reviewing" && row.state === "paid_in";
+  if (!heldAfterPaidIn && ORDER.includes(target) && ORDER.indexOf(target) <= ORDER.indexOf(row.state))
+    return "ignored";
+  const reason = "reason" in signal.order ? signal.order.reason : undefined;
   if (target === "delivered" && row.hopUnits !== null) {
     await tx.solanaTopUp.update({
       where: { id: row.id },
@@ -317,19 +401,33 @@ export async function applyTopUpStatus(
     });
     return "advanced";
   }
-  await tx.solanaTopUp.update({ where: { id: row.id }, data: { state: target } });
+  await tx.solanaTopUp.update({
+    where: { id: row.id },
+    data: {
+      state: target,
+      ...(target === "reviewing" ? { heldAt: new Date() } : {}),
+      ...(reason ? { refundReason: reason.slice(0, 60) } : {}),
+    },
+  });
   return "advanced";
 }
 
-// The bridge through Base is fliq's business: to the user the dollars are still on their way.
-const PUBLIC_STATE: Record<string, string> = { bridging: "paid_in", bridge_failed: "paid_in" };
+// The bridge through Base is fliq's business: to the user the dollars are still on their way. A top-up being checked
+// reads paid_in too, for apps that do not know the word; `hold` says the rest.
+const PUBLIC_STATE: Record<string, string> = {
+  bridging: "paid_in",
+  bridge_failed: "paid_in",
+  reviewing: "paid_in",
+};
+const REFUND_STATES = ["refunding", "refunded"];
 
-// On an on-ramp, "deposited" is the naira arriving and "validated" or "settled" is the USDC delivered.
-function topUpTarget(order: OrderStatus): string | null {
+// Paid in is Paycrest holding the naira; delivered is the USDC at the wallet (or at the hop), never earlier.
+export function topUpTarget(order: OrderStatus): string | null {
   switch (order.status) {
     case "awaiting_deposit":
       return null;
     case "deposit_received":
+      return order.held ? "reviewing" : "paid_in";
     case "processing":
       return "paid_in";
     case "paid":
