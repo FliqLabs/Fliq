@@ -42,6 +42,7 @@ const protectedRoutes = new Set([
   "POST payouts",
   "POST auth/logout",
   "GET vault",
+  "GET vault/inbox",
   "GET sends/networks",
   "POST sends",
   "GET activity",

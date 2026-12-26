@@ -91,5 +91,6 @@
   "referral.joined.json": "ReferralJoined",
   "plan.free.json": "PlanOverview",
   "plan.plus.json": "PlanOverview",
-  "plus.purchase.json": "PlusPurchase"
+  "plus.purchase.json": "PlusPurchase",
+  "wrapped.year.json": "Wrapped"
 }

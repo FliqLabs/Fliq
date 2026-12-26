@@ -46,6 +46,10 @@ final class AppEnvironment {
     let referralAPI: any ReferralAPI
     /// The last invite figures read, for the Home card. Nil until read.
     private(set) var referrals: ReferralOverview?
+    /// fliq Wrapped: the user's year, for the Home card and the story.
+    let wrappedAPI: any WrappedAPI
+    /// Read once a session. Nil until read; its `available` says whether there is a year to show.
+    private(set) var wrapped: Wrapped?
     /// The last Earn figures read, for the Home card. Nil until read, or when Earn is not there.
     private(set) var earn: EarnOverview?
     /// Covered sends, points and fliq Plus. Nil until read; only on the dollar wallet.
@@ -104,6 +108,7 @@ final class AppEnvironment {
         dollarAPI: (any DollarAPI)? = nil,
         earnAPI: (any EarnAPI)? = nil,
         referralAPI: any ReferralAPI = FixtureReferralAPI(),
+        wrappedAPI: any WrappedAPI = FixtureWrappedAPI(),
         dollarApp: Bool = false,
         rail: MoneyRail = .stored(),
         dollarStamp: @escaping @Sendable (DollarApproval) async throws -> String = { try await PasskeyAuthenticator.stampNow($0) }
@@ -129,6 +134,7 @@ final class AppEnvironment {
         self.dollarAPI = dollarAPI
         self.earnAPI = earnAPI
         self.referralAPI = referralAPI
+        self.wrappedAPI = wrappedAPI
         self.rail = dollarAPI == nil ? .vault : rail
         // Fixture builds never ask the server, so a UI test says the account is still on the vault.
         railKnown = ProcessInfo.processInfo.arguments.contains("--vault-account")
@@ -204,6 +210,7 @@ final class AppEnvironment {
             dollarAPI: HTTPDollarAPI(client: api),
             earnAPI: HTTPEarnAPI(client: api),
             referralAPI: HTTPReferralAPI(client: api),
+            wrappedAPI: HTTPWrappedAPI(client: api),
             dollarApp: dollarApp(info)
         )
         Task {
@@ -276,6 +283,7 @@ final class AppEnvironment {
         wallets.clear()
         earn = nil
         plan = nil
+        wrapped = nil
         kyc = nil
         Self.verifiedNames.delete(Self.verifiedNameKey)
         rail = .vault
@@ -329,6 +337,12 @@ final class AppEnvironment {
     /// Earn's figures for the Home card. Only on the dollar wallet; a failed read keeps what was shown.
     func refreshReferrals() async {
         if let fresh = try? await referralAPI.overview() { referrals = fresh }
+    }
+
+    /// The year is read once: it only changes with a new money move, and the story should not shift under a reader.
+    func refreshWrapped() async {
+        guard wrapped == nil else { return }
+        if let fresh = try? await wrappedAPI.wrapped() { wrapped = fresh }
     }
 
     func refreshEarn() async {
@@ -489,6 +503,8 @@ final class AppEnvironment {
             dollarAPI: walletCards
                 ? FixtureDollarAPI(hasWallet: onDollarWallet, usd: TokenAmount(baseUnits: arguments.contains("--no-dollars") ? 0 : 100_000_000)) : nil,
             earnAPI: onDollarWallet ? FixtureEarnAPI(kamino: arguments.contains("--earning") ? 250_041_200 : 0) : nil,
+            // `--wrapped` shows the sample year. Off otherwise, so the first Home card is the one the tests expect.
+            wrappedAPI: arguments.contains("--wrapped") ? FixtureWrappedAPI(bundle: bundle) : NoWrappedAPI(),
             rail: onDollarWallet ? .dollar : .vault,
             // UI tests have no passkey: the sample API accepts any stamp.
             dollarStamp: { _ in "ui-testing" }

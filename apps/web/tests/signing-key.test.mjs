@@ -30,7 +30,16 @@ test("a browser that holds a key signs with it and never asks the passkey", asyn
   const { value, calls } = sources({ stored: async () => browserKey });
   assert.equal(await findSigningKey(value), browserKey);
   assert.equal(calls.asked, 0);
-  assert.deepEqual(calls.checked, []);
+  assert.deepEqual(calls.checked, ["ed25519:browser"]);
+});
+
+test("a saved key the account no longer trusts gives way to the passkey, or to nothing", async () => {
+  const stored = async () => browserKey;
+  const trusted = sources({ stored, onAccount: async (publicKey) => publicKey === passkeyKey.publicKey });
+  assert.equal(await findSigningKey(trusted.value), passkeyKey);
+  assert.deepEqual(trusted.calls.kept, ["ed25519:passkey"]);
+  const none = sources({ stored, askPasskey: async () => null, onAccount: async () => false });
+  assert.equal(await findSigningKey(none.value), null);
 });
 
 test("a new browser asks the passkey, signs with its key and keeps it", async () => {

@@ -830,6 +830,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/wrapped": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The user's year on fliq, for the fliq Wrapped story
+         * @description Worked out from the user's own rows on Activity, so the two never disagree. A move is a cash-out, a top-up or a transfer that finished (paid, received or sent) inside the year; money fliq itself paid the user, an old balance moved over, an invite reward or a failed cash-out coming back, is not a move. The season is December, for that year, and January, for the year before. The year, its days, months and weekdays are counted in Lagos time (UTC+1). Outside the season, or with no move in the year, available is false and every field is still sent, as zeros, nulls and early_bird.
+         */
+        get: operations["getWrapped"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications": {
         parameters: {
             query?: never;
@@ -2977,6 +2997,78 @@ export interface components {
         ActivityList: {
             items: components["schemas"]["ActivityItem"][];
             next_cursor: string | null;
+        };
+        WrappedCashOuts: {
+            count: number;
+            /** @description Dollars cashed out in the year, 2 decimals */
+            usd: string;
+            /** @description The currency most dollars were cashed out to, and what arrived in that currency only */
+            local: {
+                /** @description 2 decimals */
+                amount: string;
+                /** @description For example NGN */
+                currency: string;
+            };
+        };
+        WrappedPerson: {
+            /** @description The name Activity shows for them */
+            name: string;
+            /** @description Their fliq name, without the part after the first dot */
+            fliq_name: string;
+            photo_url: string | null;
+            /** @description Transfers between the two, both directions */
+            moves: number;
+            /** @description Dollars moved between the two, both directions, 2 decimals */
+            usd: string;
+        };
+        Wrapped: {
+            /** @description The year being wrapped. In December it is this year, in January the year before. In any other month it is the current year and available is false */
+            year: number;
+            /** @description True only in the season (December and January) and when the user has at least one finished move in the year. When false every other field is still sent, as zeros, nulls and early_bird */
+            available: boolean;
+            /**
+             * Format: date-time
+             * @description When the user made their account
+             */
+            joined_at: string;
+            /**
+             * Format: date-time
+             * @description The earliest finished move in the year
+             */
+            first_move_at: string | null;
+            /** @description Finished moves in the year */
+            moves: number;
+            /** @description Different calendar days, in Lagos time, with a finished move */
+            days_active: number;
+            /** @description Dollars from top-ups and transfers received, 2 decimals, rounded down */
+            usd_in: string;
+            /** @description Dollars cashed out and sent, 2 decimals, rounded down */
+            usd_out: string;
+            /** @description In plus out, added before rounding down to 2 decimals */
+            usd_moved: string;
+            /** @description Null when nothing was cashed out */
+            cash_outs: components["schemas"]["WrappedCashOuts"] | null;
+            /** @description The fliq person this user moved money with most, both directions. Ranked by moves, then by dollars, then by name. Null when there was nobody */
+            person: components["schemas"]["WrappedPerson"] | null;
+            /** @description How many different fliq people the user moved money with */
+            people: number;
+            /** @description Finished moves in each month, January first */
+            months: number[];
+            /** @description The month with the most moves, 1 for January. On a tie the later month */
+            top_month: number | null;
+            /** @description The weekday with the most moves, 1 for Monday, 7 for Sunday. On a tie the earlier weekday */
+            busiest_weekday: number | null;
+            /** @description Friends who joined with this user's invite in the year */
+            friends: number;
+            /** @description Points the user was given in the year */
+            points: number;
+            /**
+             * @description The first that fits. plug: 3 or more friends invited. banker: 3 or more cash-outs, and at least as many as sends to fliq people. connector: 3 or more moves with fliq people. regular: active on 8 or more days. Otherwise early_bird.
+             * @enum {string}
+             */
+            kind: "plug" | "banker" | "connector" | "regular" | "early_bird";
+            /** @description Top N percent among everyone who started a money move in the year (a confirmed send, a settled cash-out or a delivered top-up from the dollar wallet). Null when the user started none, or when fewer than 10 people did. */
+            rank_percent: number | null;
         };
         Notification: {
             notification_id: string;
@@ -5282,6 +5374,26 @@ export interface operations {
                 };
             };
             400: components["responses"]["Error"];
+        };
+    };
+    getWrapped: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The year in numbers */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Wrapped"];
+                };
+            };
         };
     };
     listNotifications: {

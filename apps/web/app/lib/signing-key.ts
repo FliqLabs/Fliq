@@ -16,14 +16,14 @@ export type SigningKeySources = {
 };
 
 /**
- * The browser's own key when it has one. Otherwise the passkey's key, when it is on the account: from this session's
+ * The browser's own key when the account still trusts it. Otherwise the passkey's key, when it is on the account: from this session's
  * passkey prompt, or from a new one. The passkey is asked at most once per call, and only when nothing else is known:
  * a remembered key that is not on the account would come back the same from the same passkey. Null when no key here
  * can sign for the account.
  */
 export async function findSigningKey(sources: SigningKeySources): Promise<SigningKey | null> {
   const stored = await sources.stored().catch(() => null);
-  if (stored) return stored;
+  if (stored && (await sources.onAccount(stored.publicKey))) return stored;
   const key = sources.remembered() ?? (await sources.askPasskey());
   if (!key || !(await sources.onAccount(key.publicKey))) return null;
   // Saving is a convenience: a browser that cannot store keys still signs this payment.
