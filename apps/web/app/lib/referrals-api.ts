@@ -109,7 +109,8 @@ export function useInviterLookup(text: string): InviterCheck {
   if (!text.trim()) return { state: "empty" };
   if (!code) return { state: "invalid" };
   if (settled !== code || lookup.isPending) return { state: "checking", code };
-  if (lookup.isSuccess) return { state: "found", code, inviter: lookup.data.inviter };
+  // An API from before the inviter was in the reply must not take the sign-up page down.
+  if (lookup.data?.inviter) return { state: "found", code, inviter: lookup.data.inviter };
   if (lookup.error instanceof ApiError && lookup.error.status === 404) return { state: "unknown", code };
   return { state: "unreachable", code };
 }

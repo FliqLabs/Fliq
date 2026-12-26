@@ -1,6 +1,6 @@
 "use client";
 
-import { derivePasskeyKey, loadNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
+import { createNearKey, derivePasskeyKey, loadNearKey, saveNearKey, type StoredNearKey } from "../claim-name/near-key";
 import { addFullAccessKey, rawPublicKey, submitDelegate, type DelegateAction } from "./near-delegate";
 import { findSigningKey } from "./signing-key";
 import { walletApi, type User } from "./wallet-api";
@@ -61,6 +61,11 @@ export async function adoptPasskeyKey(user: User, prf: BufferSource) {
   if (!user.near_account) return;
   if (await loadNearKey(user.user_id).catch(() => null)) return;
   if (await isFullAccessKey(user.near_account, key.publicKey)) await saveNearKey({ ...key, userId: user.user_id });
+}
+
+/** The key a new account starts with: the passkey's own when it made one, so any browser with that passkey can sign. */
+export async function signUpKey(user: User): Promise<Key> {
+  return passkeyKey?.userId === user.user_id ? passkeyKey.key : createNearKey();
 }
 
 /**

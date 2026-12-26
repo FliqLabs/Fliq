@@ -29,6 +29,12 @@ function prfSecret(credential: PublicKeyCredential) {
   return (credential.getClientExtensionResults() as PrfOutputs).prf?.results?.first ?? null;
 }
 
+// A passkey that can make the signing key lets this browser pay with no recovery code. Never blocks sign-in.
+async function rememberPasskeyKey(user: User, credential: PublicKeyCredential) {
+  const secret = prfSecret(credential);
+  if (secret) await adoptPasskeyKey(user, secret).catch(() => undefined);
+}
+
 function decode(value: string): ArrayBuffer {
   const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(binary, (character) => character.charCodeAt(0)).buffer;
@@ -99,7 +105,10 @@ export async function signInWithPasskey(mode: "login" | "register"): Promise<Use
   assertBrowserReady();
   const base = `auth/passkeys/${mode}`;
   if (mode === "register") {
-    const challenge = await fliqApi<Challenge<CreationJson>>(`${base}/options`, { method: "POST" });
+    const [challenge, salt] = await Promise.all([
+      fliqApi<Challenge<CreationJson>>(`${base}/options`, { method: "POST" }),
+      passkeyKeySalt(),
+    ]);
     assertBrowserReady(challenge.options.rp.id);
     const credential = await requestCredential(
       navigator.credentials.create({
@@ -117,7 +126,7 @@ export async function signInWithPasskey(mode: "login" | "register"): Promise<Use
             id: decode(item.id),
           })),
           // Lets the passkey make the same NEAR signing key in any browser. Ignored where it is not supported.
-          extensions: { ...challenge.options.extensions, prf: {} } as AuthenticationExtensionsClientInputs,
+          extensions: { ...challenge.options.extensions, prf: { eval: { first: salt } } } as AuthenticationExtensionsClientInputs,
         },
       }),
       "register",
@@ -142,6 +151,7 @@ export async function signInWithPasskey(mode: "login" | "register"): Promise<Use
         },
       }),
     });
+    await rememberPasskeyKey(result.user, credential);
     return result.user;
   }
 
@@ -186,8 +196,6 @@ export async function signInWithPasskey(mode: "login" | "register"): Promise<Use
       },
     }),
   });
-  // A passkey that can make the signing key lets this browser pay with no recovery code. Never blocks sign-in.
-  const secret = prfSecret(credential);
-  if (secret) await adoptPasskeyKey(result.user, secret).catch(() => undefined);
+  await rememberPasskeyKey(result.user, credential);
   return result.user;
 }

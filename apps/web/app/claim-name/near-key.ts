@@ -10,11 +10,7 @@ export type StoredNearKey = {
   userId: string;
   publicKey: string;
   privateKey: CryptoKey;
-  claim?: { name: string; accountName: string; idempotencyKey: string };
-};
-
-export type NewNearKey = Pick<StoredNearKey, "publicKey" | "privateKey"> & {
-  recoveryCode: string;
+  claim?: { name: string; idempotencyKey: string };
 };
 
 function encodeBase64Url(bytes: Uint8Array): string {
@@ -30,7 +26,7 @@ function decodeBase64Url(value: string): Uint8Array {
 }
 
 function encodeBase58(bytes: Uint8Array): string {
-  const digits = [0];
+  const digits: number[] = [];
   for (const byte of bytes) {
     let carry = byte;
     for (let index = 0; index < digits.length; index++) {
@@ -44,16 +40,9 @@ function encodeBase58(bytes: Uint8Array): string {
     }
   }
 
-  let result = "";
-  for (const byte of bytes) {
-    if (byte !== 0) break;
-    result += "1";
-  }
-  for (let index = digits.length - 1; index >= 0; index--) {
-    if (index === 0 && digits[index] === 0 && result) break;
-    result += BASE58_ALPHABET[digits[index]];
-  }
-  return result;
+  const firstNonZero = bytes.findIndex((byte) => byte !== 0);
+  const leadingZeros = firstNonZero === -1 ? bytes.length : firstNonZero;
+  return "1".repeat(leadingZeros) + digits.reverse().map((digit) => BASE58_ALPHABET[digit]).join("");
 }
 
 async function checksum(bytes: Uint8Array): Promise<Uint8Array> {
@@ -85,37 +74,13 @@ async function importPrivateKey(secret: Uint8Array, publicBytes: Uint8Array): Pr
   return privateKey;
 }
 
-export async function createNearKey(): Promise<NewNearKey> {
-  if (!crypto.subtle || typeof indexedDB === "undefined") {
-    throw new Error("This browser cannot securely store a NEAR key.");
-  }
-
-  const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
-  const privateJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
-  if (!privateJwk.d || !privateJwk.x) throw new Error("The browser could not export the recovery code.");
-
-  const secret = decodeBase64Url(privateJwk.d);
-  const publicBytes = decodeBase64Url(privateJwk.x);
-  if (secret.length !== KEY_LENGTH || publicBytes.length !== KEY_LENGTH) {
-    throw new Error("The browser returned an invalid NEAR key.");
-  }
-
-  const payload = new Uint8Array(1 + KEY_LENGTH * 2);
-  payload[0] = RECOVERY_VERSION;
-  payload.set(secret, 1);
-  payload.set(publicBytes, 1 + KEY_LENGTH);
-  const code = new Uint8Array(payload.length + CHECKSUM_LENGTH);
-  code.set(payload);
-  code.set(await checksum(payload), payload.length);
-
-  const privateKey = await importPrivateKey(secret, publicBytes);
-  secret.fill(0);
-
-  return {
-    publicKey: `ed25519:${encodeBase58(publicBytes)}`,
-    privateKey,
-    recoveryCode: RECOVERY_PREFIX + encodeBase64Url(code),
-  };
+/** A new signing key that never leaves this browser, not even as text. */
+export async function createNearKey(): Promise<Pick<StoredNearKey, "publicKey" | "privateKey">> {
+  const pair = await crypto.subtle.generateKey("Ed25519", false, ["sign", "verify"]).catch(() => {
+    throw new Error("This browser can't set up fliq. Update it, or use another browser.");
+  });
+  const publicBytes = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+  return { publicKey: `ed25519:${encodeBase58(publicBytes)}`, privateKey: pair.privateKey };
 }
 
 export async function recoverNearKey(

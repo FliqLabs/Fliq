@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { test } from "node:test";
-import { createNearKey, recoverNearKey } from "../app/claim-name/near-key.ts";
+import { createNearKey, derivePasskeyKey, recoverNearKey } from "../app/claim-name/near-key.ts";
 
 const alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -15,34 +16,58 @@ function decodeBase58(value) {
   return Buffer.from([...Array(value.match(/^1*/)[0].length).fill(0), ...bytes]);
 }
 
-test("a recovery code restores the same NEAR signing key", async () => {
-  globalThis.indexedDB = {};
-  const created = await createNearKey();
-  const restored = await recoverNearKey(created.recoveryCode);
-  const payload = Buffer.from(created.recoveryCode.slice("fliq-".length), "base64url");
-  const publicBytes = payload.subarray(33, 65);
+// The code people saved when sign-up still showed one: version, secret, public key, then a checksum.
+function savedRecoveryCode() {
+  const { privateKey } = generateKeyPairSync("ed25519");
+  const { d, x } = privateKey.export({ format: "jwk" });
+  const publicBytes = Buffer.from(x, "base64url");
+  const payload = Buffer.concat([Buffer.from([1]), Buffer.from(d, "base64url"), publicBytes]);
+  const checksum = createHash("sha256").update(payload).digest().subarray(0, 4);
+  return { code: `fliq-${Buffer.concat([payload, checksum]).toString("base64url")}`, privateKey, publicBytes };
+}
 
-  assert.equal(created.publicKey, restored.publicKey);
-  assert.deepEqual(decodeBase58(created.publicKey.slice("ed25519:".length)), publicBytes);
-  assert.equal(created.privateKey.extractable, false);
+test("a new key signs, matches its public key and cannot be read out", async () => {
+  const { publicKey, privateKey } = await createNearKey();
+  assert.equal(privateKey.extractable, false);
+  const raw = decodeBase58(publicKey.slice("ed25519:".length));
+  const verifier = await crypto.subtle.importKey("raw", raw, "Ed25519", false, ["verify"]);
+  const message = new TextEncoder().encode("fliq new key test");
+  const signature = await crypto.subtle.sign("Ed25519", privateKey, message);
+  assert.equal(await crypto.subtle.verify("Ed25519", verifier, signature, message), true);
+});
+
+test("a recovery code saved at an earlier sign-up still restores its key", async () => {
+  const saved = savedRecoveryCode();
+  const restored = await recoverNearKey(saved.code);
+  assert.deepEqual(decodeBase58(restored.publicKey.slice("ed25519:".length)), saved.publicBytes);
   assert.equal(restored.privateKey.extractable, false);
 
   const message = new TextEncoder().encode("fliq recovery test");
-  const originalSignature = await crypto.subtle.sign("Ed25519", created.privateKey, message);
-  const recoveredSignature = await crypto.subtle.sign("Ed25519", restored.privateKey, message);
-  assert.deepEqual(Buffer.from(originalSignature), Buffer.from(recoveredSignature));
+  const signature = await crypto.subtle.sign("Ed25519", restored.privateKey, message);
+  assert.deepEqual(Buffer.from(signature), sign(null, message, saved.privateKey));
+});
+
+test("every key is written out in full, also when its last base58 digit is a zero", async () => {
+  const message = new TextEncoder().encode("fliq base58 test");
+  let endingInOne = 0;
+  for (let seed = 0; seed < 200; seed++) {
+    const { publicKey, privateKey } = await derivePasskeyKey(new Uint8Array(32).fill(seed));
+    if (publicKey.endsWith("1")) endingInOne++;
+    const raw = decodeBase58(publicKey.slice("ed25519:".length));
+    const verifier = await crypto.subtle.importKey("raw", raw, "Ed25519", false, ["verify"]);
+    const signature = await crypto.subtle.sign("Ed25519", privateKey, message);
+    assert.equal(await crypto.subtle.verify("Ed25519", verifier, signature, message), true, publicKey);
+  }
+  assert.ok(endingInOne > 0, "the seeds include the case that was cut short");
 });
 
 test("a changed recovery code is rejected", async () => {
-  globalThis.indexedDB = {};
-  const created = await createNearKey();
-  const code = created.recoveryCode;
+  const { code } = savedRecoveryCode();
   const changed = code.slice(0, 20) + (code[20] === "A" ? "B" : "A") + code.slice(21);
   await assert.rejects(recoverNearKey(changed), /typo/);
 });
 
 test("the same passkey secret makes the same NEAR key, and a different one does not", async () => {
-  const { derivePasskeyKey } = await import("../app/claim-name/near-key.ts");
   const prf = new Uint8Array(32).fill(7);
   const first = await derivePasskeyKey(prf);
   const again = await derivePasskeyKey(new Uint8Array(32).fill(7));
