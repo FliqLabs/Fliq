@@ -2,22 +2,15 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type MouseEvent } from "react";
+import Link from "next/link";
 import { addressRetired, USED_UP } from "../../../lib/deposit-address";
+import { dollarAppOn } from "../../../lib/dollar-flag";
 import { ApiError, fliqApi } from "../../../lib/fliq-api";
+import { payableNetworks } from "../../../lib/receive";
+import type { DepositSource } from "../../../lib/wallet-api";
 
 const TIMEOUT_MS = 8_000;
 const FINAL_DEPOSIT_STATES = new Set(["landed", "refunded", "expired", "failed"]);
-
-type DepositSource = {
-  token: "usdc" | "usdt" | "btc" | "sol" | "eth" | "bnb";
-  chain: string;
-  group: "dollars" | "bitcoin" | "coins" | "near";
-  minimum: string;
-  eta_seconds: number;
-  direct: boolean;
-  available: boolean;
-  address: string | null;
-};
 
 type PublicRequest = {
   near_account: string;
@@ -201,14 +194,15 @@ function WalletOption({ name, code, request }: { name: string; code: string; req
     mutationFn: (source: DepositSource) =>
       fliqApi<Deposit>(`${payPath(name, code)}/deposits`, timeout({ method: "POST", body: JSON.stringify({ token: source.token, chain: source.chain }) })),
   });
-  const source = request.sources.find((item) => sourceKey(item) === selected);
+  const sources = dollarAppOn ? payableNetworks(request.sources, request.amount) : request.sources;
+  const source = sources.find((item) => sourceKey(item) === selected);
 
   return (
     <Card>
       <Eyebrow>Pay from any wallet</Eyebrow>
       <p className="mt-2 text-sm text-[#999]">Pick the coin and network you are sending from. It lands as dollars in {request.display_name ?? name}&apos;s fliq.</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        {request.sources.map((item) => {
+        {sources.map((item) => {
           const key = sourceKey(item);
           const isSelected = key === selected;
           if (!item.available) {
@@ -269,6 +263,27 @@ function openApp(event: MouseEvent<HTMLAnchorElement>) {
   }, 1_500);
   document.addEventListener("visibilitychange", () => clearTimeout(fallback), { once: true });
   window.location.href = href;
+}
+
+// The app's own pay link still sends from the old wallet, which a dollar account can't receive, so this opens a normal
+// send to the person instead.
+function DollarFliqOption({ name, amount, who }: { name: string; amount: string; who: string }) {
+  return (
+    <Card>
+      <Eyebrow>Pay with fliq</Eyebrow>
+      <p className="mt-2 text-sm text-[#999]">
+        Instant and free between fliq users. Send <span className="text-white">${amount}</span> to @{name}, then tell {who} you
+        paid with fliq.
+      </p>
+      <Link
+        href={`/wallet/send?person=${encodeURIComponent(name)}`}
+        className="mt-4 inline-flex h-11 w-full items-center justify-center rounded-full bg-white text-sm font-semibold text-black transition hover:bg-[#e6e6e6] sm:w-auto sm:px-8"
+      >
+        Pay with fliq
+      </Link>
+      <p className="mt-3 text-xs text-[#777]">No fliq yet? Pay {who} from a crypto wallet below.</p>
+    </Card>
+  );
 }
 
 function FliqOption({ name, code, who }: { name: string; code: string; who: string }) {
@@ -336,13 +351,17 @@ export function PayRequestClient({ name, code }: { name: string; code: string })
 
       {request.state === "open" && (
         <div className="mt-3 grid gap-3">
-          <FliqOption name={name} code={code} who={who} />
+          {dollarAppOn ? (
+            <DollarFliqOption name={name} amount={request.amount} who={who} />
+          ) : (
+            <FliqOption name={name} code={code} who={who} />
+          )}
           <WalletOption name={name} code={code} request={request} />
         </div>
       )}
 
       <p className="mt-6 text-center text-[11px] leading-5 text-[#777]">
-        fliq never shows {who}&apos;s balance or bank details. Payments land in their fliq vault as USDC.
+        fliq never shows {who}&apos;s balance or bank details. {dollarAppOn ? "Payments arrive in their fliq account as dollars." : "Payments land in their fliq vault as USDC."}
       </p>
     </div>
   );

@@ -11,6 +11,7 @@ export const dollarKeys = {
   banks: ["dollar", "banks"] as const,
   recent: ["dollar", "recent"] as const,
   oldBalance: ["dollar", "old-balance"] as const,
+  requests: ["dollar", "requests"] as const,
 };
 
 export const useDollarWallet = () =>
