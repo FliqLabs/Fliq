@@ -92,15 +92,17 @@ test("no activity wording ever names a chain, token or address", () => {
   }
 });
 
-// The one place crypto is named on purpose: the last, opt-in Add money choice for people who already use it.
+// Crypto is named on purpose only in the opt-in Add money choices, and on the screen the last one opens.
+const CRYPTO_SCREENS = new Set(["from-wallet.tsx"]);
 const ALLOWED_CRYPTO_COPY = new Set([
   "From a crypto wallet",
-  "For people who already use crypto. Coming soon.",
+  "For people who already use crypto.",
+  "Share a link. They pay from fliq or a crypto wallet.",
 ]);
 
 test("the dollar screens show no crypto words", () => {
   const dir = new URL("../app/wallet/dollar/", import.meta.url);
-  for (const file of readdirSync(dir).filter((name) => name.endsWith(".tsx"))) {
+  for (const file of readdirSync(dir).filter((name) => name.endsWith(".tsx") && !CRYPTO_SCREENS.has(name))) {
     const source = readFileSync(new URL(file, dir), "utf8");
     const shown = [
       ...source.matchAll(/>([^<>{}]*[A-Za-z][^<>{}]*)</g),

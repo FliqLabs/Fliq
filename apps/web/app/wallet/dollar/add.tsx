@@ -9,8 +9,11 @@ import { dollarApi, type BankTopUp, type TopUpIdentity } from "../../lib/dollar-
 import { dollars } from "../../lib/dollar-words";
 import { ApiError } from "../../lib/fliq-api";
 import { formatMoney } from "../../lib/money";
+import { AskToPay } from "./ask";
+import { FromWallet } from "./from-wallet";
 import { DollarWalletGate } from "./gate";
 import { dollarKeys, useDollarBalance } from "./queries";
+import { useNow } from "./use-now";
 
 // The API takes ₦2,000 to ₦5,000,000 per top-up (POST /topups/bank).
 const MIN_NAIRA = 2_000;
@@ -21,16 +24,6 @@ const OPEN = new Set(["created", "paid_in", "refunding", undefined]);
 // The exact figure, kobo included: a transfer short by even a few kobo is sent back.
 const exactNaira = (value: string) =>
   `₦${Number(value).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-
-function useNow(enabled: boolean) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!enabled) return;
-    const timer = setInterval(() => setNow(Date.now()), 1_000);
-    return () => clearInterval(timer);
-  }, [enabled]);
-  return now;
-}
 
 function BankDetails({ first }: { first: BankTopUp }) {
   const copy = useCopy();
@@ -240,11 +233,18 @@ function Identity({ busy, onDone }: { busy: boolean; onDone: (identity: TopUpIde
   );
 }
 
-function Choices({ rate, onBank }: { rate: number | null; onBank: () => void }) {
+type Way = "bank" | "ask" | "outside";
+const TITLES: Record<Way, string> = {
+  bank: "Add money",
+  ask: "Ask someone to pay me",
+  outside: "From a crypto wallet",
+};
+
+function Choices({ rate, onPick }: { rate: number | null; onPick: (way: Way) => void }) {
   return (
     <section className="card">
       <div className="rows">
-        <button type="button" className="row" onClick={onBank}>
+        <button type="button" className="row" onClick={() => onPick("bank")}>
           <Icon name="bank" size={20} />
           <div className="t">
             <b>From my bank</b>
@@ -260,19 +260,21 @@ function Choices({ rate, onBank }: { rate: number | null; onBank: () => void }) 
           )}
           <Icon name="chevR" size={16} />
         </button>
-        <button type="button" className="row" disabled>
+        <button type="button" className="row" onClick={() => onPick("ask")}>
           <Icon name="share" size={20} />
           <div className="t">
             <b>Ask someone to pay me</b>
-            <span className="muted">Share a link they can pay by bank. Coming soon.</span>
+            <span className="muted">Share a link. They pay from fliq or a crypto wallet.</span>
           </div>
+          <Icon name="chevR" size={16} />
         </button>
-        <button type="button" className="row" disabled>
+        <button type="button" className="row" onClick={() => onPick("outside")}>
           <Icon name="globe" size={20} />
           <div className="t">
             <b>From a crypto wallet</b>
-            <span className="muted">For people who already use crypto. Coming soon.</span>
+            <span className="muted">For people who already use crypto.</span>
           </div>
+          <Icon name="chevR" size={16} />
         </button>
       </div>
     </section>
@@ -289,7 +291,7 @@ export function DollarAdd() {
 
 function AddScreen() {
   const balance = useDollarBalance();
-  const [byBank, setByBank] = useState(false);
+  const [way, setWay] = useState<Way | null>(null);
   const [naira, setNaira] = useState("");
   const [needsIdentity, setNeedsIdentity] = useState(false);
   const amount = Number(naira || 0);
@@ -308,12 +310,22 @@ function AddScreen() {
     <div className="page">
       <div className="head">
         <div>
-          <h1>Add money</h1>
+          <h1>{way ? TITLES[way] : "Add money"}</h1>
           <p>It shows up in your balance as dollars.</p>
         </div>
+        {(way === "ask" || way === "outside") && (
+          <button type="button" className="btn ghost sm" onClick={() => setWay(null)}>
+            <Icon name="arrowL" size={16} />
+            Back
+          </button>
+        )}
       </div>
-      {!byBank ? (
-        <Choices rate={rate} onBank={() => setByBank(true)} />
+      {!way ? (
+        <Choices rate={rate} onPick={setWay} />
+      ) : way === "ask" ? (
+        <AskToPay />
+      ) : way === "outside" ? (
+        <FromWallet />
       ) : topUp.data ? (
         <BankDetails first={topUp.data} />
       ) : needsIdentity ? (
